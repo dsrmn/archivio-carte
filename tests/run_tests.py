@@ -330,6 +330,66 @@ async def main():
             await page.click("[data-c]"); await W(300)
         await step("Prezzo totale con margine uguale", prezzo_totale)
 
+        async def revisione():
+            # prezzo di gruppo: togliere una riga e ripristinare rimette a ogni carta il SUO prezzo
+            three = await ev("[...S.copies.values()].filter(c => c.status !== 'venduto' && c.qty >= 2).slice(0, 3).map(c => c.id)")
+            await ev(f"orderForm({{items: {json.dumps(three)}}})"); await W(400)
+            ps = await page.query_selector_all("#orows [data-p]")
+            for e, v in zip(ps, ["10", "20", "30"]): await e.fill(v)
+            await page.select_option("#odmode", "disc"); await page.fill("#odisc", "6"); await page.click("#odiscgo"); await W(200)
+            await (await page.query_selector_all("#orows [data-rm]"))[0].click(); await W(200)
+            v = [await e.input_value() for e in await page.query_selector_all("#orows [data-p]")]
+            check("dopo aver tolto una carta lo sconto si ridivide sulle rimaste (17 + 27)", v == ["17,00", "27,00"], v)
+            await page.click("#odiscundo"); await W(200)
+            v = [await e.input_value() for e in await page.query_selector_all("#orows [data-p]")]
+            check("Ripristina prezzi rimette a ogni carta il suo prezzo (20 e 30)", v == ["20", "30"], v)
+            await page.select_option("#odmode", "tot"); await page.fill("#odisc", "40"); await page.click("#odiscgo"); await W(200)
+            q = (await page.query_selector_all("#orows [data-q]"))[0]
+            await q.fill("2"); await q.dispatch_event("change"); await W(250)
+            v = [float((await e.input_value()).replace(",", ".")) for e in await page.query_selector_all("#orows [data-p]")]
+            check("cambiando la quantità il prezzo totale si ridivide (somma sempre 40)", abs(sum(v) - 40) < 0.001, v)
+            await page.click("#of [data-c]"); await W(300)
+            # titoli delle colonne numeriche allineati a destra
+            await go("#/collezione"); await page.click("#fview [data-v=list]"); await W(300)
+            al = await ev("getComputedStyle(document.querySelector('#ctab th.right')).textAlign")
+            check("titoli delle colonne numeriche allineati come i numeri", al == "right", al)
+            # condizioni leggibili: testo scuro su colore vivace
+            col = await ev("(() => { const b = document.createElement('span'); b.className = 'b c-NM'; document.body.appendChild(b); const c = getComputedStyle(b).color; b.remove(); return c; })()")
+            check("etichetta condizione NM con testo scuro", col == "rgb(11, 8, 32)", col)
+            # nuova carta: l'immagine della carta scelta prima non resta se riscrivi il nome
+            await page.click(".top-actions [data-act=addCard]"); await W(300)
+            await ev("1")
+            await page.select_option("select[name=game]", "Yu-Gi-Oh!"); await W(900)
+            await page.type("input[name=name]", "ash blossom macr", delay=10); await W(800)
+            await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); await W(600)
+            await page.fill("input[name=name]", ""); await page.type("input[name=name]", "Carta Inventata Di Prova", delay=5); await W(400)
+            await page.fill("input[name=expansion]", "Set Inventato"); await W(200)
+            await page.click("#acf button.pri"); await W(900)
+            img = await ev("(c => c ? c.image_url : 'manca')([...S.cards.values()].find(c => c.name === 'Carta Inventata Di Prova'))")
+            check("una carta scritta a mano non eredita l'immagine della carta suggerita prima", img in (None, ""), img)
+            # copia venduta rimessa disponibile: l'ordine rimasto vuoto sparisce
+            cid = await ev("[...S.copies.values()].find(c => c.status !== 'venduto' && c.qty === 1)?.id")
+            await ev(f"orderForm({{items: ['{cid}']}})"); await W(300)
+            await page.fill("#orows [data-p]", "5"); await page.click("#of button.ok"); await W(900)
+            oid = await ev(f"S.copies.get('{cid}').order_id")
+            await ev(f"editCopyForm('{cid}')"); await W(300)
+            await page.select_option("#ecp select[name=status]", "disponibile"); await page.click("#ecp button.pri"); await W(900)
+            check("copia rimessa disponibile: l'ordine vuoto viene tolto", not await ev(f"S.orders.has('{oid}')"))
+            # doppio clic che chiude una finestra non preme quello che c'è sotto
+            await ev("SET.lastBackup = null; 1"); await go("#/")
+            cp = await ev("[...S.copies.values()].find(c => c.status !== 'venduto')?.id")
+            await ev(f"orderForm({{items: ['{cp}']}})"); await W(300)
+            await page.fill("#orows [data-p]", "3"); await page.dblclick("#of button.ok"); await W(900)
+            check("doppio clic su Registra vendita non apre altre finestre", not await ev("!!document.querySelector('#modal .mbox')"), await ev("document.querySelector('#modal h3')?.innerText"))
+            # Home: pannello Da fare con backup e lingue
+            await go("#/")
+            txt = await page.inner_text(".todo")
+            check("Da fare: avvisa se non c'è un backup recente", "backup" in txt.lower(), txt[:200])
+            await page.click(".todo [data-act=exportJson]"); await W(600)
+            check("scaricare il backup ne ricorda la data", await ev("SET.lastBackup") == await ev("today()"))
+            await page.click("[data-act=undo]"); await W(800)   # toglie la vendita di prova del doppio clic
+        await step("Correzioni della revisione", revisione)
+
         async def spedizioni():
             ash = await ev("[...S.copies.values()].find(c => c.status !== 'venduto' && S.cards.get(c.card_id).name.startsWith('Ash Blossom') && c.buy_price === 8).id")
             await ev(f"orderForm({{items: ['{ash}']}})"); await W(300)
@@ -340,11 +400,11 @@ async def main():
             check("la Home avvisa degli ordini da spedire", "1 ordine da spedire" in await page.inner_text("#app"))
             await go("#/vendite?stato=da_spedire")
             check("la lista da spedire mostra le carte da preparare", "Ash Blossom" in await page.inner_text("#app"))
-            await page.click("[data-act=shipOrder]"); await W(300)
+            await page.click("[data-act=shipOrder] >> visible=true"); await W(300)
             await page.fill("#shf [name=t]", "RR123456789IT"); await page.click("#shf button.pri"); await W(800)
             o = await ev(f"S.orders.get('{oid}')")
             check("segnato come spedito con tracking", o["ship_status"] == "spedito" and o["tracking"] == "RR123456789IT" and o["shipped_date"], o)
-            await go("#/vendite?stato=spedito"); await page.click("[data-act=deliverOrder]"); await W(800)
+            await go("#/vendite?stato=spedito"); await page.click("[data-act=deliverOrder] >> visible=true"); await W(800)
             check("segnato come consegnato", await ev(f"S.orders.get('{oid}').ship_status") == "consegnato")
             await go("#/")
             check("nessun avviso quando non ci sono ordini da spedire", "da spedire" not in await page.inner_text("#app"))

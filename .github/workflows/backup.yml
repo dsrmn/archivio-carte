@@ -26,8 +26,9 @@ jobs:
         id: cfg
         run: |
           if [ -z "$SUPABASE_SERVICE_KEY" ] || [ -z "$BACKUP_PASSWORD" ] || [ -z "$SUPABASE_URL" ]; then
-            echo "::warning::Backup non configurato: aggiungi i secret SUPABASE_SERVICE_KEY e BACKUP_PASSWORD (e SUPABASE_URL)."
-            echo "ok=no" >> "$GITHUB_OUTPUT"
+            # niente "verde" se il backup non parte: l'esecuzione fallisce e GitHub te lo segnala
+            echo "::error::Backup NON eseguito: mancano i secret SUPABASE_SERVICE_KEY e/o BACKUP_PASSWORD (e SUPABASE_URL). Aggiungili in Settings → Secrets and variables → Actions."
+            exit 1
           else
             echo "ok=yes" >> "$GITHUB_OUTPUT"
           fi
