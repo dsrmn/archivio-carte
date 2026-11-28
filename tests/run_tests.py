@@ -390,6 +390,26 @@ async def main():
             await page.click("[data-act=undo]"); await W(800)   # toglie la vendita di prova del doppio clic
         await step("Correzioni della revisione", revisione)
 
+        async def vendita_irl():
+            cp = await ev("[...S.copies.values()].find(c => c.status !== 'venduto')?.id")
+            await ev(f"orderForm({{items: ['{cp}']}})"); await W(300)
+            await page.select_option("select[name=platform]", "IRL"); await W(200)
+            hid = await ev("[...document.querySelectorAll('#of .shipf')].every(d => d.hidden) && !document.querySelector('#of .irlnote').hidden")
+            check("IRL: niente campi di spedizione, avviso 'vendita di persona'", hid)
+            await page.fill("#orows [data-p]", "4"); await page.click("#of button.ok"); await W(900)
+            o = await ev(f"S.orders.get(S.copies.get('{cp}')?.order_id) || [...S.orders.values()].at(-1)")
+            check("IRL: vendita già consegnata e senza costi di spedizione", o["ship_status"] == "consegnato" and not o["shipping_cost"] and not o["shipping_charged"], o)
+            check("IRL: non compare tra gli ordini da spedire", not await ev(f"toShip().some(x => x.id === '{o['id']}')"))
+            await go("#/vendite"); check("IRL: etichetta 'Di persona' nelle vendite", "Di persona" in await page.inner_text("#app"))
+            await ev(f"orderForm({{items: [[...S.copies.values()].find(c => c.status !== 'venduto').id]}})"); await W(300)
+            await page.select_option("select[name=platform]", "Cardmarket"); await W(200)
+            vis = await ev("[...document.querySelectorAll('#of .shipf')].every(d => !d.hidden)")
+            check("altre piattaforme: campi di spedizione visibili", vis)
+            await page.click("#of [data-c]"); await W(200)
+            await page.click("[data-act=undo]"); await W(800)
+            await ev("localStorage.setItem('cardarchive.lastPlatform', 'Cardmarket'); 1")
+        await step("Vendita di persona (IRL)", vendita_irl)
+
         async def spedizioni():
             ash = await ev("[...S.copies.values()].find(c => c.status !== 'venduto' && S.cards.get(c.card_id).name.startsWith('Ash Blossom') && c.buy_price === 8).id")
             await ev(f"orderForm({{items: ['{ash}']}})"); await W(300)

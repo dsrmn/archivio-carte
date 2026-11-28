@@ -308,6 +308,7 @@ a.btn.cmlink{border-color:#1f5d70;color:var(--blue)}a.btn.cmlink:hover{backgroun
 .t th{background:#120d2e;color:var(--blue);text-transform:none;letter-spacing:.3px;font-weight:600;font-size:12.5px}
 .t tbody tr:nth-child(even){background:rgba(255,255,255,.015)}.t tbody tr:hover{background:var(--hover)}.t tbody tr.sel{background:rgba(255,61,203,.1)}
 .t tfoot td{background:#120d2e}
+[hidden]{display:none!important}
 .t th.right,.t td.right{text-align:right}.t th.tc{text-align:center}
 /* condizioni: testo scuro sui colori vivaci (leggibile anche piccolo) */
 .c-MT{background:#3cc6dc;color:#0b0820}.c-NM{background:#3ccf7a;color:#0b0820}.c-EX{background:#a6d44a;color:#0b0820}.c-GD{background:#e6d33a;color:#0b0820}
@@ -2529,7 +2530,8 @@ function orderForm(pre = {}){
       <div><label class="f">Data</label><input class="inp" type="date" name="date" value="${today()}"></div>
       <div><label class="f">Piattaforma</label>${platSel(pre.platform || plat0)}</div>
       <div><label class="f">Acquirente <span style="font-weight:400">(facoltativo)</span></label><input class="inp" name="buyer" placeholder="nome utente" value="${esc(pre.buyer || '')}"></div>
-      ${S.noShip ? '' : `<div><label class="f">Spedizione</label><select class="inp" name="ship">${shipOpts('da_spedire')}</select></div>`}
+      ${S.noShip ? '' : `<div class="shipf"><label class="f">Spedizione</label><select class="inp" name="ship">${shipOpts('da_spedire')}</select></div>`}
+      <div class="full small irlnote" hidden>🤝 Vendita di persona: nessun pacco da spedire, la vendita risulta già consegnata.</div>
     </div>
     <h3 style="margin:16px 0 4px">Carte vendute</h3>
     <div id="orows"></div>
@@ -2540,8 +2542,8 @@ function orderForm(pre = {}){
         <button type="button" class="btn" id="odiscgo">Dividi tra le carte</button><button type="button" class="btn" id="odiscundo" hidden>Ripristina prezzi</button></div>
       <div class="small muted" id="odischint" style="margin-top:6px"></div></div>
     <div class="fg" style="margin-top:14px">
-      <div><label class="f">Spedizione pagata dall'acquirente €</label><input class="inp" name="sc" inputmode="decimal" value="${fmtIn(SET.shipCharged)}" placeholder="0,00"></div>
-      <div><label class="f">Tuo costo spedizione + imballaggio €</label><input class="inp" name="sk" inputmode="decimal" value="${fmtIn(SET.shipCost)}" placeholder="0,00"></div>
+      <div class="shipf"><label class="f">Spedizione pagata dall'acquirente €</label><input class="inp" name="sc" inputmode="decimal" value="${fmtIn(SET.shipCharged)}" placeholder="0,00"></div>
+      <div class="shipf"><label class="f">Tuo costo spedizione + imballaggio €</label><input class="inp" name="sk" inputmode="decimal" value="${fmtIn(SET.shipCost)}" placeholder="0,00"></div>
       <div><label class="f">Commissione piattaforma €</label><input class="inp" name="fee" inputmode="decimal" placeholder="0,00"><div class="small muted" id="feehint" style="margin-top:3px"></div></div>
     </div>
     <div style="margin-top:12px"><label class="f">Note</label><input class="inp" name="notes"></div>
@@ -2629,9 +2631,9 @@ function orderForm(pre = {}){
         : `Totale <b>${eur(disc.amount)}</b> diviso tra le carte: ${disc.margin >= 0 ? `margine di <b>${signEur(disc.margin)}</b> per ogni copia` : `<span style="color:var(--red)">sotto il prezzo pagato: ${signEur(disc.margin)} per copia</span>`}.${disc.free ? ` ${disc.free} ${disc.free === 1 ? 'copia' : 'copie'} da lotto o senza prezzo d'acquisto ${disc.free === 1 ? 'conta' : 'contano'} come costo zero.` : ''}`;
       $('#osum', m).innerHTML = `<div class="osum-g">
           ${disc?.mode === 'disc' ? `<span>Articoli prima dello sconto</span><b>${eur(items + disc.amount)}</b><span>− sconto</span><b>${eur(disc.amount)}</b>` : ''}<span>Articoli${disc?.mode === 'disc' ? ' scontati' : ''}</span><b>${eur(items)}</b>
-          <span>+ spedizione pagata dall'acquirente</span><b>${eur(sc)}</b>
+          ${isIRL(E('platform').value) ? '' : `<span>+ spedizione pagata dall'acquirente</span><b>${eur(sc)}</b>`}
           <span>− commissione</span><b>${eur(fee)}</b>
-          <span>− spedizione e imballaggio</span><b>${eur(sk)}</b>
+          ${isIRL(E('platform').value) ? '' : `<span>− spedizione e imballaggio</span><b>${eur(sk)}</b>`}
           <span class="tot">Ti resta</span><b class="tot">${eur(net)}</b>
         </div>
         <div class="small muted" style="margin-top:8px">${cost ? `Margine netto sulle carte singole: ${signEur(sNet - cost)}` : ''}${lotQ ? `${cost ? ' · ' : ''}${lotQ} ${lotQ === 1 ? 'carta' : 'carte'} da lotto: il ricavo va a ripagare il lotto` : ''}${unk ? ` · ${unk} senza prezzo d'acquisto` : ''}</div>`;
@@ -2641,6 +2643,12 @@ function orderForm(pre = {}){
     $('#odiscundo', m).onclick = undoDiscount;
     $('#odisc', m).addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); applyDiscount(); } });
     f.addEventListener('input', e => { if (e.target.closest('.orow') || e.target.id === 'oadd' || e.target.id === 'odisc') return; if (e.target === E('fee')) feeTouched = true; upd(); });
+    // IRL: niente spedizione (campi nascosti e a zero); tornando a un'altra piattaforma rimetto i valori di sempre
+    const syncIRL = () => { const irl = isIRL(E('platform').value);
+      $$('.shipf', m).forEach(d => { d.hidden = irl; }); $('.irlnote', m).hidden = !irl;
+      if (irl){ E('sc').value = ''; E('sk').value = ''; } else if (!E('sc').value && !E('sk').value){ E('sc').value = fmtIn(SET.shipCharged); E('sk').value = fmtIn(SET.shipCost); }
+      upd(); };
+    E('platform').addEventListener('change', syncIRL); if (isIRL(E('platform').value)) syncIRL();
     autocomplete($('#oadd', m), async (q, cb) => {
       const fq = fold(q), ws = qWords(q); if (!fq){ cb([]); return; }
       cb([...S.copies.values()].filter(x => x.status !== 'venduto').map(x => ({x, c: S.cards.get(x.card_id)}))
@@ -2656,7 +2664,8 @@ function orderForm(pre = {}){
       localStorage.setItem('cardarchive.lastPlatform', pl || '');
       const order = {id: uid(), sell_date: date, platform: pl, buyer: clean(E('buyer').value) || null, shipping_charged: round2(num(E('sc').value) || 0),
         shipping_cost: round2(num(E('sk').value) || 0), fee: round2(num(E('fee').value) || 0), notes: [clean(E('notes').value), disc?.mode === 'disc' ? `Sconto ${eur(disc.amount)} sul totale` : disc?.mode === 'tot' ? `Prezzo di gruppo ${eur(disc.amount)}` : ''].filter(Boolean).join(' · ') || null};
-      if (!S.noShip){ order.ship_status = E('ship')?.value || 'da_spedire'; if (order.ship_status !== 'da_spedire') order.shipped_date = date; }
+      if (isIRL(pl)){ order.shipping_charged = 0; order.shipping_cost = 0; }
+      if (!S.noShip){ order.ship_status = isIRL(pl) ? 'consegnato' : E('ship')?.value || 'da_spedire'; if (order.ship_status !== 'da_spedire') order.shipped_date = date; }
       const before = lotSnapshot([...new Set(rows.map(r => S.copies.get(r.id).lot_id).filter(Boolean))]);
       const n = sum(rows, r => r.qty), tot = itemsTotal();
       const ok = await commit(`Vendita registrata: ${n} ${n === 1 ? 'carta' : 'carte'} a ${eur(tot)}`, async tx => {
@@ -2677,8 +2686,10 @@ function orderForm(pre = {}){
 }
 /* ===== spedizioni ===== */
 const SHIP = {da_spedire: ['Da spedire', 'c-PL'], spedito: ['Spedito', 'lotb'], consegnato: ['Consegnato', 'st-d']};
-const shipB = o => o.ship_status && SHIP[o.ship_status] ? `<span class="b ${SHIP[o.ship_status][1]}">${SHIP[o.ship_status][0]}</span>` : '';
-const toShip = () => S.noShip || S.noOrders ? [] : [...S.orders.values()].filter(o => o.ship_status === 'da_spedire').sort((a, b) => (a.sell_date || '').localeCompare(b.sell_date || ''));
+/** vendita di persona: nessun pacco da spedire */
+const isIRL = p => /^\s*irl\s*$/i.test(p || '');
+const shipB = o => isIRL(o.platform) && o.ship_status !== 'da_spedire' && o.ship_status !== 'spedito' ? '<span class="b st-d">🤝 Di persona</span>' : o.ship_status && SHIP[o.ship_status] ? `<span class="b ${SHIP[o.ship_status][1]}">${SHIP[o.ship_status][0]}</span>` : '';
+const toShip = () => S.noShip || S.noOrders ? [] : [...S.orders.values()].filter(o => o.ship_status === 'da_spedire' && !isIRL(o.platform)).sort((a, b) => (a.sell_date || '').localeCompare(b.sell_date || ''));
 const shipOpts = v => Object.entries(SHIP).map(([k, [l]]) => opt(k, v, l)).join('');
 /** elenco carte di un ordine con la posizione, per preparare il pacco */
 const pickList = id => orderItems(id).map(x => { const c = S.cards.get(x.card_id); return c ? `<div class="pick">${x.qty}× <b>${nameHtml(c.name)}</b> <span class="muted">${esc(c.expansion || '')}</span> ${condB(x.condition)} ${x.language ? `${langB(x.language)}` : ''} ${locB(x.location)}</div>` : ''; }).join('');
@@ -2731,7 +2742,7 @@ function orderView(id){
       e.preventDefault();
       const patch = {sell_date: E('date').value || o.sell_date, platform: clean(E('platform').value) || null, buyer: clean(E('buyer').value) || null,
         shipping_charged: round2(num(E('sc').value) || 0), shipping_cost: round2(num(E('sk').value) || 0), fee: round2(num(E('fee').value) || 0), notes: clean(E('notes').value) || null};
-      if (!S.noShip){ patch.ship_status = E('ship').value || null; patch.tracking = clean(E('trk').value) || null;
+      if (!S.noShip){ patch.ship_status = isIRL(patch.platform) && ['da_spedire', 'spedito'].includes(E('ship').value) ? 'consegnato' : E('ship').value || null; patch.tracking = clean(E('trk').value) || null;
         patch.shipped_date = E('shd').value || (patch.ship_status && patch.ship_status !== 'da_spedire' ? (o.shipped_date || today()) : null); }
       const ok = await commit('Vendita modificata', async tx => {
         await tx.update('orders', id, patch);
