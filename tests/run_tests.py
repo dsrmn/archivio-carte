@@ -410,6 +410,22 @@ async def main():
             await ev("localStorage.setItem('cardarchive.lastPlatform', 'Cardmarket'); 1")
         await step("Vendita di persona (IRL)", vendita_irl)
 
+        async def guadagni_piattaforma():
+            ids = await ev("[...S.copies.values()].filter(c => c.status !== 'venduto').slice(0, 2).map(c => c.id)")
+            for pl, cid, pr in [("Vinted", ids[0], "7"), ("IRL", ids[1], "3")]:
+                await ev(f"orderForm({{items: ['{cid}']}})"); await W(300)
+                await page.select_option("select[name=platform]", pl); await page.fill("#orows [data-p]", pr); await page.fill("input[name=fee]", ""); await page.click("#of button.ok"); await W(800)
+            await go("#/guadagni")
+            rows = await page.eval_on_selector_all("#ptab tbody tr", "trs => trs.map(t => t.cells[0].innerText.trim())")
+            check("Guadagni: una riga per ogni piattaforma usata (Vinted e IRL compresi)", "Vinted" in rows and "IRL" in rows, rows)
+            tot = await ev("sum(byPlatform(''), p => p.net)"); net = await ev("sum(monthly(''), r => r.net)")
+            check("la somma del netto per piattaforma coincide con l'incassato netto", abs(tot - net) < 0.01, [tot, net])
+            irl = await ev("byPlatform('').find(p => p.label === 'IRL')")
+            check("IRL: netto uguale al prezzo (nessuna spedizione)", abs(irl["net"] - 3) < 0.001 and irl["n"] == 1, irl)
+            await page.click("[data-act=undo]"); await W(700); await page.click("[data-act=undo]"); await W(700)
+            await ev("localStorage.setItem('cardarchive.lastPlatform', 'Cardmarket'); 1")
+        await step("Guadagni per piattaforma", guadagni_piattaforma)
+
         async def spedizioni():
             ash = await ev("[...S.copies.values()].find(c => c.status !== 'venduto' && S.cards.get(c.card_id).name.startsWith('Ash Blossom') && c.buy_price === 8).id")
             await ev(f"orderForm({{items: ['{ash}']}})"); await W(300)

@@ -309,6 +309,8 @@ a.btn.cmlink{border-color:#1f5d70;color:var(--blue)}a.btn.cmlink:hover{backgroun
 .t tbody tr:nth-child(even){background:rgba(255,255,255,.015)}.t tbody tr:hover{background:var(--hover)}.t tbody tr.sel{background:rgba(255,61,203,.1)}
 .t tfoot td{background:#120d2e}
 [hidden]{display:none!important}
+.pdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}.pshare{display:inline-block;width:calc(100% - 42px);height:8px;border-radius:4px;background:var(--line2);vertical-align:middle;margin-right:6px;overflow:hidden}.pshare i{display:block;height:100%;border-radius:4px}.t .pq{width:22%}
+@media (max-width:760px){.pshare{display:none}.t .pq{width:auto;text-align:right}}
 .t th.right,.t td.right{text-align:right}.t th.tc{text-align:center}
 /* condizioni: testo scuro sui colori vivaci (leggibile anche piccolo) */
 .c-MT{background:#3cc6dc;color:#0b0820}.c-NM{background:#3ccf7a;color:#0b0820}.c-EX{background:#a6d44a;color:#0b0820}.c-GD{background:#e6d33a;color:#0b0820}
@@ -3198,6 +3200,42 @@ function monthly(game){
   }
   return [...M.values()].sort((a, b) => b.m.localeCompare(a.m));
 }
+/** guadagni per piattaforma di vendita (copie vendute, con la loro quota di commissioni e spedizioni) */
+const PLAT_COL = {cardmarket: '#2de2e6', cardtrader: '#ffd23d', vinted: '#3dff9a', irl: '#ff3dcb', ebay: '#ff9f43', vetrina: '#a28cff'};
+const platKey = p => (clean(p || '') || 'Senza piattaforma').toLowerCase();
+function byPlatform(game){
+  const P = new Map(), lbl = new Map();
+  const get = k => P.get(k) || P.set(k, {k, orders: new Set(), qty: 0, gross: 0, net: 0, margin: 0, mQty: 0, cost: 0, months: new Map()}).get(k);
+  for (const c of S.copies.values()){
+    if (c.status !== 'venduto' || c.sell_price == null) continue;
+    const card = S.cards.get(c.card_id); if (game && card?.game !== game) continue;
+    const o = c.order_id && S.orders.get(c.order_id), raw = (o ? o.platform : null) ?? c.platform, k = platKey(raw);
+    if (!lbl.has(k)) lbl.set(k, PLATFORMS.find(p => p.toLowerCase() === k) || clean(raw || '') || 'Senza piattaforma');
+    const r = get(k), n = netSell(c);
+    r.orders.add(o ? o.id : 'c' + c.id); r.qty += c.qty; r.gross += c.sell_price; r.net += n;
+    if (!c.lot_id && c.buy_price != null){ r.margin += n - c.buy_price * c.qty; r.cost += c.buy_price * c.qty; r.mQty += c.qty; }
+    if (c.sell_date){ const m = c.sell_date.slice(0, 7); r.months.set(m, (r.months.get(m) || 0) + n); }
+  }
+  return [...P.values()].map(r => ({...r, label: lbl.get(r.k), n: r.orders.size, col: PLAT_COL[r.k] || '#8f88b8'})).sort((a, b) => b.net - a.net);
+}
+/** netto mese per mese, colonne divise per piattaforma */
+function platChart(plats){
+  const ms = [...new Set(plats.flatMap(p => [...p.months.keys()]))].sort().slice(-12);
+  if (!ms.length) return '';
+  const W = 760, H = 230, P = {l: 56, r: 10, t: 12, b: 34};
+  const tot = m => sum(plats, p => Math.max(0, p.months.get(m) || 0)), mx = niceMax(Math.max(...ms.map(tot)) * 1.02);
+  const bw = (W - P.l - P.r) / ms.length, sy = v => H - P.b - v / mx * (H - P.t - P.b);
+  let g = '';
+  for (let i = 0; i <= 4; i++){ const v = mx * i / 4, y = sy(v); g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}" stroke="#2d2468" stroke-dasharray="2 4"/><text x="${P.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#a198cf">${EUR.format(v).replace(/,\d\d/, '')}</text>`; }
+  ms.forEach((m, i) => {
+    const x = P.l + i * bw + bw / 2, w = Math.min(30, bw * .55); let y0 = H - P.b;
+    for (const p of plats){ const v = Math.max(0, p.months.get(m) || 0); if (!v) continue; const h = (H - P.t - P.b) * v / mx;
+      g += `<rect x="${x - w / 2}" y="${y0 - h}" width="${w}" height="${Math.max(h - 1, .5)}" fill="${p.col}"><title>${fmonth(m)} · ${esc(p.label)} ${EUR.format(v)}</title></rect>`; y0 -= h; }
+    const [yy, mm] = m.split('-');
+    g += `<text x="${x}" y="${H - 18}" text-anchor="middle" font-size="11" fill="#a198cf">${MESI[+mm - 1].slice(0, 3)}</text><text x="${x}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#7a71a8">${yy}</text>`;
+  });
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Netto incassato per mese e piattaforma">${g}</svg><div class="legend">${plats.map(p => `<span><i style="background:${p.col}"></i>${esc(p.label)}</span>`).join('')}</div></div>`;
+}
 function barChart(rows){
   rows = [...rows].reverse().slice(-12);
   if (!rows.length) return '';
@@ -3227,6 +3265,14 @@ function pageEarnings(app){
       <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(T.net - T.spent)}</div><div class="s">incassato netto − speso</div></div>
       <div class="stat"><div class="l">Margine netto singole</div><div class="v">${signEur(T.margin)}</div><div class="s">esclusi i lotti</div></div></div>
     ${rows.length ? `<div class="panel"><h2>Ultimi 12 mesi</h2>${barChart(rows)}</div>` : ''}
+    ${(() => { const pl = byPlatform(EG); if (!pl.length) return ''; const tn = sum(pl, p => p.net) || 1;
+      return `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma di vendita</h2><span class="muted small">netto = prezzo − commissioni − spedizioni a tuo carico</span></div>
+      <div class="tw"><table class="t" id="ptab"><thead><tr><th>Piattaforma</th><th class="right">Ordini</th><th class="right">Carte</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss. e spediz.</th><th class="right">Netto</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Netto per ordine</th><th class="pq">Quota</th></tr></thead><tbody>
+      ${pl.map(p => `<tr><td class="nowrap"><span class="pdot" style="background:${p.col}"></span><b>${esc(p.label)}</b></td><td class="right">${p.n}</td><td class="right">${p.qty}</td><td class="right hide-m">${eur(p.gross)}</td><td class="right hide-m">${eur(p.gross - p.net)}</td><td class="right"><b>${eur(p.net)}</b></td>
+        <td class="right hide-m">${p.mQty ? signEur(p.margin) + `<div class="small muted">${p.cost ? Math.round(p.margin / p.cost * 100) + '% su ' + p.mQty + ' copie' : ''}</div>` : '<span class="muted">—</span>'}</td><td class="right hide-m">${eur(p.net / (p.n || 1))}</td>
+        <td class="pq"><div class="pshare"><i style="width:${Math.max(0, p.net / tn * 100).toFixed(1)}%;background:${p.col}"></i></div><span class="small muted">${Math.round(p.net / tn * 100)}%</span></td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Totale</td><td class="right">${sum(pl, p => p.n)}</td><td class="right">${sum(pl, p => p.qty)}</td><td class="right hide-m">${eur(sum(pl, p => p.gross))}</td><td class="right hide-m">${eur(sum(pl, p => p.gross - p.net))}</td><td class="right">${eur(sum(pl, p => p.net))}</td><td class="right hide-m">${signEur(sum(pl, p => p.margin))}</td><td class="hide-m"></td><td></td></tr></tfoot></table></div>
+      ${pl.length > 1 ? `<div style="padding:4px 16px 14px"><h3 style="margin:10px 0 2px;font-size:14px">Netto per mese e piattaforma</h3>${platChart(pl)}</div>` : ''}</div>`; })()}
     <div class="panel flush">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Mese</th><th class="right hide-m">Acquistate</th><th class="right">Speso</th><th class="right hide-m">Vendute</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss.</th><th class="right hide-m">Spediz.</th><th class="right">Netto</th><th class="right">Saldo</th><th class="right hide-m">Margine singole</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td class="nowrap"><b>${fmonth(r.m)}</b></td><td class="right hide-m">${r.bought}</td><td class="right">${eur(r.spent)}</td><td class="right hide-m">${r.sold}</td><td class="right hide-m">${eur(r.gross)}</td><td class="right hide-m">${eur(r.fee)}</td><td class="right hide-m">${eur(r.ship)}</td><td class="right">${eur(r.net)}</td><td class="right">${signEur(r.net - r.spent)}</td><td class="right hide-m">${signEur(r.margin)}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Totale</td><td class="right hide-m">${T.bought}</td><td class="right">${eur(T.spent)}</td><td class="right hide-m">${T.sold}</td><td class="right hide-m">${eur(T.gross)}</td><td class="right hide-m">${eur(T.fee)}</td><td class="right hide-m">${eur(T.ship)}</td><td class="right">${eur(T.net)}</td><td class="right">${signEur(T.net - T.spent)}</td><td class="right hide-m">${signEur(T.margin)}</td></tr></tfoot></table></div>` : `<div class="empty">Nessun movimento con data.</div>`}</div>`;
