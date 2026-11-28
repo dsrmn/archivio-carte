@@ -818,11 +818,11 @@ const lotCopies = id => IX.byLot.get(id) || [];
 const orderItems = id => IX.byOrder.get(id) || [];
 function orderCalc(o){
   const items = orderItems(o.id), gross = sum(items, c => c.sell_price);
-  const extra = (o.fee || 0) + (o.shipping_cost || 0) - (o.shipping_charged || 0);
+  const extra = o.fee || 0;   // incassato totale = prezzo − commissione (la spedizione non entra nei conti)
   return {items, gross, extra, net: gross - extra, qty: sum(items, c => c.qty), hasLot: items.some(c => c.lot_id)};
 }
 function oc(o){ let k = OC.get(o.id); if (!k){ k = orderCalc(o); OC.set(o.id, k); } return k; }
-/** incasso netto di una riga venduta: prezzo − la sua quota di commissione e spedizione dell'ordine */
+/** incassato di una riga venduta: prezzo − la sua quota di commissione dell'ordine (la spedizione non conta) */
 function netSell(c){
   if (c.sell_price == null) return 0;
   const o = c.order_id && S.orders.get(c.order_id); if (!o) return c.sell_price;
@@ -1470,8 +1470,7 @@ async function cmImportFlow(aoa, fname){
       ? `<div><label class="f">Data acquisto</label><input class="inp" type="date" id="cmd" value="${today()}"></div><div><label class="f">Spedizione pagata €</label><input class="inp" id="cmship" inputmode="decimal" placeholder="0,00"><div class="small muted" id="cmshiph">${mode === 'single' ? 'viene divisa sul costo delle carte' : 'si aggiunge al costo del lotto'}</div></div>
          <div class="full"><label class="f">Registra come</label><div class="seg" id="cmm"><button type="button" data-v="single" class="${mode === 'single' ? 'on' : ''}">Carte singole</button><button type="button" data-v="newlot" class="${mode === 'newlot' ? 'on' : ''}">Nuovo lotto</button><button type="button" data-v="lot" class="${mode === 'lot' ? 'on' : ''}">Lotto esistente</button></div></div>
          <div class="full" id="cmlot"></div>`
-      : `<div><label class="f">Data vendita</label><input class="inp" type="date" id="cmd" value="${today()}"></div><div><label class="f">Spedizione pagata dall'acquirente €</label><input class="inp" id="cmsc" inputmode="decimal" value="${fmtIn(SET.shipCharged)}"></div>
-         <div><label class="f">Tuo costo spedizione €</label><input class="inp" id="cmsk" inputmode="decimal" value="${fmtIn(SET.shipCost)}"></div><div><label class="f">Commissione €</label><input class="inp" id="cmfee" inputmode="decimal" value="${fmtIn(feeFor('Cardmarket', tot))}"></div>`;
+      : `<div><label class="f">Data vendita</label><input class="inp" type="date" id="cmd" value="${today()}"></div><div><label class="f">Commissione €</label><input class="inp" id="cmfee" inputmode="decimal" value="${fmtIn(feeFor('Cardmarket', tot))}"></div>`;
     if (keep.d && $('#cmd')) $('#cmd').value = keep.d;
     if (keep.sh && $('#cmship')) $('#cmship').value = keep.sh;
     const taken = new Map();
@@ -1524,7 +1523,7 @@ async function cmImportFlow(aoa, fname){
       if (S.noOrders){ upgradeModal(); return; }
       const taken = new Map(), plan = ok.map(x => ({x, s: cmFindStock(x, taken)})).filter(r => r.s.alloc.length);
       if (!plan.length){ toast('Nessuna di queste carte è nel tuo magazzino', 'err'); return; }
-      const order = {id: uid(), sell_date: date, platform: 'Cardmarket', buyer: null, shipping_charged: round2(num($('#cmsc').value) || 0), shipping_cost: round2(num($('#cmsk').value) || 0),
+      const order = {id: uid(), sell_date: date, platform: 'Cardmarket', buyer: null, shipping_charged: 0, shipping_cost: 0,
         fee: round2(num($('#cmfee').value) || 0), notes: tag || null,
         ...(S.noShip ? {} : {ship_status: (Date.now() - dpt(date)) / 864e5 <= 14 ? 'da_spedire' : 'consegnato'})};
       const lotIds = new Set(); plan.forEach(r => r.s.alloc.forEach(a => { const l = S.copies.get(a.id).lot_id; if (l) lotIds.add(l); }));
@@ -1902,8 +1901,8 @@ function statTiles(t){
   return `<div class="stats">
     <div class="stat"><div class="l">Copie disponibili</div><div class="v">${t.avail.toLocaleString('it-IT')}</div><div class="s">${t.cards.toLocaleString('it-IT')} carte diverse</div></div>
     <div class="stat"><div class="l">Speso</div><div class="v">${eur(t.spent)}</div><div class="s">di cui lotti ${eur(t.spentLots)}</div></div>
-    <div class="stat"><div class="l">Incassato netto</div><div class="v">${eur(t.net)}</div><div class="s">${t.sold.toLocaleString('it-IT')} copie vendute · commissioni e spedizioni ${eur(t.costs)}</div></div>
-    <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(t.net - t.spent)}</div><div class="s">incassato netto − speso</div></div>
+    <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(t.net)}</div><div class="s">${t.sold.toLocaleString('it-IT')} copie vendute · commissioni ${eur(t.costs)}</div></div>
+    <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(t.net - t.spent)}</div><div class="s">incassato totale − speso</div></div>
   </div>`;
 }
 /* carta come tessera con immagine (Home e griglia) */
@@ -2221,8 +2220,8 @@ function pageCard(app, id){
           <dt>Acquisto medio</dt><dd>${eur(st.avgBuy)}</dd>
           <dt>Vendita media</dt><dd>${eur(st.avgSell)}</dd>
           <dt>Ultima vendita</dt><dd>${st.lastSale ? `${eur(unitSell(st.lastSale))} <span class="muted small">(${fdate(st.lastSale.sell_date)})</span>` : '—'}</dd>
-          <dt>Incassato netto</dt><dd>${eur(st.earnedNet)}${st.earnedNet !== st.earned ? ` <span class="muted small">(lordo ${eur(st.earned)})</span>` : ''}</dd>
-          <dt>Margine netto singole</dt><dd>${signEur(st.margin)}</dd>
+          <dt>Incassato totale</dt><dd>${eur(st.earnedNet)}${st.earnedNet !== st.earned ? ` <span class="muted small">(lordo ${eur(st.earned)})</span>` : ''}</dd>
+          <dt>Margine singole</dt><dd>${signEur(st.margin)}</dd>
         </dl>
         <div class="chart" style="flex:2 1 340px"><h3 style="margin-bottom:6px">Andamento prezzi</h3>${chart}</div>
       </div>
@@ -2239,9 +2238,9 @@ function pageCard(app, id){
 
     <div class="row">
       <div class="panel flush" style="flex:1 1 420px"><div class="panel-h"><h2>Storico vendite</h2></div>
-        ${so.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Q.tà</th><th></th><th class="hide-m">Piattaforma</th><th class="right">Incasso</th><th class="right">Margine netto</th><th></th></tr></thead><tbody>
+        ${so.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Q.tà</th><th></th><th class="hide-m">Piattaforma</th><th class="right">Incasso</th><th class="right">Margine</th><th></th></tr></thead><tbody>
         ${so.map(x => `<tr><td class="nowrap">${fdate(x.sell_date)}</td><td>${x.qty}</td><td>${condB(x.condition)}</td><td class="hide-m">${esc(x.platform || '—')}</td>
-          <td class="right nowrap">${eur(x.sell_price)}${x.qty > 1 ? `<div class="small muted">${eur(unitSell(x))} cad.</div>` : ''}${x.order_id ? `<div class="small muted">netto ${eur(netSell(x))}</div>` : ''}</td>
+          <td class="right nowrap">${eur(x.sell_price)}${x.qty > 1 ? `<div class="small muted">${eur(unitSell(x))} cad.</div>` : ''}${x.order_id ? `<div class="small muted">incassato ${eur(netSell(x))}</div>` : ''}</td>
           <td class="right">${x.lot_id ? '<span class="small muted">sul lotto</span>' : x.buy_price != null && x.sell_price != null ? signEur(netSell(x) - x.buy_price * x.qty) : '—'}</td>
           <td class="acts">${x.order_id ? `<button class="btn sm" data-act="viewOrder" data-id="${x.order_id}" title="Apri vendita">🧾</button> ` : ''}<button class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`).join('')}
         </tbody></table></div>` : `<div class="empty">Nessuna vendita.</div>`}
@@ -2544,8 +2543,6 @@ function orderForm(pre = {}){
         <button type="button" class="btn" id="odiscgo">Dividi tra le carte</button><button type="button" class="btn" id="odiscundo" hidden>Ripristina prezzi</button></div>
       <div class="small muted" id="odischint" style="margin-top:6px"></div></div>
     <div class="fg" style="margin-top:14px">
-      <div class="shipf"><label class="f">Spedizione pagata dall'acquirente €</label><input class="inp" name="sc" inputmode="decimal" value="${fmtIn(SET.shipCharged)}" placeholder="0,00"></div>
-      <div class="shipf"><label class="f">Tuo costo spedizione + imballaggio €</label><input class="inp" name="sk" inputmode="decimal" value="${fmtIn(SET.shipCost)}" placeholder="0,00"></div>
       <div><label class="f">Commissione piattaforma €</label><input class="inp" name="fee" inputmode="decimal" placeholder="0,00"><div class="small muted" id="feehint" style="margin-top:3px"></div></div>
     </div>
     <div style="margin-top:12px"><label class="f">Note</label><input class="inp" name="notes"></div>
@@ -2622,8 +2619,8 @@ function orderForm(pre = {}){
         : `nessuna commissione impostata per ${esc(pl || 'questa piattaforma')} · <a href="#" id="feeset">imposta</a>`;
       $('#feere', m) && ($('#feere', m).onclick = e => { e.preventDefault(); feeTouched = false; upd(); });
       $('#feeset', m) && ($('#feeset', m).onclick = e => { e.preventDefault(); e.stopPropagation(); feesModal(() => orderForm({items: rows.map(r => r.id)})); });
-      const sc = num(E('sc').value) || 0, sk = num(E('sk').value) || 0, fee = num(E('fee').value) || 0;
-      const net = items + sc - fee - sk;
+      const fee = num(E('fee').value) || 0;
+      const net = items - fee;
       let cost = 0, sGross = 0, lotQ = 0, unk = 0;
       rows.forEach(r => { const x = S.copies.get(r.id), p = num(r.price) || 0; if (x.lot_id) lotQ += r.qty; else if (x.buy_price == null) unk += r.qty; else { cost += x.buy_price * r.qty; sGross += p; } });
       const sNet = items ? sGross * net / items : 0;
@@ -2633,12 +2630,10 @@ function orderForm(pre = {}){
         : `Totale <b>${eur(disc.amount)}</b> diviso tra le carte: ${disc.margin >= 0 ? `margine di <b>${signEur(disc.margin)}</b> per ogni copia` : `<span style="color:var(--red)">sotto il prezzo pagato: ${signEur(disc.margin)} per copia</span>`}.${disc.free ? ` ${disc.free} ${disc.free === 1 ? 'copia' : 'copie'} da lotto o senza prezzo d'acquisto ${disc.free === 1 ? 'conta' : 'contano'} come costo zero.` : ''}`;
       $('#osum', m).innerHTML = `<div class="osum-g">
           ${disc?.mode === 'disc' ? `<span>Articoli prima dello sconto</span><b>${eur(items + disc.amount)}</b><span>− sconto</span><b>${eur(disc.amount)}</b>` : ''}<span>Articoli${disc?.mode === 'disc' ? ' scontati' : ''}</span><b>${eur(items)}</b>
-          ${isIRL(E('platform').value) ? '' : `<span>+ spedizione pagata dall'acquirente</span><b>${eur(sc)}</b>`}
           <span>− commissione</span><b>${eur(fee)}</b>
-          ${isIRL(E('platform').value) ? '' : `<span>− spedizione e imballaggio</span><b>${eur(sk)}</b>`}
-          <span class="tot">Ti resta</span><b class="tot">${eur(net)}</b>
+          <span class="tot">Incassato totale</span><b class="tot">${eur(net)}</b>
         </div>
-        <div class="small muted" style="margin-top:8px">${cost ? `Margine netto sulle carte singole: ${signEur(sNet - cost)}` : ''}${lotQ ? `${cost ? ' · ' : ''}${lotQ} ${lotQ === 1 ? 'carta' : 'carte'} da lotto: il ricavo va a ripagare il lotto` : ''}${unk ? ` · ${unk} senza prezzo d'acquisto` : ''}</div>`;
+        <div class="small muted" style="margin-top:8px">${cost ? `Margine sulle carte singole: ${signEur(sNet - cost)}` : ''}${lotQ ? `${cost ? ' · ' : ''}${lotQ} ${lotQ === 1 ? 'carta' : 'carte'} da lotto: il ricavo va a ripagare il lotto` : ''}${unk ? ` · ${unk} senza prezzo d'acquisto` : ''}</div>`;
     };
     $('#odiscgo', m).onclick = () => applyDiscount();
     $('#odmode', m).onchange = () => { $('#odisc', m).focus(); upd(); };
@@ -2648,7 +2643,6 @@ function orderForm(pre = {}){
     // IRL: niente spedizione (campi nascosti e a zero); tornando a un'altra piattaforma rimetto i valori di sempre
     const syncIRL = () => { const irl = isIRL(E('platform').value);
       $$('.shipf', m).forEach(d => { d.hidden = irl; }); $('.irlnote', m).hidden = !irl;
-      if (irl){ E('sc').value = ''; E('sk').value = ''; } else if (!E('sc').value && !E('sk').value){ E('sc').value = fmtIn(SET.shipCharged); E('sk').value = fmtIn(SET.shipCost); }
       upd(); };
     E('platform').addEventListener('change', syncIRL); if (isIRL(E('platform').value)) syncIRL();
     autocomplete($('#oadd', m), async (q, cb) => {
@@ -2664,9 +2658,8 @@ function orderForm(pre = {}){
       if (miss >= 0){ toast('Manca il prezzo di una carta', 'err'); $$('[data-p]', m)[miss]?.focus(); return; }
       const date = E('date').value || today(), pl = clean(E('platform').value) || null;
       localStorage.setItem('cardarchive.lastPlatform', pl || '');
-      const order = {id: uid(), sell_date: date, platform: pl, buyer: clean(E('buyer').value) || null, shipping_charged: round2(num(E('sc').value) || 0),
-        shipping_cost: round2(num(E('sk').value) || 0), fee: round2(num(E('fee').value) || 0), notes: [clean(E('notes').value), disc?.mode === 'disc' ? `Sconto ${eur(disc.amount)} sul totale` : disc?.mode === 'tot' ? `Prezzo di gruppo ${eur(disc.amount)}` : ''].filter(Boolean).join(' · ') || null};
-      if (isIRL(pl)){ order.shipping_charged = 0; order.shipping_cost = 0; }
+      const order = {id: uid(), sell_date: date, platform: pl, buyer: clean(E('buyer').value) || null, shipping_charged: 0,
+        shipping_cost: 0, fee: round2(num(E('fee').value) || 0), notes: [clean(E('notes').value), disc?.mode === 'disc' ? `Sconto ${eur(disc.amount)} sul totale` : disc?.mode === 'tot' ? `Prezzo di gruppo ${eur(disc.amount)}` : ''].filter(Boolean).join(' · ') || null};
       if (!S.noShip){ order.ship_status = isIRL(pl) ? 'consegnato' : E('ship')?.value || 'da_spedire'; if (order.ship_status !== 'da_spedire') order.shipped_date = date; }
       const before = lotSnapshot([...new Set(rows.map(r => S.copies.get(r.id).lot_id).filter(Boolean))]);
       const n = sum(rows, r => r.qty), tot = itemsTotal();
@@ -2720,21 +2713,19 @@ function orderView(id){
       <div><label class="f">Data</label><input class="inp" type="date" name="date" value="${o.sell_date || ''}"></div>
       <div><label class="f">Piattaforma</label>${platSel(o.platform || '', true)}</div>
       <div><label class="f">Acquirente</label><input class="inp" name="buyer" value="${esc(o.buyer || '')}"></div>
-      <div><label class="f">Spedizione pagata dall'acquirente €</label><input class="inp" name="sc" inputmode="decimal" value="${fmtIn(o.shipping_charged)}"></div>
-      <div><label class="f">Costo spedizione + imballaggio €</label><input class="inp" name="sk" inputmode="decimal" value="${fmtIn(o.shipping_cost)}"></div>
       <div><label class="f">Commissione €</label><input class="inp" name="fee" inputmode="decimal" value="${fmtIn(o.fee)}"></div>
       ${S.noShip ? '' : `<div><label class="f">Spedizione</label><select class="inp" name="ship">${opt('', o.ship_status, '—')}${shipOpts(o.ship_status)}</select></div>
       <div><label class="f">Spedito il</label><input class="inp" type="date" name="shd" value="${o.shipped_date || ''}"></div>
       <div><label class="f">Tracking</label><input class="inp" name="trk" value="${esc(o.tracking || '')}" placeholder="codice di tracciamento"></div>`}
       <div class="full"><label class="f">Note</label><input class="inp" name="notes" value="${esc(o.notes || '')}"></div>
     </div>
-    <div class="tw" style="margin-top:14px;border:1px solid var(--line);border-radius:6px"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Q.tà</th><th></th><th class="right">Prezzo</th><th class="right">Netto</th><th class="right">Margine</th><th></th></tr></thead><tbody>
+    <div class="tw" style="margin-top:14px;border:1px solid var(--line);border-radius:6px"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Q.tà</th><th></th><th class="right">Prezzo</th><th class="right">Incassato</th><th class="right">Margine</th><th></th></tr></thead><tbody>
       ${k.items.map(x => { const c = S.cards.get(x.card_id); if (!c) return ''; return `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}" data-close-link>${nameHtml(c.name)}</a><div class="small muted">${esc(c.expansion || '')} ${locB(x.location)}</div></td><td>${x.qty}</td><td>${condB(x.condition)}</td>
         <td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td><td class="right">${x.lot_id ? '<span class="small muted">sul lotto</span>' : x.buy_price != null ? signEur(netSell(x) - x.buy_price * x.qty) : '—'}</td>
         <td class="acts"><button type="button" class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Nessuna carta in questo ordine.</td></tr>'}
     </tbody></table></div>
-    <div class="osum"><div class="osum-g"><span>Articoli</span><b>${eur(k.gross)}</b><span>+ spedizione pagata</span><b>${eur(o.shipping_charged)}</b><span>− commissione</span><b>${eur(o.fee)}</b><span>− spedizione e imballaggio</span><b>${eur(o.shipping_cost)}</b><span class="tot">Ti è rimasto</span><b class="tot">${eur(k.net)}</b></div>
-      ${mg != null ? `<div class="small muted" style="margin-top:8px">Margine netto sulle carte singole: ${signEur(mg)}${k.hasLot ? ' · le carte da lotto contano sul lotto' : ''}</div>` : ''}</div>
+    <div class="osum"><div class="osum-g"><span>Articoli</span><b>${eur(k.gross)}</b><span>− commissione</span><b>${eur(o.fee)}</b><span class="tot">Incassato totale</span><b class="tot">${eur(k.net)}</b></div>
+      ${mg != null ? `<div class="small muted" style="margin-top:8px">Margine sulle carte singole: ${signEur(mg)}${k.hasLot ? ' · le carte da lotto contano sul lotto' : ''}</div>` : ''}</div>
     <div class="mfoot"><button type="button" class="btn dan" id="ocancel" style="margin-right:auto">Annulla vendita</button><button type="button" class="btn" data-c>Chiudi</button><button class="btn pri">Salva</button></div></form>`,
   {wide: true, onMount: m => {
     const f = $('#ov', m), E = n => f.elements[n];
@@ -2743,7 +2734,7 @@ function orderView(id){
     f.onsubmit = async e => {
       e.preventDefault();
       const patch = {sell_date: E('date').value || o.sell_date, platform: clean(E('platform').value) || null, buyer: clean(E('buyer').value) || null,
-        shipping_charged: round2(num(E('sc').value) || 0), shipping_cost: round2(num(E('sk').value) || 0), fee: round2(num(E('fee').value) || 0), notes: clean(E('notes').value) || null};
+        fee: round2(num(E('fee').value) || 0), notes: clean(E('notes').value) || null};
       if (!S.noShip){ patch.ship_status = isIRL(patch.platform) && ['da_spedire', 'spedito'].includes(E('ship').value) ? 'consegnato' : E('ship').value || null; patch.tracking = clean(E('trk').value) || null;
         patch.shipped_date = E('shd').value || (patch.ship_status && patch.ship_status !== 'da_spedire' ? (o.shipped_date || today()) : null); }
       const ok = await commit('Vendita modificata', async tx => {
@@ -2776,15 +2767,15 @@ function pageOrders(app){
   const nShip = all.filter(o => o.ship_status === 'da_spedire').length, nOn = all.filter(o => o.ship_status === 'spedito').length;
   const list = all.filter(o => !fs || o.ship_status === fs).sort((a, b) => (b.sell_date || '').localeCompare(a.sell_date || '') || (b.created_at || '').localeCompare(a.created_at || '')).map(o => ({o, k: oc(o)}));
   const legacy = sum([...S.copies.values()].filter(c => c.status === 'venduto' && !c.order_id), c => c.qty);
-  const T = {gross: sum(list, x => x.k.gross), fee: sum(list, x => x.o.fee), ship: sum(list, x => (x.o.shipping_cost || 0) - (x.o.shipping_charged || 0)), net: sum(list, x => x.k.net)};
+  const T = {gross: sum(list, x => x.k.gross), fee: sum(list, x => x.o.fee), net: sum(list, x => x.k.net)};
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Vendite</b></div>
     <div class="pagehead"><div class="grow"><h1>Vendite</h1><div class="muted">Ogni vendita è un ordine: più carte, una spedizione, una commissione.</div></div><button class="btn ok" data-act="newOrder">＋ Nuova vendita</button></div>
     <div class="stats">
       <div class="stat"><div class="l">Ordini</div><div class="v">${list.length}</div><div class="s">${sum(list, x => x.k.qty)} carte vendute</div></div>
       <div class="stat"><div class="l">Incassato lordo</div><div class="v">${eur(T.gross)}</div><div class="s">prezzo degli articoli</div></div>
-      <div class="stat"><div class="l">Commissioni e spedizioni</div><div class="v">${eur(T.fee + T.ship)}</div><div class="s">commissioni ${eur(T.fee)} · spedizioni ${eur(T.ship)}</div></div>
-      <div class="stat"><div class="l">Ti è rimasto</div><div class="v">${eur(T.net)}</div><div class="s">incasso netto</div></div>
+      <div class="stat"><div class="l">Commissioni</div><div class="v">${eur(T.fee)}</div><div class="s">trattenute dalle piattaforme</div></div>
+      <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.net)}</div><div class="s">prezzo − commissioni</div></div>
     </div>
     ${S.noShip || S.noOrders ? '' : `<div class="seg segs" style="margin-bottom:10px">${[['', 'Tutte'], ['da_spedire', `Da spedire${nShip ? ' (' + nShip + ')' : ''}`], ['spedito', `In viaggio${nOn ? ' (' + nOn + ')' : ''}`], ['consegnato', 'Consegnate']].map(([v, l]) => `<a class="${fs === v ? 'on' : ''}" href="#/vendite${v ? '?stato=' + v : ''}">${l}</a>`).join('')}</div>`}
     ${list.length ? `<div class="olist">${list.map(({o, k}) => { const mg = orderMargin(k); return `<div class="ocard">
@@ -2792,11 +2783,11 @@ function pageOrders(app){
         <div class="ometa">${esc(o.platform || '—')}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${k.qty} ${k.qty === 1 ? 'carta' : 'carte'} · articoli ${eur(k.gross)}${mg != null ? ` · margine ${signEur(mg)}` : ''}${o.tracking ? `<br>tracking ${esc(o.tracking)}` : ''}</div>
         ${fs === 'da_spedire' ? `<div class="picks">${pickList(o.id)}</div>` : ''}
         <div class="oacts">${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button>` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button>` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></div></div>`; }).join('')}</div>` : ''}
-    <div class="panel flush otable">${list.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th>${S.noShip ? '' : '<th>Stato</th>'}<th>Piattaforma</th><th class="hide-m">Acquirente</th><th class="right">Carte</th><th class="right">Articoli</th><th class="right hide-m">Commiss.</th><th class="right hide-m">Spediz.</th><th class="right">Netto</th><th class="right">Margine</th><th></th></tr></thead><tbody>
+    <div class="panel flush otable">${list.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th>${S.noShip ? '' : '<th>Stato</th>'}<th>Piattaforma</th><th class="hide-m">Acquirente</th><th class="right">Carte</th><th class="right">Articoli</th><th class="right hide-m">Commiss.</th><th class="right">Incassato</th><th class="right">Margine</th><th></th></tr></thead><tbody>
       ${list.map(({o, k}) => { const mg = orderMargin(k); return `<tr><td class="nowrap">${fdate(o.sell_date)}</td>${S.noShip ? '' : `<td class="nowrap">${shipB(o)}${o.tracking ? `<div class="small muted" title="Tracking">${esc(o.tracking)}</div>` : ''}</td>`}<td>${esc(o.platform || '—')}</td><td class="hide-m">${esc(o.buyer || '')}</td><td class="right">${k.qty}</td><td class="right">${eur(k.gross)}</td>
-        <td class="right hide-m">${eur(o.fee)}</td><td class="right hide-m">${eur((o.shipping_cost || 0) - (o.shipping_charged || 0))}</td><td class="right"><b>${eur(k.net)}</b></td>
+        <td class="right hide-m">${eur(o.fee)}</td><td class="right"><b>${eur(k.net)}</b></td>
         <td class="right">${mg != null ? signEur(mg) : ''}${k.hasLot ? `<div class="small muted">+ lotto</div>` : ''}</td><td class="acts">${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button> ` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button> ` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></td></tr>
-        ${fs === 'da_spedire' ? `<tr class="subrow"><td colspan="${S.noShip ? 10 : 11}"><div class="picks">${pickList(o.id)}</div></td></tr>` : ''}`; }).join('')}
+        ${fs === 'da_spedire' ? `<tr class="subrow"><td colspan="${S.noShip ? 9 : 10}"><div class="picks">${pickList(o.id)}</div></td></tr>` : ''}`; }).join('')}
     </tbody></table></div>` : `<div class="empty">${fs === 'da_spedire' ? 'Nessun ordine da spedire. 🎉' : fs ? 'Nessun ordine in questo stato.' : 'Nessuna vendita registrata come ordine. Premi “Nuova vendita” o “Vendi” su una carta.'}</div>`}</div>
     ${legacy ? `<div class="note">${legacy} ${legacy === 1 ? 'carta venduta' : 'carte vendute'} prima degli ordini (o importate da Excel) non ${legacy === 1 ? 'compare' : 'compaiono'} qui: nei guadagni ${legacy === 1 ? 'conta' : 'contano'} al prezzo pieno, senza commissioni né spedizioni.</div>` : ''}`;
 }
@@ -3066,29 +3057,29 @@ function pageStats(app){
       <select class="inp" id="sg" style="width:auto">${opt('', SG, 'Tutti i giochi')}${IX.games.map(g => opt(g, SG)).join('')}</select></div>
     ${!s.qty ? '<div class="panel empty">Ancora nessuna carta venduta: le statistiche compariranno con le prime vendite.</div>' : `
     <div class="stats">
-      <div class="stat"><div class="l">Copie vendute</div><div class="v">${s.qty}</div><div class="s">${ords.length} ordini · netto ${eur(s.net)}</div></div>
+      <div class="stat"><div class="l">Copie vendute</div><div class="v">${s.qty}</div><div class="s">${ords.length} ordini · incassato ${eur(s.net)}</div></div>
       <div class="stat"><div class="l">Tempo in magazzino</div><div class="v">${daysTxt(s.medHeld)}</div><div class="s">valore tipico (mediana) · media ${daysTxt(s.avgHeld)}</div></div>
       <div class="stat"><div class="l">Margine medio singole</div><div class="v">${s.sQty ? signEur((s.sNet - s.sCost) / s.sQty) : '—'}</div><div class="s">per copia · ${s.sQty} copie con prezzo d'acquisto</div></div>
-      <div class="stat"><div class="l">Resa singole</div><div class="v">${s.sCost ? pctTxt((s.sNet - s.sCost) / s.sCost * 100) : '—'}</div><div class="s">guadagno netto su quanto le hai pagate</div></div>
+      <div class="stat"><div class="l">Resa singole</div><div class="v">${s.sCost ? pctTxt((s.sNet - s.sCost) / s.sCost * 100) : '—'}</div><div class="s">guadagno su quanto le hai pagate</div></div>
     </div>
     <div class="row">
       <div class="panel" style="flex:1 1 340px"><h2>Quanto ci metti a vendere</h2><div class="small muted" style="margin:2px 0 10px">Dal giorno dell'acquisto a quello della vendita, per copia${s.held.length < s.qty ? ` (${s.qty - s.held.length} senza date)` : ''}.</div>
         ${s.buckets.map(b => `<div class="hrow"><span>${b.l}</span>${hbar(b.n, maxB)}<b>${b.n}</b><span class="small muted">${s.held.length ? pctTxt(b.n / s.held.length * 100) : ''}</span></div>`).join('')}
         ${s.availAge != null ? `<div class="small muted" style="margin-top:10px">Le carte ancora disponibili sono in magazzino da ${daysTxt(s.availAge)} in media.</div>` : ''}</div>
-      <div class="panel flush" style="flex:1 1 380px"><div class="panel-h"><h2>Carte vendute più spesso</h2></div><div class="tw"><table class="t"><thead><tr><th>Carta</th><th class="right">Vendute</th><th class="right">Netto</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
+      <div class="panel flush" style="flex:1 1 380px"><div class="panel-h"><h2>Carte vendute più spesso</h2></div><div class="tw"><table class="t"><thead><tr><th>Carta</th><th class="right">Vendute</th><th class="right">Incassato</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
         ${topCards.map(g => { const c = S.cards.get(g.k); return `<tr><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a><div class="small muted">${esc(c.expansion || '')}</div></td><td class="right"><b>${g.qty}</b></td><td class="right">${eur(g.net)}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`; }).join('')}
       </tbody></table></div></div>
     </div>
-    ${!SG && games.length > 1 ? `<div class="panel flush"><div class="panel-h"><h2>Per gioco</h2></div><div class="tw"><table class="t"><thead><tr><th>Gioco</th><th class="right">Vendute</th><th class="right hide-m">Lordo</th><th class="right">Netto</th><th class="right">Margine singole</th><th class="right hide-m">Resa</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
+    ${!SG && games.length > 1 ? `<div class="panel flush"><div class="panel-h"><h2>Per gioco</h2></div><div class="tw"><table class="t"><thead><tr><th>Gioco</th><th class="right">Vendute</th><th class="right hide-m">Lordo</th><th class="right">Incassato</th><th class="right">Margine singole</th><th class="right hide-m">Resa</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
       ${games.map(g => `<tr><td><b>${esc(g.k)}</b></td><td class="right">${g.qty}</td><td class="right hide-m">${eur(g.gross)}</td><td class="right">${eur(g.net)}</td><td class="right">${g.margin != null ? signEur(g.margin) : '—'}</td><td class="right hide-m">${pctTxt(g.roi)}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`).join('')}
     </tbody></table></div></div>` : ''}
-    <div class="panel flush"><div class="panel-h"><h2>Espansioni che rendono di più</h2><span class="small muted">per incasso netto</span></div><div class="tw"><table class="t"><thead><tr><th>Espansione</th><th></th><th class="right">Vendute</th><th class="right">Netto</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
+    <div class="panel flush"><div class="panel-h"><h2>Espansioni che rendono di più</h2><span class="small muted">per incassato</span></div><div class="tw"><table class="t"><thead><tr><th>Espansione</th><th></th><th class="right">Vendute</th><th class="right">Incassato</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
       ${topExp.map(g => { const [gm, ex] = g.k.split('\u0001'); return `<tr><td><a href="#/g/${enc(gm)}/${enc(ex === '(senza espansione)' ? '' : ex)}">${esc(ex)}</a>${SG ? '' : `<div class="small muted">${esc(gm)}</div>`}</td><td style="width:28%" class="hide-m">${hbar(g.net, maxE, 'g')}</td><td class="right">${g.qty}</td><td class="right"><b>${eur(g.net)}</b></td><td class="right hide-m">${g.margin != null ? signEur(g.margin) : '—'}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`; }).join('')}
     </tbody></table></div></div>
-    ${plats.length > 1 ? `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma</h2></div><div class="tw"><table class="t"><thead><tr><th>Piattaforma</th><th class="right">Vendute</th><th class="right hide-m">Lordo</th><th class="right">Netto</th><th class="right hide-m">Costi</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
+    ${plats.length > 1 ? `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma</h2></div><div class="tw"><table class="t"><thead><tr><th>Piattaforma</th><th class="right">Vendute</th><th class="right hide-m">Lordo</th><th class="right">Incassato</th><th class="right hide-m">Costi</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
       ${plats.map(g => `<tr><td><b>${esc(g.k)}</b></td><td class="right">${g.qty}</td><td class="right hide-m">${eur(g.gross)}</td><td class="right">${eur(g.net)}</td><td class="right hide-m">${g.gross ? pctTxt((g.gross - g.net) / g.gross * 100) + ' del lordo' : '—'}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`).join('')}
-    </tbody></table></div><div class="small muted" style="padding:8px 14px">“Costi” = commissioni e spedizioni non coperte, rispetto al prezzo degli articoli.</div></div>` : ''}`}
-    ${lots.length ? `<div class="panel flush"><div class="panel-h"><h2>Lotti a confronto</h2><span class="small muted">dal più redditizio</span></div><div class="tw"><table class="t"><thead><tr><th>Lotto</th><th class="right">Pagato</th><th class="right">Incassato netto</th><th class="right">Guadagno</th><th class="right">Resa</th><th class="right hide-m">Vendute</th><th class="right hide-m">Rientrato in</th></tr></thead><tbody>
+    </tbody></table></div><div class="small muted" style="padding:8px 14px">“Costi” = commissioni delle piattaforme, rispetto al prezzo degli articoli.</div></div>` : ''}`}
+    ${lots.length ? `<div class="panel flush"><div class="panel-h"><h2>Lotti a confronto</h2><span class="small muted">dal più redditizio</span></div><div class="tw"><table class="t"><thead><tr><th>Lotto</th><th class="right">Pagato</th><th class="right">Incassato</th><th class="right">Guadagno</th><th class="right">Resa</th><th class="right hide-m">Vendute</th><th class="right hide-m">Rientrato in</th></tr></thead><tbody>
       ${lots.map(({l, st, be, days, roi}) => `<tr><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a><div class="small muted">${fdate(l.buy_date)}</div></td><td class="right">${eur(l.total_price)}</td><td class="right">${eur(st.earned)}</td><td class="right">${signEur(st.profit)}</td><td class="right"><b>${pctTxt(roi)}</b></td>
         <td class="right hide-m">${st.sold}/${st.copies}</td><td class="right hide-m">${be ? (days != null ? daysTxt(days) : fdate(be)) : `<span class="muted">non ancora (${Math.floor(Math.min(st.pct, 999))}%)</span>`}</td></tr>`).join('')}
     </tbody></table></div></div>` : ''}`;
@@ -3111,10 +3102,10 @@ function pageLots(app){
   const tc = sum(lots, x => x.l.total_price), te = sum(lots, x => x.s.earned), paid = lots.filter(x => x.s.profit >= 0).length;
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Lotti</b></div>
-    <div class="pagehead"><div class="grow"><h1>Lotti</h1><div class="muted">Il costo di un lotto è condiviso: guadagno = ricavo netto delle carte vendute − prezzo pagato.</div></div><button class="btn pri" data-act="addLot">＋ Nuovo lotto</button></div>
+    <div class="pagehead"><div class="grow"><h1>Lotti</h1><div class="muted">Il costo di un lotto è condiviso: guadagno = incassato delle carte vendute − prezzo pagato.</div></div><button class="btn pri" data-act="addLot">＋ Nuovo lotto</button></div>
     <div class="stats"><div class="stat"><div class="l">Lotti</div><div class="v">${lots.length}</div><div class="s">${paid} già ripagati · ${lots.length - paid} da ripagare</div></div><div class="stat"><div class="l">Pagato</div><div class="v">${eur(tc)}</div></div>
-      <div class="stat"><div class="l">Ricavo netto</div><div class="v">${eur(te)}</div></div><div class="stat"><div class="l">Guadagno lotti</div><div class="v">${signEur(te - tc)}</div></div></div>
-    <div class="panel flush">${lots.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Descrizione</th><th class="right">Prezzo</th><th style="min-width:130px">Rientro</th><th class="right hide-m">Rimaste</th><th class="right hide-m">Ricavo netto</th><th class="right">Guadagno</th><th class="right hide-m">Stima rimaste</th><th></th></tr></thead><tbody>
+      <div class="stat"><div class="l">Incassato</div><div class="v">${eur(te)}</div></div><div class="stat"><div class="l">Guadagno lotti</div><div class="v">${signEur(te - tc)}</div></div></div>
+    <div class="panel flush">${lots.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Descrizione</th><th class="right">Prezzo</th><th style="min-width:130px">Rientro</th><th class="right hide-m">Rimaste</th><th class="right hide-m">Incassato</th><th class="right">Guadagno</th><th class="right hide-m">Stima rimaste</th><th></th></tr></thead><tbody>
       ${lots.map(({l, s}) => `<tr><td class="nowrap">${fdate(l.buy_date)}</td><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a></td><td class="right">${eur(l.total_price)}</td>
         <td>${progBar(s.pct, s.profit >= 0)}<div class="small muted">${s.profit >= 0 ? '<span class="b st-d">ripagato</span>' : Math.floor(s.pct) + '% · mancano ' + eur(-s.profit)}</div></td>
         <td class="right hide-m">${s.left} / ${s.copies}</td><td class="right hide-m">${eur(s.earned)}</td><td class="right">${signEur(s.profit)}</td>
@@ -3141,7 +3132,7 @@ function pageLot(app, id){
       <button class="btn" data-act="editLot" data-id="${l.id}">✎ Modifica</button><button class="btn dan" data-act="delLot" data-id="${l.id}">Elimina</button>
       <button class="btn pri" data-act="addCard" data-lot="${l.id}">＋ Aggiungi carta al lotto</button></div>
     <div class="stats"><div class="stat"><div class="l">Pagato</div><div class="v">${eur(l.total_price)}</div><div class="s">${s.copies} carte</div></div>
-      <div class="stat"><div class="l">Ricavo netto</div><div class="v">${eur(s.earned)}</div><div class="s">${s.sold} vendute · lordo ${eur(s.gross)}</div></div>
+      <div class="stat"><div class="l">Incassato</div><div class="v">${eur(s.earned)}</div><div class="s">${s.sold} vendute · lordo ${eur(s.gross)}</div></div>
       <div class="stat"><div class="l">${s.profit >= 0 ? 'Guadagno' : 'Mancano per rientrare'}</div><div class="v">${s.profit >= 0 ? signEur(s.profit) : `<span class="neg">${eur(need)}</span>`}</div><div class="s">${s.left} ${s.left === 1 ? 'carta rimasta' : 'carte rimaste'}</div></div>
       <div class="stat"><div class="l">Stima rimaste</div><div class="v">${s.est ? '≈ ' + eur(s.est) : '—'}</div><div class="s">${s.unknown ? s.unknown + ' senza stima' : (SHOW_MKT ? 'a prezzo di mercato' : 'dai tuoi prezzi di vendita')}</div></div></div>
     <div class="panel">${progBar(s.pct, s.profit >= 0, true)}<div class="small muted" style="display:flex;justify-content:space-between;margin:4px 0 10px"><span>${Math.floor(Math.min(s.pct, 999))}% ripagato</span><span>${eur(s.earned)} su ${eur(l.total_price)}</span></div><div>${msg}</div></div>
@@ -3151,7 +3142,7 @@ function pageLot(app, id){
         <td class="right">${est != null ? eur(est * x.qty) : '<span class="muted">—</span>'}</td>
         <td class="acts"><button class="btn sm ok" data-act="sell" data-id="${x.id}">Vendi</button> <button class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="empty">Tutte le carte di questo lotto sono vendute.</div>`}</div>
-    ${so.length ? `<div class="panel flush"><div class="panel-h"><h2>Vendute</h2><span class="muted">${s.sold}</span></div><div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Data</th><th>Q.tà</th><th class="right">Prezzo</th><th class="right">Netto</th><th></th></tr></thead><tbody>
+    ${so.length ? `<div class="panel flush"><div class="panel-h"><h2>Vendute</h2><span class="muted">${s.sold}</span></div><div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Data</th><th>Q.tà</th><th class="right">Prezzo</th><th class="right">Incassato</th><th></th></tr></thead><tbody>
       ${so.map(({x, c}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="nowrap">${fdate(x.sell_date)}</td><td>${x.qty}</td><td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td>
         <td class="acts">${x.order_id ? `<button class="btn sm" data-act="viewOrder" data-id="${x.order_id}" title="Apri vendita">🧾</button> ` : ''}<button class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`).join('')}
     </tbody></table></div></div>` : ''}`;
@@ -3192,7 +3183,7 @@ function monthly(game){
   for (const o of S.orders.values()){
     const items = orderItems(o.id).filter(c => okCard(c.card_id)); if (!items.length || !o.sell_date) continue;
     const k = oc(o), part = k.gross ? sum(items, c => c.sell_price) / k.gross : items.length / k.items.length;
-    const r = get(o.sell_date.slice(0, 7)); r.fee += (o.fee || 0) * part; r.ship += ((o.shipping_cost || 0) - (o.shipping_charged || 0)) * part;
+    const r = get(o.sell_date.slice(0, 7)); r.fee += (o.fee || 0) * part;
   }
   for (const l of S.lots.values()){
     if (game && !lotCopies(l.id).some(c => okCard(c.card_id))) continue;
@@ -3200,7 +3191,7 @@ function monthly(game){
   }
   return [...M.values()].sort((a, b) => b.m.localeCompare(a.m));
 }
-/** guadagni per piattaforma di vendita (copie vendute, con la loro quota di commissioni e spedizioni) */
+/** guadagni per piattaforma di vendita (copie vendute, con la loro quota di commissione) */
 const PLAT_COL = {cardmarket: '#2de2e6', cardtrader: '#ffd23d', vinted: '#3dff9a', irl: '#ff3dcb', ebay: '#ff9f43', vetrina: '#a28cff'};
 const platKey = p => (clean(p || '') || 'Senza piattaforma').toLowerCase();
 function byPlatform(game){
@@ -3218,7 +3209,7 @@ function byPlatform(game){
   }
   return [...P.values()].map(r => ({...r, label: lbl.get(r.k), n: r.orders.size, col: PLAT_COL[r.k] || '#8f88b8'})).sort((a, b) => b.net - a.net);
 }
-/** netto mese per mese, colonne divise per piattaforma */
+/** incassato mese per mese, colonne divise per piattaforma */
 function platChart(plats){
   const ms = [...new Set(plats.flatMap(p => [...p.months.keys()]))].sort().slice(-12);
   if (!ms.length) return '';
@@ -3234,7 +3225,7 @@ function platChart(plats){
     const [yy, mm] = m.split('-');
     g += `<text x="${x}" y="${H - 18}" text-anchor="middle" font-size="11" fill="#a198cf">${MESI[+mm - 1].slice(0, 3)}</text><text x="${x}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#7a71a8">${yy}</text>`;
   });
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Netto incassato per mese e piattaforma">${g}</svg><div class="legend">${plats.map(p => `<span><i style="background:${p.col}"></i>${esc(p.label)}</span>`).join('')}</div></div>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Incassato per mese e piattaforma">${g}</svg><div class="legend">${plats.map(p => `<span><i style="background:${p.col}"></i>${esc(p.label)}</span>`).join('')}</div></div>`;
 }
 function barChart(rows){
   rows = [...rows].reverse().slice(-12);
@@ -3247,35 +3238,35 @@ function barChart(rows){
   rows.forEach((r, i) => {
     const x = P.l + i * bw, w = Math.min(22, bw * .34);
     g += `<rect x="${x + bw / 2 - w - 1}" y="${sy(r.spent)}" width="${w}" height="${H - P.b - sy(r.spent)}" rx="3" fill="#ff3dcb"><title>${fmonth(r.m)} · speso ${EUR.format(r.spent)}</title></rect>`;
-    g += `<rect x="${x + bw / 2 + 1}" y="${sy(r.net)}" width="${w}" height="${H - P.b - sy(r.net)}" rx="3" fill="#3dff9a"><title>${fmonth(r.m)} · incassato netto ${EUR.format(r.net)}</title></rect>`;
+    g += `<rect x="${x + bw / 2 + 1}" y="${sy(r.net)}" width="${w}" height="${H - P.b - sy(r.net)}" rx="3" fill="#3dff9a"><title>${fmonth(r.m)} · incassato ${EUR.format(r.net)}</title></rect>`;
     const [y, mm] = r.m.split('-');
     g += `<text x="${x + bw / 2}" y="${H - 18}" text-anchor="middle" font-size="11" fill="#a198cf">${MESI[+mm - 1].slice(0, 3)}</text><text x="${x + bw / 2}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#7a71a8">${y}</text>`;
   });
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend"><span><i style="background:#ff3dcb"></i>Speso</span><span><i style="background:#3dff9a"></i>Incassato netto</span></div></div>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend"><span><i style="background:#ff3dcb"></i>Speso</span><span><i style="background:#3dff9a"></i>Incassato totale</span></div></div>`;
 }
 function pageEarnings(app){
   const rows = monthly(EG);
-  const T = {}; ['spent', 'gross', 'net', 'fee', 'ship', 'sold', 'bought', 'margin'].forEach(k => T[k] = sum(rows, r => r[k]));
+  const T = {}; ['spent', 'gross', 'net', 'fee', 'sold', 'bought', 'margin'].forEach(k => T[k] = sum(rows, r => r[k]));
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Guadagni mensili</b></div>
-    <div class="pagehead"><div class="grow"><h1>Guadagni mensili</h1><div class="muted">Spese (singole + lotti) per mese d'acquisto, incassi netti per mese di vendita.</div></div>
+    <div class="pagehead"><div class="grow"><h1>Guadagni mensili</h1><div class="muted">Spese (singole + lotti) per mese d'acquisto, incassato (prezzo − commissioni) per mese di vendita.</div></div>
       <select class="inp" id="eg" style="width:auto">${opt('', EG, 'Tutti i giochi')}${IX.games.map(g => opt(g, EG)).join('')}</select></div>
     <div class="stats"><div class="stat"><div class="l">Speso</div><div class="v">${eur(T.spent)}</div></div>
-      <div class="stat"><div class="l">Incassato netto</div><div class="v">${eur(T.net)}</div><div class="s">lordo ${eur(T.gross)} · commissioni ${eur(T.fee)} · spedizioni ${eur(T.ship)}</div></div>
-      <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(T.net - T.spent)}</div><div class="s">incassato netto − speso</div></div>
-      <div class="stat"><div class="l">Margine netto singole</div><div class="v">${signEur(T.margin)}</div><div class="s">esclusi i lotti</div></div></div>
+      <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.net)}</div><div class="s">lordo ${eur(T.gross)} − commissioni ${eur(T.fee)}</div></div>
+      <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(T.net - T.spent)}</div><div class="s">incassato totale − speso</div></div>
+      <div class="stat"><div class="l">Margine singole</div><div class="v">${signEur(T.margin)}</div><div class="s">esclusi i lotti</div></div></div>
     ${rows.length ? `<div class="panel"><h2>Ultimi 12 mesi</h2>${barChart(rows)}</div>` : ''}
     ${(() => { const pl = byPlatform(EG); if (!pl.length) return ''; const tn = sum(pl, p => p.net) || 1;
-      return `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma di vendita</h2><span class="muted small">netto = prezzo − commissioni − spedizioni a tuo carico</span></div>
-      <div class="tw"><table class="t" id="ptab"><thead><tr><th>Piattaforma</th><th class="right">Ordini</th><th class="right">Carte</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss. e spediz.</th><th class="right">Netto</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Netto per ordine</th><th class="pq">Quota</th></tr></thead><tbody>
+      return `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma di vendita</h2><span class="muted small">incassato = prezzo − commissioni (la spedizione non entra nei conti)</span></div>
+      <div class="tw"><table class="t" id="ptab"><thead><tr><th>Piattaforma</th><th class="right">Ordini</th><th class="right">Carte</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commissioni</th><th class="right">Incassato</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Per ordine</th><th class="pq">Quota</th></tr></thead><tbody>
       ${pl.map(p => `<tr><td class="nowrap"><span class="pdot" style="background:${p.col}"></span><b>${esc(p.label)}</b></td><td class="right">${p.n}</td><td class="right">${p.qty}</td><td class="right hide-m">${eur(p.gross)}</td><td class="right hide-m">${eur(p.gross - p.net)}</td><td class="right"><b>${eur(p.net)}</b></td>
         <td class="right hide-m">${p.mQty ? signEur(p.margin) + `<div class="small muted">${p.cost ? Math.round(p.margin / p.cost * 100) + '% su ' + p.mQty + ' copie' : ''}</div>` : '<span class="muted">—</span>'}</td><td class="right hide-m">${eur(p.net / (p.n || 1))}</td>
         <td class="pq"><div class="pshare"><i style="width:${Math.max(0, p.net / tn * 100).toFixed(1)}%;background:${p.col}"></i></div><span class="small muted">${Math.round(p.net / tn * 100)}%</span></td></tr>`).join('')}
       </tbody><tfoot><tr><td>Totale</td><td class="right">${sum(pl, p => p.n)}</td><td class="right">${sum(pl, p => p.qty)}</td><td class="right hide-m">${eur(sum(pl, p => p.gross))}</td><td class="right hide-m">${eur(sum(pl, p => p.gross - p.net))}</td><td class="right">${eur(sum(pl, p => p.net))}</td><td class="right hide-m">${signEur(sum(pl, p => p.margin))}</td><td class="hide-m"></td><td></td></tr></tfoot></table></div>
-      ${pl.length > 1 ? `<div style="padding:4px 16px 14px"><h3 style="margin:10px 0 2px;font-size:14px">Netto per mese e piattaforma</h3>${platChart(pl)}</div>` : ''}</div>`; })()}
-    <div class="panel flush">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Mese</th><th class="right hide-m">Acquistate</th><th class="right">Speso</th><th class="right hide-m">Vendute</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss.</th><th class="right hide-m">Spediz.</th><th class="right">Netto</th><th class="right">Saldo</th><th class="right hide-m">Margine singole</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="nowrap"><b>${fmonth(r.m)}</b></td><td class="right hide-m">${r.bought}</td><td class="right">${eur(r.spent)}</td><td class="right hide-m">${r.sold}</td><td class="right hide-m">${eur(r.gross)}</td><td class="right hide-m">${eur(r.fee)}</td><td class="right hide-m">${eur(r.ship)}</td><td class="right">${eur(r.net)}</td><td class="right">${signEur(r.net - r.spent)}</td><td class="right hide-m">${signEur(r.margin)}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Totale</td><td class="right hide-m">${T.bought}</td><td class="right">${eur(T.spent)}</td><td class="right hide-m">${T.sold}</td><td class="right hide-m">${eur(T.gross)}</td><td class="right hide-m">${eur(T.fee)}</td><td class="right hide-m">${eur(T.ship)}</td><td class="right">${eur(T.net)}</td><td class="right">${signEur(T.net - T.spent)}</td><td class="right hide-m">${signEur(T.margin)}</td></tr></tfoot></table></div>` : `<div class="empty">Nessun movimento con data.</div>`}</div>`;
+      ${pl.length > 1 ? `<div style="padding:4px 16px 14px"><h3 style="margin:10px 0 2px;font-size:14px">Incassato per mese e piattaforma</h3>${platChart(pl)}</div>` : ''}</div>`; })()}
+    <div class="panel flush">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Mese</th><th class="right hide-m">Acquistate</th><th class="right">Speso</th><th class="right hide-m">Vendute</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss.</th><th class="right">Incassato</th><th class="right">Saldo</th><th class="right hide-m">Margine singole</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="nowrap"><b>${fmonth(r.m)}</b></td><td class="right hide-m">${r.bought}</td><td class="right">${eur(r.spent)}</td><td class="right hide-m">${r.sold}</td><td class="right hide-m">${eur(r.gross)}</td><td class="right hide-m">${eur(r.fee)}</td><td class="right">${eur(r.net)}</td><td class="right">${signEur(r.net - r.spent)}</td><td class="right hide-m">${signEur(r.margin)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Totale</td><td class="right hide-m">${T.bought}</td><td class="right">${eur(T.spent)}</td><td class="right hide-m">${T.sold}</td><td class="right hide-m">${eur(T.gross)}</td><td class="right hide-m">${eur(T.fee)}</td><td class="right">${eur(T.net)}</td><td class="right">${signEur(T.net - T.spent)}</td><td class="right hide-m">${signEur(T.margin)}</td></tr></tfoot></table></div>` : `<div class="empty">Nessun movimento con data.</div>`}</div>`;
   $('#eg').onchange = e => { EG = e.target.value; render(); };
 }
 
@@ -3518,14 +3509,14 @@ function exportXLSX(){
       for (const x of copiesOf(c.id)) rows.push({'Nome Carta': c.name, 'Edizione': x.edition || '', 'Set/Espansione': c.expansion, 'Rarità': c.rarity, 'Condizione': x.condition || '', 'Lingua': x.language || '', 'Posizione': x.location || '',
         'Quantità': x.qty, 'ID Lotto': x.lot_id ? lotRef.get(x.lot_id) || '' : '', 'Data Acquisto': fdate(x.buy_date).replace('—', ''), 'Prezzo Acquisto Unitario': x.buy_price ?? '',
         'Prezzo Acquisto Totale': x.buy_price != null ? round2(x.buy_price * x.qty) : '', 'Stato': x.status === 'venduto' ? 'Venduto' : 'Disponibile', 'Data Vendita': fdate(x.sell_date).replace('—', ''),
-        'In vendita a': x.status !== 'venduto' && x.ask_price != null ? x.ask_price : '', 'Prezzo Vendita Totale': x.sell_price ?? '', ...(SHOW_MKT ? {'Prezzo Mercato': mktUnit(c, x) ?? ''} : {}), 'Ricavo Netto': x.status === 'venduto' && x.sell_price != null ? round2(netSell(x)) : '', 'Piattaforma': x.platform || '', 'Note': x.notes || ''});
+        'In vendita a': x.status !== 'venduto' && x.ask_price != null ? x.ask_price : '', 'Prezzo Vendita Totale': x.sell_price ?? '', ...(SHOW_MKT ? {'Prezzo Mercato': mktUnit(c, x) ?? ''} : {}), 'Incassato': x.status === 'venduto' && x.sell_price != null ? round2(netSell(x)) : '', 'Piattaforma': x.platform || '', 'Note': x.notes || ''});
     if (rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), g.replace(/[\\/?*[\]:]/g, '').slice(0, 31));
   }
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lots.map(l => ({'ID Lotto': lotRef.get(l.id), 'Descrizione': l.description, 'Data': fdate(l.buy_date).replace('—', ''), 'Prezzo Totale': l.total_price}))
     .concat(lots.length ? [] : [{'ID Lotto': '', 'Descrizione': '', 'Data': '', 'Prezzo Totale': ''}])), 'Lotti');
   const ords = [...S.orders.values()].sort((a, b) => (a.sell_date || '').localeCompare(b.sell_date || ''));
   if (ords.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ords.map(o => { const k = oc(o); return {'Data': fdate(o.sell_date).replace('—', ''), 'Piattaforma': o.platform || '', 'Acquirente': o.buyer || '', 'Carte': k.qty,
-    'Articoli': round2(k.gross), 'Spedizione incassata': o.shipping_charged, 'Costo spedizione': o.shipping_cost, 'Commissione': o.fee, 'Netto': round2(k.net), 'Note': o.notes || ''}; })), 'Vendite');
+    'Articoli': round2(k.gross), 'Commissione': o.fee, 'Incassato': round2(k.net), 'Note': o.notes || ''}; })), 'Vendite');
   XLSX.writeFile(wb, `dsr-archive-${today()}.xlsx`);
 }
 /* ===== backup: lettura dei file JSON e dei backup cifrati del workflow GitHub ===== */
@@ -3790,15 +3781,13 @@ document.addEventListener('click', e => {
 });
 
 function feesModal(after){
-  openModal('Commissioni e spedizioni', `<form id="fsf">
-    <p class="muted small" style="margin-top:0">Servono a calcolare quanto ti resta davvero da ogni vendita. La commissione viene proposta in automatico nel modulo di vendita e puoi sempre correggerla a mano.</p>
+  openModal('Commissioni', `<form id="fsf">
+    <p class="muted small" style="margin-top:0">Servono a calcolare l'incassato totale di ogni vendita (prezzo − commissione). La commissione viene proposta in automatico nel modulo di vendita e puoi sempre correggerla a mano.</p>
     <div class="tw"><table class="t"><thead><tr><th>Piattaforma</th><th>% sugli articoli</th><th>Fisso per ordine €</th></tr></thead><tbody>
       ${Object.entries(SET.fees).map(([p, v]) => `<tr><td><b>${esc(p)}</b></td><td><input class="inp" style="max-width:110px" data-pct="${esc(p)}" inputmode="decimal" value="${fmtIn(v.pct)}" placeholder="0"></td><td><input class="inp" style="max-width:110px" data-fix="${esc(p)}" inputmode="decimal" value="${fmtIn(v.fixed)}" placeholder="0,00"></td></tr>`).join('')}
     </tbody></table></div>
     <div class="small muted" style="margin:6px 0 14px">Cardmarket parte dal 5% (venditore privato). Controlla le tariffe del tuo account CardTrader e delle altre piattaforme.</div>
     <div class="fg">
-      <div><label class="f">Tuo costo medio spedizione + imballaggio €</label><input class="inp" name="sk" inputmode="decimal" value="${fmtIn(SET.shipCost)}" placeholder="es. 1,50"></div>
-      <div><label class="f">Spedizione che fai pagare di solito €</label><input class="inp" name="sc" inputmode="decimal" value="${fmtIn(SET.shipCharged)}" placeholder="es. 1,30"></div>
       <div><label class="f">Carte “ferme” dopo (mesi)</label><input class="inp" name="st" type="number" min="1" value="${SET.stale || 6}"></div>
     </div>
     <div class="mfoot"><button type="button" class="btn" data-c>Annulla</button><button class="btn pri">Salva</button></div></form>`, {wide: true, onMount: m => {
@@ -3807,7 +3796,7 @@ function feesModal(after){
       e.preventDefault(); const E = n => e.target.elements[n];
       $$('[data-pct]', m).forEach(i => { SET.fees[i.dataset.pct].pct = num(i.value) || 0; });
       $$('[data-fix]', m).forEach(i => { SET.fees[i.dataset.fix].fixed = num(i.value) || 0; });
-      SET.shipCost = num(E('sk').value) || 0; SET.shipCharged = num(E('sc').value) || 0; SET.stale = Math.max(1, parseInt(E('st').value) || 6);
+      SET.stale = Math.max(1, parseInt(E('st').value) || 6);
       await saveSettings(); closeModal(); toast('Impostazioni salvate'); render(); after && after();
     };
   }});
@@ -3842,8 +3831,8 @@ function settingsModal(){
     <dl class="info"><dt>Account</dt><dd>${esc(S.user.email || '—')}</dd><dt>Archiviazione</dt><dd>${S.mode === 'local' ? 'Solo questo browser' : 'Supabase'}</dd>
     ${S.mode === 'supabase' ? `<dt>Progetto</dt><dd class="small">${esc(cfg?.url || '')}</dd>` : ''}
     <dt>Contenuto</dt><dd>${S.cards.size} carte · ${S.copies.size} righe · ${S.lots.size} lotti · ${S.orders.size} vendite</dd>
-    <dt>Commissioni</dt><dd>${Object.entries(SET.fees).filter(([, v]) => v.pct || v.fixed).map(([p, v]) => `${esc(p)} ${String(v.pct).replace('.', ',')}%`).join(' · ') || 'nessuna'} · spedizione ${eur(SET.shipCost)}</dd></dl>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="fees">💶 Commissioni e spedizioni…</button><button class="btn" id="langs">🌐 Lingue…</button><button class="btn" id="share">🔗 Link vetrina…</button></div>
+    <dt>Commissioni</dt><dd>${Object.entries(SET.fees).filter(([, v]) => v.pct || v.fixed).map(([p, v]) => `${esc(p)} ${String(v.pct).replace('.', ',')}%`).join(' · ') || 'nessuna'}</dd></dl>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="fees">💶 Commissioni…</button><button class="btn" id="langs">🌐 Lingue…</button><button class="btn" id="share">🔗 Link vetrina…</button></div>
     <div class="mfoot">${cfg?.fixed ? '' : '<button class="btn dan" id="chg">Cambia collegamento</button>'}<button class="btn" id="rel">Ricarica dati</button><button class="btn pri" id="out">${S.mode === 'local' ? 'Esci' : 'Esci dall\'account'}</button></div>`,
   {onMount: m => {
     $('#fees', m).onclick = () => feesModal();
