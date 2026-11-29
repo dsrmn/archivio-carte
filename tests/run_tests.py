@@ -425,7 +425,7 @@ async def main():
             tot = await ev("sum(byPlatform(''), p => p.gross)"); g = await ev("conti().gross")
             check("la somma dell'incassato per piattaforma coincide con l'incassato totale", abs(tot - g) < 0.01, [tot, g])
             irl = await ev("byPlatform('').find(p => p.label === 'IRL')")
-            check("IRL: incassato totale uguale al prezzo (3,00)", abs(irl["gross"] - 3) < 0.001 and irl["n"] == 1, irl)
+            check("IRL: venduto uguale al prezzo (3,00)", abs(irl["all"] - 3) < 0.001 and irl["n"] == 1, irl)
             await page.click("[data-act=undo]"); await W(700); await page.click("[data-act=undo]"); await W(700)
             await ev("localStorage.setItem('cardarchive.lastPlatform', 'Cardmarket'); 1")
         await step("Guadagni per piattaforma", guadagni_piattaforma)
@@ -538,9 +538,10 @@ async def main():
         await step("Tutte le pagine", pagine)
 
         async def guadagni():
-            data = await ev("(() => { index(); const k = conti(), rows = monthly(''), S2 = f => rows.reduce((s, r) => s + r[f], 0); return {k, cost: S2('cost'), mgmt: S2('mgmt'), gross: S2('gross'), net: S2('net')}; })()")
+            data = await ev("(() => { index(); const k = conti(), rows = monthly(''), S2 = f => rows.reduce((s, r) => s + r[f], 0); return {k, cost: S2('cost'), mgmt: S2('mgmt'), gross: S2('gross'), net: S2('net'), lcost: S2('lcost'), lrev: S2('lrev'), single: sum([...S.copies.values()].filter(c => c.status === 'venduto' && c.lot_id), c => 1)}; })()")
             k = data["k"]
             check("Guadagni mese per mese coerenti con le 4 voci della Home", all(abs(k[a] - data[b]) < 0.01 for a, b in [("cardCost", "cost"), ("mgmt", "mgmt"), ("gross", "gross"), ("net", "net")]), data)
+            check("i lotti sono a parte: costo e incassato dei lotti non entrano nelle 4 voci", abs(k["lotCost"] - data["lcost"]) < 0.01 and abs(k["lotRev"] - data["lrev"]) < 0.01 and abs(k["lotNet"] - (k["lotRev"] - k["lotCost"])) < 0.01, data)
             # spese di gestione
             await go("#/spese"); await page.click("#expadd"); await W(300)
             await page.fill("#exf input[name=amount]", "8,50"); await page.select_option("#exf select[name=category]", "Materiali"); await page.fill("#exf input[name=description]", "Buste imbottite"); await page.click("#exf button.pri"); await W(700)
@@ -549,6 +550,7 @@ async def main():
             check("la pagina Spese mostra la spesa", "Buste imbottite" in await page.inner_text("#app"))
             await go("#/"); txt = await page.inner_text(".conti")
             check("Home: le 4 voci", all(x in txt for x in ["Costo delle carte", "Costi di gestione", "Incassato totale", "Incassato netto"]), txt[:200])
+            if await ev("S.lots.size"): check("Home: sezione Lotti a parte", "Saldo dei lotti" in await page.inner_text("#app"))
             await page.click("[data-act=undo]"); await W(700)
         await step("Coerenza dei conti", guadagni)
 
