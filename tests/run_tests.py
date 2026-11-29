@@ -265,9 +265,11 @@ async def main():
             orders = await ev("[...S.orders.values()]")
             check("doppio clic su Registra vendita crea un solo ordine", len(orders) == 1, len(orders))
             net = await ev("(index(), oc([...S.orders.values()][0]).net)")
-            check("incassato totale = 20 − 1,00 di commissione = 19,00 (spedizione esclusa)", abs(net - 19.00) < 0.001, net)
+            check("incassato totale = prezzo di vendita (20,00)", abs(net - 20.00) < 0.001, net)
+            k = await ev("conti()")
+            check("la commissione (1,00) finisce nei costi di gestione", abs(k["fees"] - 1.00) < 0.001 and abs(k["mgmt"] - k["fees"] - k["exp"]) < 0.001, k)
             await ev("(() => { const o = [...S.orders.values()][0]; o.shipping_charged = 1.2; o.shipping_cost = 1.5; OC.clear(); return 1; })()")
-            check("anche gli ordini vecchi con spedizione registrata contano solo la commissione", abs(await ev("oc([...S.orders.values()][0]).net") - 19.00) < 0.001)
+            check("la spedizione registrata negli ordini vecchi non cambia l'incassato", abs(await ev("oc([...S.orders.values()][0]).net") - 20.00) < 0.001)
             await page.click("[data-act=undo]"); await W(800)
             st = await ev(f"S.copies.get('{ash}')")
             check("Annulla rimette la carta disponibile e toglie l'ordine", st["status"] == "disponibile" and not await ev("S.orders.size"), st)
@@ -420,10 +422,10 @@ async def main():
             await go("#/guadagni")
             rows = await page.eval_on_selector_all("#ptab tbody tr", "trs => trs.map(t => t.cells[0].innerText.trim())")
             check("Guadagni: una riga per ogni piattaforma usata (Vinted e IRL compresi)", "Vinted" in rows and "IRL" in rows, rows)
-            tot = await ev("sum(byPlatform(''), p => p.net)"); net = await ev("sum(monthly(''), r => r.net)")
-            check("la somma del netto per piattaforma coincide con l'incassato netto", abs(tot - net) < 0.01, [tot, net])
+            tot = await ev("sum(byPlatform(''), p => p.gross)"); g = await ev("conti().gross")
+            check("la somma dell'incassato per piattaforma coincide con l'incassato totale", abs(tot - g) < 0.01, [tot, g])
             irl = await ev("byPlatform('').find(p => p.label === 'IRL')")
-            check("IRL: netto uguale al prezzo (nessuna spedizione)", abs(irl["net"] - 3) < 0.001 and irl["n"] == 1, irl)
+            check("IRL: incassato totale uguale al prezzo (3,00)", abs(irl["gross"] - 3) < 0.001 and irl["n"] == 1, irl)
             await page.click("[data-act=undo]"); await W(700); await page.click("[data-act=undo]"); await W(700)
             await ev("localStorage.setItem('cardarchive.lastPlatform', 'Cardmarket'); 1")
         await step("Guadagni per piattaforma", guadagni_piattaforma)
@@ -536,8 +538,18 @@ async def main():
         await step("Tutte le pagine", pagine)
 
         async def guadagni():
-            data = await ev("(() => { index(); const t = totals(); const rows = monthly(''); return {net: t.net, spent: t.spent, mNet: rows.reduce((s,r)=>s+r.net,0), mSpent: rows.reduce((s,r)=>s+r.spent,0)} })()")
-            check("Guadagni mensili coerenti con i totali della Home", abs(data["net"] - data["mNet"]) < 0.01 and abs(data["spent"] - data["mSpent"]) < 0.01, data)
+            data = await ev("(() => { index(); const k = conti(), rows = monthly(''), S2 = f => rows.reduce((s, r) => s + r[f], 0); return {k, cost: S2('cost'), mgmt: S2('mgmt'), gross: S2('gross'), net: S2('net')}; })()")
+            k = data["k"]
+            check("Guadagni mese per mese coerenti con le 4 voci della Home", all(abs(k[a] - data[b]) < 0.01 for a, b in [("cardCost", "cost"), ("mgmt", "mgmt"), ("gross", "gross"), ("net", "net")]), data)
+            # spese di gestione
+            await go("#/spese"); await page.click("#expadd"); await W(300)
+            await page.fill("#exf input[name=amount]", "8,50"); await page.select_option("#exf select[name=category]", "Materiali"); await page.fill("#exf input[name=description]", "Buste imbottite"); await page.click("#exf button.pri"); await W(700)
+            k2 = await ev("conti()")
+            check("una spesa di 8,50 € entra nei costi di gestione", abs(k2["exp"] - 8.5) < 0.001 and abs(k2["mgmt"] - k["mgmt"] - 8.5) < 0.001, [k["mgmt"], k2["mgmt"]])
+            check("la pagina Spese mostra la spesa", "Buste imbottite" in await page.inner_text("#app"))
+            await go("#/"); txt = await page.inner_text(".conti")
+            check("Home: le 4 voci", all(x in txt for x in ["Costo delle carte", "Costi di gestione", "Incassato totale", "Incassato netto"]), txt[:200])
+            await page.click("[data-act=undo]"); await W(700)
         await step("Coerenza dei conti", guadagni)
 
         async def backup():

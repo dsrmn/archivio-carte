@@ -309,6 +309,8 @@ a.btn.cmlink{border-color:#1f5d70;color:var(--blue)}a.btn.cmlink:hover{backgroun
 .t tbody tr:nth-child(even){background:rgba(255,255,255,.015)}.t tbody tr:hover{background:var(--hover)}.t tbody tr.sel{background:rgba(255,61,203,.1)}
 .t tfoot td{background:#120d2e}
 [hidden]{display:none!important}
+.ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
+@media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
 .pdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}.pshare{display:inline-block;width:calc(100% - 42px);height:8px;border-radius:4px;background:var(--line2);vertical-align:middle;margin-right:6px;overflow:hidden}.pshare i{display:block;height:100%;border-radius:4px}.t .pq{width:22%}
 @media (max-width:760px){.pshare{display:none}.t .pq{width:auto;text-align:right}}
 .t th.right,.t td.right{text-align:right}.t th.tc{text-align:center}
@@ -624,8 +626,8 @@ const PLATFORMS = ['Cardmarket','CardTrader','Vinted','IRL','eBay','Vetrina','Al
 const platSel = (val, empty = false) => `<select class="inp" name="platform">${empty ? opt('', val || '', '—') : ''}${(val && !PLATFORMS.includes(val) ? [val, ...PLATFORMS] : PLATFORMS).map(p => opt(p, val || '', p === 'IRL' ? 'IRL (di persona)' : p)).join('')}</select>`;
 
 /* ===================== stato & backend ===================== */
-const TABLES = ['cards','lots','orders','copies'];
-const S = {cards:new Map(), lots:new Map(), orders:new Map(), copies:new Map(), user:null, mode:null};
+const TABLES = ['cards','lots','orders','copies','expenses'];
+const S = {cards:new Map(), lots:new Map(), orders:new Map(), copies:new Map(), expenses:new Map(), user:null, mode:null};
 let sb = null;
 const CFG_KEY = 'cardarchive.cfg';
 function getCfg(){
@@ -689,17 +691,19 @@ function normRow(t, r){
   if (t === 'orders'){ ['shipping_charged', 'shipping_cost', 'fee'].forEach(k => o[k] = Number(o[k]) || 0); }
   if (t === 'copies'){ o.order_id = o.order_id ?? null; o.ask_price = o.ask_price == null ? null : Number(o.ask_price); o.qty = Number(o.qty) || 1; o.buy_price = o.buy_price == null ? null : Number(o.buy_price); o.sell_price = o.sell_price == null ? null : Number(o.sell_price); }
   if (t === 'lots') o.total_price = Number(o.total_price) || 0;
+  if (t === 'expenses') o.amount = Number(o.amount) || 0;
   return o;
 }
 const rows0 = m => m.values().next().value;
 async function loadAll(){
   busy(true);
   try {
-    S.noOrders = false;
+    S.noOrders = false; S.noExp = false;
     for (const t of TABLES){
       let rows;
       try { rows = await DB.fetchAll(t); }
-      catch (e){ if (t === 'orders' && /orders|schema cache|does not exist/i.test(e.message || '')){ S.noOrders = true; rows = []; } else throw e; }
+      catch (e){ if (t === 'orders' && /orders|schema cache|does not exist/i.test(e.message || '')){ S.noOrders = true; rows = []; }
+        else if (t === 'expenses' && /expenses|schema cache|does not exist|relation/i.test(e.message || '')){ S.noExp = true; rows = []; } else throw e; }
       S[t] = new Map(rows.map(r => [r.id, normRow(t, r)]));
     }
     S.noCmId = S.mode === 'supabase' && rows0(S.cards) && !('cm_id' in rows0(S.cards));
@@ -818,16 +822,14 @@ const lotCopies = id => IX.byLot.get(id) || [];
 const orderItems = id => IX.byOrder.get(id) || [];
 function orderCalc(o){
   const items = orderItems(o.id), gross = sum(items, c => c.sell_price);
-  const extra = o.fee || 0;   // incassato totale = prezzo − commissione (la spedizione non entra nei conti)
-  return {items, gross, extra, net: gross - extra, qty: sum(items, c => c.qty), hasLot: items.some(c => c.lot_id)};
+  // incassato totale = prezzo di vendita; la commissione è un costo di gestione e si conta a parte
+  return {items, gross, extra: 0, fee: o.fee || 0, net: gross, qty: sum(items, c => c.qty), hasLot: items.some(c => c.lot_id)};
 }
 function oc(o){ let k = OC.get(o.id); if (!k){ k = orderCalc(o); OC.set(o.id, k); } return k; }
-/** incassato di una riga venduta: prezzo − la sua quota di commissione dell'ordine (la spedizione non conta) */
+/** incassato di una riga venduta: il prezzo a cui l'hai venduta (commissioni e spese sono costi di gestione) */
 function netSell(c){
   if (c.sell_price == null) return 0;
-  const o = c.order_id && S.orders.get(c.order_id); if (!o) return c.sell_price;
-  const k = oc(o), share = k.gross ? c.sell_price / k.gross : 1 / (k.items.length || 1);
-  return c.sell_price - share * k.extra;
+  return c.sell_price;
 }
 function estUnit(cardId){ if (!ESTC.has(cardId)){ const c = S.cards.get(cardId); ESTC.set(cardId, (c && mktUnit(c)) ?? cardStats(cardId).avgSell); } return ESTC.get(cardId); }
 function cardStats(id){
@@ -1835,6 +1837,7 @@ function shell(){
     ${nav('#/lotti', 'Lotti', p0 === 'lotti' || p0 === 'lotto', true)}
     ${nav('#/giacenze', 'Giacenze', p0 === 'giacenze', true)}
     ${nav('#/guadagni', 'Guadagni', p0 === 'guadagni')}
+    ${nav('#/spese', 'Spese', p0 === 'spese', true)}
     ${nav('#/statistiche', 'Statistiche', p0 === 'statistiche', true)}
     ${nav('#/dati', 'Importa / Esporta', p0 === 'dati', true)}
     <button class="more${moreOn ? ' on' : ''}" data-act="navMore">☰ Altro</button>
@@ -1867,6 +1870,7 @@ function render(){
     else if (p0 === 'lotti') pageLots(app);
     else if (p0 === 'lotto') pageLot(app, p1);
     else if (p0 === 'guadagni') pageEarnings(app);
+    else if (p0 === 'spese') pageExpenses(app);
     else if (p0 === 'statistiche') pageStats(app);
     else if (p0 === 'richieste') pageRequests(app);
     else if (p0 === 'analisi') pageAnalisi(app);
@@ -1897,12 +1901,32 @@ function totals(game){
     sold: sum(cps.filter(c => c.status === 'venduto'), c => c.qty), spent: spentSingles + spentLots, spentLots, earned,
     stockCost: sum(av.filter(c => !c.lot_id), c => (c.buy_price || 0) * c.qty)};
 }
-function statTiles(t){
-  return `<div class="stats">
-    <div class="stat"><div class="l">Copie disponibili</div><div class="v">${t.avail.toLocaleString('it-IT')}</div><div class="s">${t.cards.toLocaleString('it-IT')} carte diverse</div></div>
-    <div class="stat"><div class="l">Speso</div><div class="v">${eur(t.spent)}</div><div class="s">di cui lotti ${eur(t.spentLots)}</div></div>
-    <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(t.net)}</div><div class="s">${t.sold.toLocaleString('it-IT')} copie vendute · commissioni ${eur(t.costs)}</div></div>
-    <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(t.net - t.spent)}</div><div class="s">incassato totale − speso</div></div>
+/** le 4 voci dei conti.
+ *  costo carte = prezzo delle singole (vendute e no) + prezzo intero dei lotti
+ *  costi di gestione = spese registrate (spedizioni, materiali, album…) + commissioni delle piattaforme
+ *  incassato totale = prezzo a cui hai venduto le carte
+ *  incassato netto = singole vendute: prezzo − costo; lotti come un'unica cosa: venduto del lotto − prezzo del lotto */
+function conti(game){
+  const okC = c => !game || S.cards.get(c.card_id)?.game === game;
+  const cps = [...S.copies.values()].filter(okC), sold = cps.filter(c => c.status === 'venduto');
+  const lots = game ? [...new Set(cps.map(c => c.lot_id).filter(Boolean))].map(id => S.lots.get(id)).filter(Boolean) : [...S.lots.values()];
+  const singles = cps.filter(c => !c.lot_id), lotCost = sum(lots, l => l.total_price);
+  let fees = 0;
+  for (const o of S.orders.values()){ if (!o.fee) continue; const k = oc(o), mine = k.items.filter(okC); if (!mine.length) continue;
+    fees += o.fee * (k.gross ? sum(mine, c => c.sell_price) / k.gross : mine.length / k.items.length); }
+  const exp = game ? 0 : sum([...S.expenses.values()], e => e.amount);
+  const soldS = sold.filter(c => !c.lot_id), soldL = sold.filter(c => c.lot_id);
+  return {cardCost: sum(singles, c => (c.buy_price || 0) * c.qty) + lotCost, lotCost, fees, exp, mgmt: fees + exp,
+    gross: sum(sold, c => c.sell_price || 0), soldQty: sum(sold, c => c.qty), lotRev: sum(soldL, c => c.sell_price || 0),
+    net: sum(soldS, c => (c.sell_price || 0) - (c.buy_price || 0) * c.qty) + sum(soldL, c => c.sell_price || 0) - lotCost,
+    noCost: sum(soldS.filter(c => c.buy_price == null), c => c.qty)};
+}
+function contiTiles(k, game){
+  return `<div class="stats conti">
+    <div class="stat"><div class="l">Costo delle carte</div><div class="v">${eur(k.cardCost)}</div><div class="s">singole + lotti${k.lotCost ? ` (di cui lotti ${eur(k.lotCost)})` : ''}</div></div>
+    <div class="stat"><div class="l">Costi di gestione</div><div class="v">${eur(k.mgmt)}</div><div class="s">${game ? `commissioni ${eur(k.fees)} · le spese non sono divise per gioco` : `spese ${eur(k.exp)} · commissioni ${eur(k.fees)}`} · <a href="#/spese">Spese</a></div></div>
+    <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(k.gross)}</div><div class="s">${k.soldQty.toLocaleString('it-IT')} copie vendute</div></div>
+    <div class="stat"><div class="l">Incassato netto</div><div class="v">${signEur(k.net)}</div><div class="s">venduto − costo delle carte vendute · i lotti contano interi${k.noCost ? ` · ${k.noCost} senza prezzo d'acquisto` : ''}</div></div>
   </div>`;
 }
 /* carta come tessera con immagine (Home e griglia) */
@@ -1945,10 +1969,10 @@ function pageHome(app){
   }
   ev.sort((a, b) => b.d.localeCompare(a.d) || (b.c.created_at || '').localeCompare(a.c.created_at || ''));
   app.innerHTML = `
-    <div class="pagehead home"><div class="grow"><h1>Il tuo archivio</h1><div class="muted">Ciao ${esc(S.user.email || '')} · ${S.mode === 'local' ? 'dati salvati solo in questo browser' : 'sincronizzato con Supabase'}</div></div>
+    <div class="pagehead home"><div class="grow"><h1>Il tuo archivio</h1><div class="muted">${t.avail.toLocaleString('it-IT')} copie disponibili · ${t.cards.toLocaleString('it-IT')} carte diverse · ${S.mode === 'local' ? 'dati salvati solo in questo browser' : 'sincronizzato con Supabase'}</div></div>
       <button class="btn ok" data-act="newOrder">€ Nuova vendita</button><button class="btn pri" data-act="addCard">＋ Aggiungi carta</button></div>
     ${todoPanel()}
-    ${statTiles(t)}
+    ${contiTiles(conti())}
     ${(() => { const rc = recentCards(14); if (rc.length < 3) return '';
       return `<div class="panel"><div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><h2 style="margin:0">Ultime aggiunte</h2><a class="small" href="#/collezione?vista=griglia">Vedi tutte in griglia</a></div>
         <div class="shelf">${rc.map(c => { const st = cardStats(c.id); return gcardHtml(c, {qty: st.avail, sub: esc(c.expansion || '')}); }).join('')}</div></div>`; })()}
@@ -1979,7 +2003,7 @@ function pageGame(app, game){
     <div class="crumbs"><a href="#/">Home</a> › <b>${esc(game)}</b></div>
     <div class="pagehead"><div class="gicon ${gameCls(game)}">${esc(gameAbbr(game))}</div><div class="grow"><h1>${esc(game)}</h1><div class="muted">${list.length} espansioni · ${cards.length} carte</div></div>
       <button class="btn pri" data-act="addCard" data-game="${esc(game)}">＋ Aggiungi carta</button></div>
-    ${statTiles(totals(game))}
+    ${contiTiles(conti(game), game)}
     <div class="panel flush"><div class="panel-h"><h2>Espansioni</h2><div class="grow"></div><input class="inp" id="exf" placeholder="Filtra espansioni…" style="max-width:240px"></div>
     ${list.length ? `<div class="tw"><table class="t" id="extab"><thead><tr><th>Espansione</th><th class="right">Carte</th><th class="right">Disponibili</th><th class="right">Vendute</th><th class="right hide-m">Incassato</th></tr></thead><tbody>
       ${list.map(e => `<tr data-f="${esc(fold(e.name))}"><td><a class="cname" href="#/g/${enc(game)}/${enc(e.name)}">${esc(e.name || '(senza espansione)')}</a></td><td class="right">${e.cards}</td><td class="right">${e.avail}</td><td class="right">${e.sold}</td><td class="right hide-m">${eur(e.earned)}</td></tr>`).join('')}
@@ -2620,7 +2644,7 @@ function orderForm(pre = {}){
       $('#feere', m) && ($('#feere', m).onclick = e => { e.preventDefault(); feeTouched = false; upd(); });
       $('#feeset', m) && ($('#feeset', m).onclick = e => { e.preventDefault(); e.stopPropagation(); feesModal(() => orderForm({items: rows.map(r => r.id)})); });
       const fee = num(E('fee').value) || 0;
-      const net = items - fee;
+      const net = items;
       let cost = 0, sGross = 0, lotQ = 0, unk = 0;
       rows.forEach(r => { const x = S.copies.get(r.id), p = num(r.price) || 0; if (x.lot_id) lotQ += r.qty; else if (x.buy_price == null) unk += r.qty; else { cost += x.buy_price * r.qty; sGross += p; } });
       const sNet = items ? sGross * net / items : 0;
@@ -2629,11 +2653,10 @@ function orderForm(pre = {}){
         : disc.mode === 'disc' ? `Sconto di <b>${eur(disc.amount)}</b> tolto in parti uguali da ogni carta.`
         : `Totale <b>${eur(disc.amount)}</b> diviso tra le carte: ${disc.margin >= 0 ? `margine di <b>${signEur(disc.margin)}</b> per ogni copia` : `<span style="color:var(--red)">sotto il prezzo pagato: ${signEur(disc.margin)} per copia</span>`}.${disc.free ? ` ${disc.free} ${disc.free === 1 ? 'copia' : 'copie'} da lotto o senza prezzo d'acquisto ${disc.free === 1 ? 'conta' : 'contano'} come costo zero.` : ''}`;
       $('#osum', m).innerHTML = `<div class="osum-g">
-          ${disc?.mode === 'disc' ? `<span>Articoli prima dello sconto</span><b>${eur(items + disc.amount)}</b><span>− sconto</span><b>${eur(disc.amount)}</b>` : ''}<span>Articoli${disc?.mode === 'disc' ? ' scontati' : ''}</span><b>${eur(items)}</b>
-          <span>− commissione</span><b>${eur(fee)}</b>
-          <span class="tot">Incassato totale</span><b class="tot">${eur(net)}</b>
+          ${disc?.mode === 'disc' ? `<span>Articoli prima dello sconto</span><b>${eur(items + disc.amount)}</b><span>− sconto</span><b>${eur(disc.amount)}</b>` : ''}<span class="tot">Incassato totale</span><b class="tot">${eur(net)}</b>
+          ${fee ? `<span class="muted">commissione (va nei costi di gestione)</span><b class="muted">${eur(fee)}</b>` : ''}
         </div>
-        <div class="small muted" style="margin-top:8px">${cost ? `Margine sulle carte singole: ${signEur(sNet - cost)}` : ''}${lotQ ? `${cost ? ' · ' : ''}${lotQ} ${lotQ === 1 ? 'carta' : 'carte'} da lotto: il ricavo va a ripagare il lotto` : ''}${unk ? ` · ${unk} senza prezzo d'acquisto` : ''}</div>`;
+        <div class="small muted" style="margin-top:8px">${cost ? `Incassato netto delle carte singole: ${signEur(sNet - cost)}` : ''}${lotQ ? `${cost ? ' · ' : ''}${lotQ} ${lotQ === 1 ? 'carta' : 'carte'} da lotto: il ricavo va a ripagare il lotto` : ''}${unk ? ` · ${unk} senza prezzo d'acquisto` : ''}</div>`;
     };
     $('#odiscgo', m).onclick = () => applyDiscount();
     $('#odmode', m).onchange = () => { $('#odisc', m).focus(); upd(); };
@@ -2724,8 +2747,8 @@ function orderView(id){
         <td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td><td class="right">${x.lot_id ? '<span class="small muted">sul lotto</span>' : x.buy_price != null ? signEur(netSell(x) - x.buy_price * x.qty) : '—'}</td>
         <td class="acts"><button type="button" class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Nessuna carta in questo ordine.</td></tr>'}
     </tbody></table></div>
-    <div class="osum"><div class="osum-g"><span>Articoli</span><b>${eur(k.gross)}</b><span>− commissione</span><b>${eur(o.fee)}</b><span class="tot">Incassato totale</span><b class="tot">${eur(k.net)}</b></div>
-      ${mg != null ? `<div class="small muted" style="margin-top:8px">Margine sulle carte singole: ${signEur(mg)}${k.hasLot ? ' · le carte da lotto contano sul lotto' : ''}</div>` : ''}</div>
+    <div class="osum"><div class="osum-g"><span class="tot">Incassato totale</span><b class="tot">${eur(k.net)}</b>${o.fee ? `<span class="muted">commissione (va nei costi di gestione)</span><b class="muted">${eur(o.fee)}</b>` : ''}</div>
+      ${mg != null ? `<div class="small muted" style="margin-top:8px">Incassato netto delle carte singole: ${signEur(mg)}${k.hasLot ? ' · le carte da lotto contano sul lotto' : ''}</div>` : ''}</div>
     <div class="mfoot"><button type="button" class="btn dan" id="ocancel" style="margin-right:auto">Annulla vendita</button><button type="button" class="btn" data-c>Chiudi</button><button class="btn pri">Salva</button></div></form>`,
   {wide: true, onMount: m => {
     const f = $('#ov', m), E = n => f.elements[n];
@@ -2767,15 +2790,15 @@ function pageOrders(app){
   const nShip = all.filter(o => o.ship_status === 'da_spedire').length, nOn = all.filter(o => o.ship_status === 'spedito').length;
   const list = all.filter(o => !fs || o.ship_status === fs).sort((a, b) => (b.sell_date || '').localeCompare(a.sell_date || '') || (b.created_at || '').localeCompare(a.created_at || '')).map(o => ({o, k: oc(o)}));
   const legacy = sum([...S.copies.values()].filter(c => c.status === 'venduto' && !c.order_id), c => c.qty);
-  const T = {gross: sum(list, x => x.k.gross), fee: sum(list, x => x.o.fee), net: sum(list, x => x.k.net)};
+  const T = {gross: sum(list, x => x.k.gross), fee: sum(list, x => x.o.fee), mg: sum(list, x => orderMargin(x.k) || 0)};
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Vendite</b></div>
     <div class="pagehead"><div class="grow"><h1>Vendite</h1><div class="muted">Ogni vendita è un ordine: più carte, una spedizione, una commissione.</div></div><button class="btn ok" data-act="newOrder">＋ Nuova vendita</button></div>
     <div class="stats">
       <div class="stat"><div class="l">Ordini</div><div class="v">${list.length}</div><div class="s">${sum(list, x => x.k.qty)} carte vendute</div></div>
-      <div class="stat"><div class="l">Incassato lordo</div><div class="v">${eur(T.gross)}</div><div class="s">prezzo degli articoli</div></div>
-      <div class="stat"><div class="l">Commissioni</div><div class="v">${eur(T.fee)}</div><div class="s">trattenute dalle piattaforme</div></div>
-      <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.net)}</div><div class="s">prezzo − commissioni</div></div>
+      <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.gross)}</div><div class="s">prezzo a cui hai venduto</div></div>
+      <div class="stat"><div class="l">Commissioni</div><div class="v">${eur(T.fee)}</div><div class="s">contano nei costi di gestione</div></div>
+      <div class="stat"><div class="l">Incassato netto singole</div><div class="v">${signEur(T.mg)}</div><div class="s">venduto − costo, carte da lotto escluse</div></div>
     </div>
     ${S.noShip || S.noOrders ? '' : `<div class="seg segs" style="margin-bottom:10px">${[['', 'Tutte'], ['da_spedire', `Da spedire${nShip ? ' (' + nShip + ')' : ''}`], ['spedito', `In viaggio${nOn ? ' (' + nOn + ')' : ''}`], ['consegnato', 'Consegnate']].map(([v, l]) => `<a class="${fs === v ? 'on' : ''}" href="#/vendite${v ? '?stato=' + v : ''}">${l}</a>`).join('')}</div>`}
     ${list.length ? `<div class="olist">${list.map(({o, k}) => { const mg = orderMargin(k); return `<div class="ocard">
@@ -3169,26 +3192,25 @@ function lotForm(id){
 /* ===================== GUADAGNI MENSILI ===================== */
 let EG = '';
 function monthly(game){
-  const M = new Map(); const get = m => M.get(m) || M.set(m, {m, spent: 0, bought: 0, gross: 0, net: 0, fee: 0, ship: 0, sold: 0, margin: 0}).get(m);
-  const okCard = id => !game || S.cards.get(id)?.game === game;
+  const M = new Map(); const get = m => M.get(m) || M.set(m, {m, cost: 0, mgmt: 0, gross: 0, net: 0, bought: 0, sold: 0}).get(m);
+  const okC = c => !game || S.cards.get(c.card_id)?.game === game;
   for (const c of S.copies.values()){
-    if (!okCard(c.card_id)) continue;
-    if (c.buy_date && !c.lot_id){ const r = get(c.buy_date.slice(0, 7)); r.spent += (c.buy_price || 0) * c.qty; r.bought += c.qty; }
+    if (!okC(c)) continue;
+    if (c.buy_date && !c.lot_id){ const r = get(c.buy_date.slice(0, 7)); r.cost += (c.buy_price || 0) * c.qty; r.bought += c.qty; }
     if (c.status === 'venduto' && c.sell_date){
-      const r = get(c.sell_date.slice(0, 7)), n = netSell(c);
-      r.gross += c.sell_price || 0; r.net += n; r.sold += c.qty;
-      if (!c.lot_id && c.buy_price != null) r.margin += n - c.buy_price * c.qty;
+      const r = get(c.sell_date.slice(0, 7)), p = c.sell_price || 0;
+      r.gross += p; r.sold += c.qty; r.net += c.lot_id ? p : p - (c.buy_price || 0) * c.qty;
     }
   }
   for (const o of S.orders.values()){
-    const items = orderItems(o.id).filter(c => okCard(c.card_id)); if (!items.length || !o.sell_date) continue;
-    const k = oc(o), part = k.gross ? sum(items, c => c.sell_price) / k.gross : items.length / k.items.length;
-    const r = get(o.sell_date.slice(0, 7)); r.fee += (o.fee || 0) * part;
+    if (!o.fee || !o.sell_date) continue; const k = oc(o), mine = k.items.filter(okC); if (!mine.length) continue;
+    get(o.sell_date.slice(0, 7)).mgmt += o.fee * (k.gross ? sum(mine, c => c.sell_price) / k.gross : mine.length / k.items.length);
   }
   for (const l of S.lots.values()){
-    if (game && !lotCopies(l.id).some(c => okCard(c.card_id))) continue;
-    if (l.buy_date){ const r = get(l.buy_date.slice(0, 7)); r.spent += l.total_price; r.bought += sum(lotCopies(l.id), c => c.qty); }
+    if (game && !lotCopies(l.id).some(okC)) continue;
+    if (l.buy_date){ const r = get(l.buy_date.slice(0, 7)); r.cost += l.total_price; r.net -= l.total_price; r.bought += sum(lotCopies(l.id), c => c.qty); }
   }
+  if (!game) for (const e of S.expenses.values()) if (e.date) get(e.date.slice(0, 7)).mgmt += e.amount;
   return [...M.values()].sort((a, b) => b.m.localeCompare(a.m));
 }
 /** guadagni per piattaforma di vendita (copie vendute, con la loro quota di commissione) */
@@ -3196,18 +3218,19 @@ const PLAT_COL = {cardmarket: '#2de2e6', cardtrader: '#ffd23d', vinted: '#3dff9a
 const platKey = p => (clean(p || '') || 'Senza piattaforma').toLowerCase();
 function byPlatform(game){
   const P = new Map(), lbl = new Map();
-  const get = k => P.get(k) || P.set(k, {k, orders: new Set(), qty: 0, gross: 0, net: 0, margin: 0, mQty: 0, cost: 0, months: new Map()}).get(k);
+  const get = k => P.get(k) || P.set(k, {k, orders: new Set(), qty: 0, gross: 0, fee: 0, margin: 0, mQty: 0, lotQty: 0, months: new Map()}).get(k);
+  const okC = c => !game || S.cards.get(c.card_id)?.game === game;
   for (const c of S.copies.values()){
-    if (c.status !== 'venduto' || c.sell_price == null) continue;
-    const card = S.cards.get(c.card_id); if (game && card?.game !== game) continue;
+    if (c.status !== 'venduto' || c.sell_price == null || !okC(c)) continue;
     const o = c.order_id && S.orders.get(c.order_id), raw = (o ? o.platform : null) ?? c.platform, k = platKey(raw);
     if (!lbl.has(k)) lbl.set(k, PLATFORMS.find(p => p.toLowerCase() === k) || clean(raw || '') || 'Senza piattaforma');
-    const r = get(k), n = netSell(c);
-    r.orders.add(o ? o.id : 'c' + c.id); r.qty += c.qty; r.gross += c.sell_price; r.net += n;
-    if (!c.lot_id && c.buy_price != null){ r.margin += n - c.buy_price * c.qty; r.cost += c.buy_price * c.qty; r.mQty += c.qty; }
-    if (c.sell_date){ const m = c.sell_date.slice(0, 7); r.months.set(m, (r.months.get(m) || 0) + n); }
+    const r = get(k), p = c.sell_price;
+    r.orders.add(o ? o.id : 'c' + c.id); r.qty += c.qty; r.gross += p;
+    if (c.lot_id) r.lotQty += c.qty; else { r.margin += p - (c.buy_price || 0) * c.qty; r.mQty += c.qty; }
+    if (o?.fee){ const k2 = oc(o); r.fee += o.fee * (k2.gross ? p / k2.gross : 1 / k2.items.length); }
+    if (c.sell_date){ const m = c.sell_date.slice(0, 7); r.months.set(m, (r.months.get(m) || 0) + p); }
   }
-  return [...P.values()].map(r => ({...r, label: lbl.get(r.k), n: r.orders.size, col: PLAT_COL[r.k] || '#8f88b8'})).sort((a, b) => b.net - a.net);
+  return [...P.values()].map(r => ({...r, label: lbl.get(r.k), n: r.orders.size, col: PLAT_COL[r.k] || '#8f88b8'})).sort((a, b) => b.gross - a.gross);
 }
 /** incassato mese per mese, colonne divise per piattaforma */
 function platChart(plats){
@@ -3225,49 +3248,103 @@ function platChart(plats){
     const [yy, mm] = m.split('-');
     g += `<text x="${x}" y="${H - 18}" text-anchor="middle" font-size="11" fill="#a198cf">${MESI[+mm - 1].slice(0, 3)}</text><text x="${x}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#7a71a8">${yy}</text>`;
   });
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Incassato per mese e piattaforma">${g}</svg><div class="legend">${plats.map(p => `<span><i style="background:${p.col}"></i>${esc(p.label)}</span>`).join('')}</div></div>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Incassato totale per mese e piattaforma">${g}</svg><div class="legend">${plats.map(p => `<span><i style="background:${p.col}"></i>${esc(p.label)}</span>`).join('')}</div></div>`;
 }
 function barChart(rows){
   rows = [...rows].reverse().slice(-12);
   if (!rows.length) return '';
   const W = 760, H = 230, P = {l: 56, r: 10, t: 12, b: 34};
-  const mx = niceMax(Math.max(...rows.flatMap(r => [r.spent, r.net])) * 1.02);
+  const mx = niceMax(Math.max(...rows.flatMap(r => [r.cost + r.mgmt, r.gross])) * 1.02);
   const bw = (W - P.l - P.r) / rows.length, sy = v => H - P.b - Math.max(0, v) / mx * (H - P.t - P.b);
   let g = '';
   for (let i = 0; i <= 4; i++){ const v = mx * i / 4, y = sy(v); g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}" stroke="#2d2468" stroke-dasharray="2 4"/><text x="${P.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#a198cf">${EUR.format(v).replace(/,\d\d/, '')}</text>`; }
   rows.forEach((r, i) => {
-    const x = P.l + i * bw, w = Math.min(22, bw * .34);
-    g += `<rect x="${x + bw / 2 - w - 1}" y="${sy(r.spent)}" width="${w}" height="${H - P.b - sy(r.spent)}" rx="3" fill="#ff3dcb"><title>${fmonth(r.m)} · speso ${EUR.format(r.spent)}</title></rect>`;
-    g += `<rect x="${x + bw / 2 + 1}" y="${sy(r.net)}" width="${w}" height="${H - P.b - sy(r.net)}" rx="3" fill="#3dff9a"><title>${fmonth(r.m)} · incassato ${EUR.format(r.net)}</title></rect>`;
+    const x = P.l + i * bw, w = Math.min(22, bw * .34), base = H - P.b;
+    g += `<rect x="${x + bw / 2 - w - 1}" y="${sy(r.cost)}" width="${w}" height="${base - sy(r.cost)}" fill="#ff3dcb"><title>${fmonth(r.m)} · costo carte ${EUR.format(r.cost)}</title></rect>`;
+    if (r.mgmt > 0) g += `<rect x="${x + bw / 2 - w - 1}" y="${sy(r.cost + r.mgmt)}" width="${w}" height="${sy(r.cost) - sy(r.cost + r.mgmt)}" fill="#ffd23d"><title>${fmonth(r.m)} · costi di gestione ${EUR.format(r.mgmt)}</title></rect>`;
+    g += `<rect x="${x + bw / 2 + 1}" y="${sy(r.gross)}" width="${w}" height="${base - sy(r.gross)}" fill="#3dff9a"><title>${fmonth(r.m)} · incassato totale ${EUR.format(r.gross)}</title></rect>`;
     const [y, mm] = r.m.split('-');
     g += `<text x="${x + bw / 2}" y="${H - 18}" text-anchor="middle" font-size="11" fill="#a198cf">${MESI[+mm - 1].slice(0, 3)}</text><text x="${x + bw / 2}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#7a71a8">${y}</text>`;
   });
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="legend"><span><i style="background:#ff3dcb"></i>Speso</span><span><i style="background:#3dff9a"></i>Incassato totale</span></div></div>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Costi e incassi degli ultimi 12 mesi">${g}</svg><div class="legend"><span><i style="background:#ff3dcb"></i>Costo delle carte</span><span><i style="background:#ffd23d"></i>Costi di gestione</span><span><i style="background:#3dff9a"></i>Incassato totale</span></div></div>`;
 }
 function pageEarnings(app){
-  const rows = monthly(EG);
-  const T = {}; ['spent', 'gross', 'net', 'fee', 'sold', 'bought', 'margin'].forEach(k => T[k] = sum(rows, r => r[k]));
+  const rows = monthly(EG), K = conti(EG);
+  const T = {}; ['cost', 'mgmt', 'gross', 'net', 'sold', 'bought'].forEach(k => T[k] = sum(rows, r => r[k]));
   app.innerHTML = `
-    <div class="crumbs"><a href="#/">Home</a> › <b>Guadagni mensili</b></div>
-    <div class="pagehead"><div class="grow"><h1>Guadagni mensili</h1><div class="muted">Spese (singole + lotti) per mese d'acquisto, incassato (prezzo − commissioni) per mese di vendita.</div></div>
+    <div class="crumbs"><a href="#/">Home</a> › <b>Guadagni</b></div>
+    <div class="pagehead"><div class="grow"><h1>Guadagni</h1><div class="muted">Costo delle carte e costi di gestione per mese in cui li hai pagati, incassi per mese di vendita.</div></div>
       <select class="inp" id="eg" style="width:auto">${opt('', EG, 'Tutti i giochi')}${IX.games.map(g => opt(g, EG)).join('')}</select></div>
-    <div class="stats"><div class="stat"><div class="l">Speso</div><div class="v">${eur(T.spent)}</div></div>
-      <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.net)}</div><div class="s">lordo ${eur(T.gross)} − commissioni ${eur(T.fee)}</div></div>
-      <div class="stat"><div class="l">Saldo</div><div class="v">${signEur(T.net - T.spent)}</div><div class="s">incassato totale − speso</div></div>
-      <div class="stat"><div class="l">Margine singole</div><div class="v">${signEur(T.margin)}</div><div class="s">esclusi i lotti</div></div></div>
+    ${contiTiles(K, EG)}
     ${rows.length ? `<div class="panel"><h2>Ultimi 12 mesi</h2>${barChart(rows)}</div>` : ''}
-    ${(() => { const pl = byPlatform(EG); if (!pl.length) return ''; const tn = sum(pl, p => p.net) || 1;
-      return `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma di vendita</h2><span class="muted small">incassato = prezzo − commissioni (la spedizione non entra nei conti)</span></div>
-      <div class="tw"><table class="t" id="ptab"><thead><tr><th>Piattaforma</th><th class="right">Ordini</th><th class="right">Carte</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commissioni</th><th class="right">Incassato</th><th class="right hide-m">Margine singole</th><th class="right hide-m">Per ordine</th><th class="pq">Quota</th></tr></thead><tbody>
-      ${pl.map(p => `<tr><td class="nowrap"><span class="pdot" style="background:${p.col}"></span><b>${esc(p.label)}</b></td><td class="right">${p.n}</td><td class="right">${p.qty}</td><td class="right hide-m">${eur(p.gross)}</td><td class="right hide-m">${eur(p.gross - p.net)}</td><td class="right"><b>${eur(p.net)}</b></td>
-        <td class="right hide-m">${p.mQty ? signEur(p.margin) + `<div class="small muted">${p.cost ? Math.round(p.margin / p.cost * 100) + '% su ' + p.mQty + ' copie' : ''}</div>` : '<span class="muted">—</span>'}</td><td class="right hide-m">${eur(p.net / (p.n || 1))}</td>
-        <td class="pq"><div class="pshare"><i style="width:${Math.max(0, p.net / tn * 100).toFixed(1)}%;background:${p.col}"></i></div><span class="small muted">${Math.round(p.net / tn * 100)}%</span></td></tr>`).join('')}
-      </tbody><tfoot><tr><td>Totale</td><td class="right">${sum(pl, p => p.n)}</td><td class="right">${sum(pl, p => p.qty)}</td><td class="right hide-m">${eur(sum(pl, p => p.gross))}</td><td class="right hide-m">${eur(sum(pl, p => p.gross - p.net))}</td><td class="right">${eur(sum(pl, p => p.net))}</td><td class="right hide-m">${signEur(sum(pl, p => p.margin))}</td><td class="hide-m"></td><td></td></tr></tfoot></table></div>
-      ${pl.length > 1 ? `<div style="padding:4px 16px 14px"><h3 style="margin:10px 0 2px;font-size:14px">Incassato per mese e piattaforma</h3>${platChart(pl)}</div>` : ''}</div>`; })()}
-    <div class="panel flush">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Mese</th><th class="right hide-m">Acquistate</th><th class="right">Speso</th><th class="right hide-m">Vendute</th><th class="right hide-m">Lordo</th><th class="right hide-m">Commiss.</th><th class="right">Incassato</th><th class="right">Saldo</th><th class="right hide-m">Margine singole</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="nowrap"><b>${fmonth(r.m)}</b></td><td class="right hide-m">${r.bought}</td><td class="right">${eur(r.spent)}</td><td class="right hide-m">${r.sold}</td><td class="right hide-m">${eur(r.gross)}</td><td class="right hide-m">${eur(r.fee)}</td><td class="right">${eur(r.net)}</td><td class="right">${signEur(r.net - r.spent)}</td><td class="right hide-m">${signEur(r.margin)}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Totale</td><td class="right hide-m">${T.bought}</td><td class="right">${eur(T.spent)}</td><td class="right hide-m">${T.sold}</td><td class="right hide-m">${eur(T.gross)}</td><td class="right hide-m">${eur(T.fee)}</td><td class="right">${eur(T.net)}</td><td class="right">${signEur(T.net - T.spent)}</td><td class="right hide-m">${signEur(T.margin)}</td></tr></tfoot></table></div>` : `<div class="empty">Nessun movimento con data.</div>`}</div>`;
+    ${(() => { const pl = byPlatform(EG); if (!pl.length) return ''; const tg = sum(pl, p => p.gross) || 1;
+      return `<div class="panel flush"><div class="panel-h"><h2>Per piattaforma di vendita</h2><span class="muted small">incassato netto delle carte singole: le carte da lotto si contano con il lotto intero</span></div>
+      <div class="tw"><table class="t" id="ptab"><thead><tr><th>Piattaforma</th><th class="right">Ordini</th><th class="right">Carte</th><th class="right">Incassato totale</th><th class="right hide-m">Commissioni</th><th class="right">Incassato netto singole</th><th class="right hide-m">Per ordine</th><th class="pq">Quota</th></tr></thead><tbody>
+      ${pl.map(p => `<tr><td class="nowrap"><span class="pdot" style="background:${p.col}"></span><b>${esc(p.label)}</b></td><td class="right">${p.n}</td><td class="right">${p.qty}</td><td class="right"><b>${eur(p.gross)}</b></td><td class="right hide-m">${eur(p.fee)}</td>
+        <td class="right">${p.mQty ? signEur(p.margin) + `<div class="small muted">${p.mQty} copie${p.lotQty ? ` · ${p.lotQty} da lotto escluse` : ''}</div>` : `<span class="muted">${p.lotQty ? 'solo carte da lotto' : '—'}</span>`}</td><td class="right hide-m">${eur(p.gross / (p.n || 1))}</td>
+        <td class="pq"><div class="pshare"><i style="width:${Math.max(0, p.gross / tg * 100).toFixed(1)}%;background:${p.col}"></i></div><span class="small muted">${Math.round(p.gross / tg * 100)}%</span></td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Totale</td><td class="right">${sum(pl, p => p.n)}</td><td class="right">${sum(pl, p => p.qty)}</td><td class="right">${eur(sum(pl, p => p.gross))}</td><td class="right hide-m">${eur(sum(pl, p => p.fee))}</td><td class="right">${signEur(sum(pl, p => p.margin))}</td><td class="hide-m"></td><td></td></tr></tfoot></table></div>
+      ${pl.length > 1 ? `<div style="padding:4px 16px 14px"><h3 style="margin:10px 0 2px;font-size:14px">Incassato totale per mese e piattaforma</h3>${platChart(pl)}</div>` : ''}</div>`; })()}
+    <div class="panel flush">${rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Mese</th><th class="right hide-m">Acquistate</th><th class="right">Costo delle carte</th><th class="right">Costi di gestione</th><th class="right hide-m">Vendute</th><th class="right">Incassato totale</th><th class="right">Incassato netto</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="nowrap"><b>${fmonth(r.m)}</b></td><td class="right hide-m">${r.bought}</td><td class="right">${eur(r.cost)}</td><td class="right">${eur(r.mgmt)}</td><td class="right hide-m">${r.sold}</td><td class="right">${eur(r.gross)}</td><td class="right">${signEur(r.net)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Totale</td><td class="right hide-m">${T.bought}</td><td class="right">${eur(T.cost)}</td><td class="right">${eur(T.mgmt)}</td><td class="right hide-m">${T.sold}</td><td class="right">${eur(T.gross)}</td><td class="right">${signEur(T.net)}</td></tr></tfoot></table></div>
+      <div class="small muted" style="padding:8px 14px">Incassato netto del mese: carte singole vendute nel mese (prezzo − costo), carte da lotto vendute nel mese (prezzo intero) e, nel mese d'acquisto, il prezzo intero dei lotti.</div>` : `<div class="empty">Nessun movimento con data.</div>`}</div>`;
   $('#eg').onchange = e => { EG = e.target.value; render(); };
+}
+
+/* ===================== SPESE DI GESTIONE ===================== */
+const EXP_CAT = ['Spedizioni', 'Materiali', 'Album e raccoglitori', 'Bustine e protezioni', 'Abbonamenti', 'Altro'];
+function expenseForm(id){
+  if (S.noExp){ expUpgrade(); return; }
+  const e = id ? S.expenses.get(id) : null;
+  openModal(e ? 'Modifica spesa' : 'Nuova spesa di gestione', `<form id="exf" autocomplete="off"><div class="fg">
+      <div><label class="f">Data</label><input class="inp" type="date" name="date" value="${e?.date || today()}" required></div>
+      <div><label class="f">Importo €</label><input class="inp" name="amount" inputmode="decimal" placeholder="0,00" value="${e ? fmtIn(e.amount) : ''}" required></div>
+      <div><label class="f">Categoria</label><select class="inp" name="category">${EXP_CAT.map(c => opt(c, e?.category || 'Spedizioni')).join('')}</select></div>
+      <div><label class="f">Descrizione</label><input class="inp" name="description" placeholder="es. 50 buste imbottite" value="${esc(e?.description || '')}"></div>
+    </div><div class="mfoot">${e ? '<button type="button" class="btn dan" id="exdel" style="margin-right:auto">Elimina</button>' : ''}<button type="button" class="btn" data-c>Annulla</button><button class="btn pri">${e ? 'Salva' : 'Aggiungi spesa'}</button></div></form>`, {onMount: m => {
+    const f = $('#exf', m), E = n => f.elements[n];
+    $('[data-c]', m).onclick = closeModal; setTimeout(() => E(e ? 'description' : 'amount').focus(), 30);
+    $('#exdel', m) && ($('#exdel', m).onclick = async () => { closeModal(); await commit('Spesa eliminata', async tx => tx.remove('expenses', id)); });
+    f.onsubmit = async ev => {
+      ev.preventDefault(); const amount = round2(num(E('amount').value));
+      if (!(amount > 0)){ toast('Scrivi l\'importo della spesa', 'err'); E('amount').focus(); return; }
+      const row = {date: E('date').value || today(), amount, category: E('category').value, description: clean(E('description').value) || null};
+      const ok = await commit(e ? 'Spesa modificata' : `Spesa aggiunta: ${eur(amount)}`, async tx => e ? tx.update('expenses', id, row) : tx.insert('expenses', {id: uid(), ...row}));
+      if (ok) closeModal();
+    };
+  }});
+}
+function expUpgrade(){
+  openModal('Attiva le spese di gestione', `<p style="margin-top:0">Per registrare le spese serve una tabella nuova nel database (<code>expenses</code>). È nello <code>schema.sql</code> del progetto: chiedi a Claude di applicarla oppure eseguila dal SQL editor di Supabase.</p><div class="mfoot"><button class="btn pri" data-c>Ho capito</button></div>`, {onMount: m => { $('[data-c]', m).onclick = closeModal; }});
+}
+const EXPF = {y: ''};
+function pageExpenses(app){
+  const years = [...new Set([...S.expenses.values()].map(e => (e.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const list = [...S.expenses.values()].filter(e => !EXPF.y || (e.date || '').startsWith(EXPF.y)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+  const fees = sum([...S.orders.values()].filter(o => !EXPF.y || (o.sell_date || '').startsWith(EXPF.y)), o => o.fee || 0);
+  const byCat = EXP_CAT.map(c => [c, sum(list.filter(e => (e.category || 'Altro') === c), e => e.amount)]).filter(([, v]) => v);
+  const tot = sum(list, e => e.amount);
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Home</a> › <b>Spese di gestione</b></div>
+    <div class="pagehead"><div class="grow"><h1>Spese di gestione</h1><div class="muted">Spedizioni, buste, album, materiali: tutto quello che spendi oltre alle carte. Insieme alle commissioni formano i <b>costi di gestione</b>.</div></div>
+      ${years.length > 1 ? `<select class="inp" id="expy" style="width:auto">${opt('', EXPF.y, 'Tutti gli anni')}${years.map(y => opt(y, EXPF.y)).join('')}</select>` : ''}
+      <button class="btn pri" id="expadd">＋ Nuova spesa</button></div>
+    ${S.noExp ? `<div class="panel banner"><b>Le spese non sono ancora attive su questo archivio.</b> <a href="#" id="expup">Come attivarle</a></div>` : ''}
+    <div class="stats">
+      <div class="stat"><div class="l">Costi di gestione</div><div class="v">${eur(tot + fees)}</div><div class="s">spese + commissioni</div></div>
+      <div class="stat"><div class="l">Spese registrate</div><div class="v">${eur(tot)}</div><div class="s">${list.length} ${list.length === 1 ? 'spesa' : 'spese'}</div></div>
+      <div class="stat"><div class="l">Commissioni</div><div class="v">${eur(fees)}</div><div class="s">dalle vendite, in automatico</div></div>
+      <div class="stat"><div class="l">Categoria più alta</div><div class="v">${byCat.length ? esc([...byCat].sort((a, b) => b[1] - a[1])[0][0]) : '—'}</div><div class="s">${byCat.length ? eur([...byCat].sort((a, b) => b[1] - a[1])[0][1]) : 'nessuna spesa'}</div></div>
+    </div>
+    ${byCat.length ? `<div class="panel"><h2>Per categoria</h2><div class="ecats">${byCat.map(([c, v]) => `<div class="ecat"><span>${esc(c)}</span><div class="pshare"><i style="width:${(v / tot * 100).toFixed(1)}%;background:var(--neon)"></i></div><b>${eur(v)}</b></div>`).join('')}</div></div>` : ''}
+    <div class="panel flush">${list.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th class="hide-m">Categoria</th><th>Descrizione</th><th class="right">Importo</th><th></th></tr></thead><tbody>
+      ${list.map(e => `<tr><td class="nowrap">${fdate(e.date)}</td><td class="hide-m"><span class="b">${esc(e.category || 'Altro')}</span></td><td>${esc(e.description || '')}<div class="small muted show-m">${esc(e.category || 'Altro')}</div></td><td class="right"><b>${eur(e.amount)}</b></td><td class="acts"><button class="btn sm" data-act="editExpense" data-id="${e.id}" aria-label="Modifica spesa">✎</button></td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Totale</td><td class="hide-m"></td><td></td><td class="right">${eur(tot)}</td><td></td></tr></tfoot></table></div>`
+      : `<div class="empty">Nessuna spesa registrata${EXPF.y ? ' in questo anno' : ''}. Aggiungi la prima con “Nuova spesa”: per esempio buste, francobolli o un raccoglitore.</div>`}</div>`;
+  $('#expadd').onclick = () => expenseForm();
+  $('#expup') && ($('#expup').onclick = ev => { ev.preventDefault(); expUpgrade(); });
+  $('#expy') && ($('#expy').onchange = ev => { EXPF.y = ev.target.value; render(); });
 }
 
 /* ===================== GIACENZE (carte ferme) ===================== */
@@ -3493,7 +3570,7 @@ async function runImport(plan){
   });
 }
 function exportJSON(){
-  const data = {app: 'DSR Archive', version: 1, exported_at: new Date().toISOString(), cards: [...S.cards.values()].map(strip), lots: [...S.lots.values()].map(strip), orders: [...S.orders.values()].map(strip), copies: [...S.copies.values()].map(strip), settings: SET};
+  const data = {app: 'DSR Archive', version: 1, exported_at: new Date().toISOString(), cards: [...S.cards.values()].map(strip), lots: [...S.lots.values()].map(strip), orders: [...S.orders.values()].map(strip), copies: [...S.copies.values()].map(strip), expenses: [...S.expenses.values()].map(strip), settings: SET};
   download(`dsr-archive-backup-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
   SET.lastBackup = today(); saveSettings();
 }
@@ -3558,6 +3635,7 @@ async function importJSON(file){
     await tx.insert('orders', (j.orders || []).filter(o => !S.orders.has(o.id)).map(strip));
     const okOrder = id => id && (S.orders.has(id));
     await tx.insert('copies', j.copies.filter(c => !S.copies.has(c.id)).map(c => ({...strip(c), card_id: remap.get(c.card_id) || c.card_id, order_id: okOrder(c.order_id) ? c.order_id : null})));
+    if (!S.noExp && j.expenses?.length) await tx.insert('expenses', j.expenses.filter(e => !S.expenses.has(e.id)).map(strip));
   });
 }
 function pageData(app){
@@ -3708,7 +3786,7 @@ const ACT = {
   selLoc: () => selLocForm(),
   navMore: () => {
     const p0 = route().parts[0] || '', h = location.hash;
-    const L = [...(S.noReq ? [] : [['#/richieste', `Richieste${newRequests().length ? ' (' + newRequests().length + ')' : ''}`]]), ...IX.games.map(g => ['#/g/' + enc(g), g]), ['#/lotti', 'Lotti'], ['#/giacenze', 'Giacenze'], ['#/statistiche', 'Statistiche'], ['#/dati', 'Importa / Esporta']];
+    const L = [...(S.noReq ? [] : [['#/richieste', `Richieste${newRequests().length ? ' (' + newRequests().length + ')' : ''}`]]), ...IX.games.map(g => ['#/g/' + enc(g), g]), ['#/lotti', 'Lotti'], ['#/giacenze', 'Giacenze'], ['#/spese', 'Spese di gestione'], ['#/statistiche', 'Statistiche'], ['#/dati', 'Importa / Esporta']];
     openModal('Menu', `<div class="navmenu">${L.map(([href, l]) => `<a href="${href}" class="${h.startsWith(href) || (href === '#/lotti' && p0 === 'lotto') ? 'on' : ''}" data-close-link>${esc(l)}</a>`).join('')}</div>`, {onMount: m => { $$('a', m).forEach(a => a.addEventListener('click', () => closeModal())); }});
   },
   shipOrder: d => shipForm(d.id),
@@ -3749,6 +3827,7 @@ const ACT = {
   exportXlsx: () => exportXLSX(),
   deleteAll: () => deleteAll(),
   settings: () => settingsModal(),
+  editExpense: d => expenseForm(d.id),
   langs: () => langModal(),
 };
 Object.assign(ACT, {
