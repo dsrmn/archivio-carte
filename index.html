@@ -311,6 +311,17 @@ a.btn.cmlink{border-color:#1f5d70;color:var(--blue)}a.btn.cmlink:hover{backgroun
 [hidden]{display:none!important}
 .lotsec{margin:6px 0 18px}.lotsec-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 8px}.lotsec-h h2{margin:0;font-size:18px}.lotsec-h a{margin-left:auto}.stats.lotstats{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:760px){.stats.lotstats{grid-template-columns:1fr 1fr}.lotstats .stat:last-child{grid-column:1/-1}}
+.b.st-pay{background:rgba(255,210,61,.14);color:#ffd23d;border-color:rgba(255,210,61,.4)}.b.st-ret{background:rgba(255,92,122,.14);color:#ff7a93;border-color:rgba(255,92,122,.4)}
+tr.whave td{background:rgba(61,255,154,.05)}
+.fairsearch{display:flex;gap:10px;margin:0 0 14px}.fairsearch #fq{font-size:20px;padding:14px 16px;flex:1}
+.fairgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}.fairbill{position:sticky;top:120px}
+.fri{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:10px 14px;color:inherit;font:inherit;cursor:pointer}.fri:hover{background:rgba(255,255,255,.04)}.fri .small{display:block}
+.fplus{font-size:20px;color:var(--neon);padding-left:4px}.flp{font-size:17px;white-space:nowrap}
+.fbr{display:flex;gap:8px;align-items:center;padding:8px 14px;border-top:1px solid var(--line)}.fbr .small{display:block}.fbr [data-fq]{width:62px}.fbr [data-fp]{width:84px;text-align:right}
+.fairtot{display:flex;justify-content:space-between;align-items:baseline;padding:14px;border-top:1px solid var(--line);font-size:18px}.fairtot b{font-size:28px;color:var(--green)}
+.btn.big{padding:14px 18px;font-size:17px}
+.fairlist .fli{display:flex;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:16px}.fairlist .fli .small{display:block}.fairlist .flp{font-size:20px;color:var(--green)}
+@media (max-width:760px){.fairgrid{grid-template-columns:1fr}.fairbill{position:static;order:-1}.fairbill .fbr{padding:6px 12px}.fairbill .fhint{display:none}.fairsearch{flex-direction:column}.fairsearch #fq{font-size:18px;padding:12px 14px}}
 .ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
 @media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
 .pdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}.pshare{display:inline-block;width:calc(100% - 42px);height:8px;border-radius:4px;background:var(--line2);vertical-align:middle;margin-right:6px;overflow:hidden}.pshare i{display:block;height:100%;border-radius:4px}.t .pq{width:22%}
@@ -632,8 +643,8 @@ const PLATFORMS = ['Cardmarket','CardTrader','Vinted','IRL','eBay','Vetrina','Al
 const platSel = (val, empty = false) => `<select class="inp" name="platform">${empty ? opt('', val || '', '—') : ''}${(val && !PLATFORMS.includes(val) ? [val, ...PLATFORMS] : PLATFORMS).map(p => opt(p, val || '', p === 'IRL' ? 'IRL (di persona)' : p)).join('')}</select>`;
 
 /* ===================== stato & backend ===================== */
-const TABLES = ['cards','lots','orders','copies','expenses'];
-const S = {cards:new Map(), lots:new Map(), orders:new Map(), copies:new Map(), expenses:new Map(), user:null, mode:null};
+const TABLES = ['cards','lots','orders','copies','expenses','wants'];
+const S = {cards:new Map(), lots:new Map(), orders:new Map(), copies:new Map(), expenses:new Map(), wants:new Map(), user:null, mode:null};
 let sb = null;
 const CFG_KEY = 'cardarchive.cfg';
 function getCfg(){
@@ -698,18 +709,20 @@ function normRow(t, r){
   if (t === 'copies'){ o.order_id = o.order_id ?? null; o.ask_price = o.ask_price == null ? null : Number(o.ask_price); o.qty = Number(o.qty) || 1; o.buy_price = o.buy_price == null ? null : Number(o.buy_price); o.sell_price = o.sell_price == null ? null : Number(o.sell_price); }
   if (t === 'lots') o.total_price = Number(o.total_price) || 0;
   if (t === 'expenses') o.amount = Number(o.amount) || 0;
+  if (t === 'wants'){ o.max_price = o.max_price == null ? null : Number(o.max_price); o.qty = Number(o.qty) || 1; }
   return o;
 }
 const rows0 = m => m.values().next().value;
 async function loadAll(){
   busy(true);
   try {
-    S.noOrders = false; S.noExp = false;
+    S.noOrders = false; S.noExp = false; S.noWants = false;
     for (const t of TABLES){
       let rows;
       try { rows = await DB.fetchAll(t); }
       catch (e){ if (t === 'orders' && /orders|schema cache|does not exist/i.test(e.message || '')){ S.noOrders = true; rows = []; }
-        else if (t === 'expenses' && /expenses|schema cache|does not exist|relation/i.test(e.message || '')){ S.noExp = true; rows = []; } else throw e; }
+        else if (t === 'expenses' && /expenses|schema cache|does not exist|relation/i.test(e.message || '')){ S.noExp = true; rows = []; }
+        else if (t === 'wants' && /wants|schema cache|does not exist|relation/i.test(e.message || '')){ S.noWants = true; rows = []; } else throw e; }
       S[t] = new Map(rows.map(r => [r.id, normRow(t, r)]));
     }
     S.noCmId = S.mode === 'supabase' && rows0(S.cards) && !('cm_id' in rows0(S.cards));
@@ -874,6 +887,60 @@ function askForm(ids){
         const keep = ids.filter(id => S.copies.get(id).ask_price === v && v != null), chg = ids.filter(id => !keep.includes(id));
         await tx.update('copies', chg, {ask_price: v == null ? null : round2(v), ask_date: v == null ? null : today()});
         for (const id of chg) await mergeTwin(tx, id);
+      });
+    };
+  }});
+}
+/* ===== prezzi in blocco ===== */
+/** arrotonda un prezzo: '99' → finale ,49 o ,99 più vicino; '10' → ai 10 centesimi; '1' → all'euro */
+function roundPrice(v, mode){
+  if (v == null || !isFinite(v)) return v;
+  if (mode === '99'){ const f = Math.floor(v), c = [f - 0.01, f + 0.49, f + 0.99].filter(x => x > 0); return round2(c.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a, c[0] ?? 0.49)); }
+  if (mode === '10') return Math.max(0.1, Math.round(v * 10) / 10);
+  if (mode === '1') return Math.max(1, Math.round(v));
+  return round2(v);
+}
+/** nuovo prezzo di una copia (per copia, non per riga) o null se manca la base */
+function bulkNew(x, o){
+  const base = o.base === 'buy' ? (x.lot_id ? null : x.buy_price) : x.ask_price;
+  if (base == null) return null;
+  let v = roundPrice(base * (1 + (o.pct || 0) / 100), o.round);
+  if (o.min != null && v < o.min) v = o.min;
+  return round2(Math.max(0.01, v));
+}
+function bulkPriceForm(ids){
+  ids = [].concat(ids).filter(id => S.copies.get(id)?.status !== 'venduto'); if (!ids.length) return;
+  if (S.noAsk){ upgradeModal(); return; }
+  const cps = ids.map(i => S.copies.get(i)), hasAsk = cps.filter(x => x.ask_price != null).length;
+  openModal(`Prezzi in blocco · ${sum(cps, x => x.qty)} copie`, `<form id="bpf" autocomplete="off"><div class="fg">
+      <div><label class="f">Parti da</label><select class="inp" name="base">${opt('ask', hasAsk ? 'ask' : 'buy', `prezzo di vendita attuale (${hasAsk} righe ce l'hanno)`)}${opt('buy', hasAsk ? 'ask' : 'buy', 'prezzo d\'acquisto (ricarico)')}</select></div>
+      <div><label class="f">Variazione %</label><input class="inp" name="pct" inputmode="decimal" placeholder="es. -10 o +25" value=""></div>
+      <div><label class="f">Arrotonda</label><select class="inp" name="round">${opt('', '99', 'no')}${opt('99', '99', 'a ,49 / ,99')}${opt('10', '99', 'ai 10 centesimi')}${opt('1', '99', 'all\'euro')}</select></div>
+      <div><label class="f">Prezzo minimo € <span style="font-weight:400">(facoltativo)</span></label><input class="inp" name="min" inputmode="decimal" placeholder="es. 0,50"></div>
+    </div>
+    <div class="small muted" style="margin-top:8px">Cambia solo il <b>tuo</b> prezzo di vendita (per copia) delle copie selezionate ancora disponibili. Nessun prezzo viene preso da altri siti.</div>
+    <div id="bpprev" style="margin-top:12px"></div>
+    <div class="mfoot"><button type="button" class="btn" data-c>Annulla</button><button class="btn pri" id="bpgo">Applica</button></div></form>`, {wide: true, onMount: m => {
+    const f = $('#bpf', m), E = n => f.elements[n];
+    const opts = () => ({base: E('base').value, pct: num(E('pct').value) || 0, round: E('round').value, min: num(E('min').value)});
+    const calc = () => { const o = opts(); return cps.map(x => ({x, c: S.cards.get(x.card_id), nv: bulkNew(x, o)})); };
+    const draw = () => {
+      const r = calc(), chg = r.filter(y => y.nv != null && y.nv !== y.x.ask_price), skip = r.filter(y => y.nv == null);
+      $('#bpprev', m).innerHTML = `<div class="small" style="margin-bottom:6px"><b>${sum(chg, y => y.x.qty)}</b> copie cambiano prezzo${skip.length ? ` · ${sum(skip, y => y.x.qty)} saltate (${E('base').value === 'buy' ? 'da lotto o senza prezzo d’acquisto' : 'senza prezzo di vendita'})` : ''}${chg.length ? ` · prima ${eur(sum(chg, y => (y.x.ask_price || 0) * y.x.qty))}, dopo ${eur(sum(chg, y => y.nv * y.x.qty))}` : ''}</div>
+        ${chg.length ? `<div class="tw" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px"><table class="t"><thead><tr><th>Carta</th><th class="right">Q.tà</th><th class="right">Ora</th><th class="right">Nuovo</th></tr></thead><tbody>
+        ${chg.slice(0, 60).map(y => `<tr><td>${nameHtml(y.c?.name || '')} <span class="small muted">${esc(y.c?.expansion || '')}</span></td><td class="right">${y.x.qty}</td><td class="right">${y.x.ask_price != null ? eur(y.x.ask_price) : '<span class="muted">—</span>'}</td><td class="right"><b>${eur(y.nv)}</b></td></tr>`).join('')}
+        </tbody></table></div>${chg.length > 60 ? `<div class="small muted">…e altre ${chg.length - 60} righe</div>` : ''}` : ''}`;
+      $('#bpgo', m).disabled = !chg.length;
+    };
+    $('[data-c]', m).onclick = closeModal;
+    f.addEventListener('input', draw); f.addEventListener('change', draw); draw();
+    setTimeout(() => E('pct').focus(), 40);
+    f.onsubmit = async e => {
+      e.preventDefault(); const chg = calc().filter(y => y.nv != null && y.nv !== y.x.ask_price); if (!chg.length) return;
+      closeModal();
+      await commit(`Prezzi aggiornati: ${sum(chg, y => y.x.qty)} copie`, async tx => {
+        await tx.upsertRows('copies', chg.map(y => ({...S.copies.get(y.x.id), ask_price: y.nv, ask_date: today()})));
+        for (const y of chg) await mergeTwin(tx, y.x.id);
       });
     };
   }});
@@ -1821,7 +1888,7 @@ function route(){
 function shell(){
   const r = route(), p0 = r.parts[0] || '', g = p0 === 'g' || p0 === 'c' ? (p0 === 'g' ? r.parts[1] : S.cards.get(r.parts[1])?.game) : null;
   const nav = (href, lbl, on, xm) => `<a href="${href}" class="${on ? 'on' : ''}${xm ? ' xm' : ''}">${lbl}</a>`;
-  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste'].includes(p0);
+  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste', 'cerco', 'acquirenti', 'fiera'].includes(p0);
   return `
   <header class="top"><div class="top-in">
     <a class="logo" href="#/"><i>D</i>DSR&nbsp;<span>Archive</span></a>
@@ -1839,6 +1906,8 @@ function shell(){
     <span class="sep"></span>
     ${nav('#/collezione', 'Collezione', p0 === 'collezione')}
     ${nav('#/vendite', 'Vendite', p0 === 'vendite')}
+    ${nav('#/fiera', 'Fiera', p0 === 'fiera', true)}
+    ${nav('#/cerco', 'Cerco', p0 === 'cerco', true)}
     ${S.noReq ? '' : nav('#/richieste', `Richieste${newRequests().length ? ` <span class="nbadge">${newRequests().length}</span>` : ''}`, p0 === 'richieste', true)}
     ${nav('#/lotti', 'Lotti', p0 === 'lotti' || p0 === 'lotto', true)}
     ${nav('#/giacenze', 'Giacenze', p0 === 'giacenze', true)}
@@ -1881,6 +1950,9 @@ function render(){
     else if (p0 === 'richieste') pageRequests(app);
     else if (p0 === 'analisi') pageAnalisi(app);
     else if (p0 === 'vendite') pageOrders(app);
+    else if (p0 === 'cerco') pageWants(app);
+    else if (p0 === 'acquirenti') pageBuyers(app);
+    else if (p0 === 'fiera') pageFair(app);
     else if (p0 === 'giacenze') pageStale(app);
     else if (p0 === 'collega') pageLink(app);
     else if (p0 === 'dati') pageData(app);
@@ -1966,6 +2038,8 @@ function todoPanel(){
   const T = [];
   const nr = newRequests();
   if (nr.length) T.push({k: 'req', ico: '🛒', t: `${nr.length} ${nr.length === 1 ? 'richiesta nuova' : 'richieste nuove'} dalla vetrina`, s: `${nr.slice(0, 3).map(r => esc(r.name)).join(', ')}${nr.length > 3 ? '…' : ''} · ${sum(nr, r => r.total_qty)} copie`, a: 'Vedi', href: '#/richieste'});
+  const tp = toPay();
+  if (tp.length) T.push({k: 'pay', ico: '💶', t: `${tp.length} ${tp.length === 1 ? 'ordine in attesa' : 'ordini in attesa'} di pagamento`, s: `il più vecchio è del ${fdate(tp[0].sell_date)}${tp[0].buyer ? ' · ' + esc(tp[0].buyer) : ''}`, a: 'Vedi', href: '#/vendite?stato=da_pagare'});
   const ts = toShip();
   if (ts.length) T.push({k: 'ship', ico: '📦', t: `${ts.length} ${ts.length === 1 ? 'ordine da spedire' : 'ordini da spedire'}`, s: `${sum(ts, o => oc(o).qty)} carte · il più vecchio è del ${fdate(ts[0].sell_date)}`, a: 'Prepara', href: '#/vendite?stato=da_spedire'});
   const lb = SET.lastBackup, lbd = lb ? Math.floor((Date.now() - dpt(lb)) / 864e5) : null;
@@ -1975,6 +2049,7 @@ function todoPanel(){
   if (!PV.on){ const mi = [...S.cards.values()].filter(c => !c.image_url && IMG_GAMES.includes(c.game)).length, mr = [...S.cards.values()].filter(c => !c.rarity).length;
     if (mi + mr >= 10) T.push({k: 'img', ico: '🖼', t: `${mi} carte senza immagine e ${mr} senza rarità`, s: 'Anteprima con la stampa esatta: niente viene salvato finché non confermi', a: 'Anteprima', act: 'pvOpen'}); }
   { const mo = SET.stale || 6, st = staleList(mo, ''); if (st.length) T.push({k: 'stale', ico: '⏳', t: `${sum(st, x => x.c.qty)} copie ferme da più di ${mo} mesi`, s: `valore stimato ${eur(sum(st, x => x.est || 0))} · scegli quali ribassare o vendere in blocco`, a: 'Giacenze', href: '#/giacenze'}); }
+  { const wh = S.noWants ? 0 : [...S.wants.values()].filter(w => wantMatch(w).avail).length; if (wh) T.push({k: 'want', ico: '🔎', t: `${wh} ${wh === 1 ? 'carta cercata è' : 'carte cercate sono'} già nel tuo archivio`, s: 'Controlla la lista Cerco: forse non ti serve comprarle', a: 'Cerco', href: '#/cerco'}); }
   if (!T.length) return '';
   return `<section class="panel todo"><h2>Da fare <span class="tcount">${T.length}</span></h2><div class="todol">${T.map(x => `<${x.href ? `a href="${x.href}"` : `button type="button" data-act="${x.act}"`} class="todoi t-${x.k}">
       <span class="tico" aria-hidden="true">${x.ico}</span><span class="ttx"><b>${x.t}</b><small>${x.s}</small></span><span class="tgo">${x.a}<i aria-hidden="true">›</i></span></${x.href ? 'a' : 'button'}>`).join('')}</div></section>`;
@@ -2061,7 +2136,7 @@ function drawSelBar(){
   if (!bar){ bar = document.createElement('div'); bar.id = 'selbar'; bar.className = 'selbar'; $('#app').appendChild(bar); }
   const av = selAvail(), q = sum(av, x => x.qty);
   bar.innerHTML = `<div class="selin"><b>${SEL.size} ${SEL.size === 1 ? 'carta selezionata' : 'carte selezionate'}</b><span class="small muted">${q} ${q === 1 ? 'copia disponibile' : 'copie disponibili'}</span><div class="grow"></div>
-    <button class="btn sm ok" data-act="selSell" ${q ? '' : 'disabled'}>€ Vendi</button><button class="btn sm" data-act="selAsk" ${q ? '' : 'disabled'}>Metti in vendita a…</button><button class="btn sm" data-act="selLot" ${q ? '' : 'disabled'}>Sposta in un lotto</button>
+    <button class="btn sm ok" data-act="selSell" ${q ? '' : 'disabled'}>€ Vendi</button><button class="btn sm" data-act="selAsk" ${q ? '' : 'disabled'}>Metti in vendita a…</button><button class="btn sm" data-act="selPrice" ${q ? '' : 'disabled'}>％ Prezzi in blocco</button><button class="btn sm" data-act="selLot" ${q ? '' : 'disabled'}>Sposta in un lotto</button>
     <button class="btn sm" data-act="selLoc" ${q ? '' : 'disabled'}>📍 Posizione</button><button class="btn sm" data-act="selLang" ${q ? '' : 'disabled'}>Lingua</button><button class="btn sm" data-act="selCond" ${q ? '' : 'disabled'}>Condizione</button><button class="btn sm dan" data-act="selDel">Elimina</button><button class="btn sm" data-act="selNone" title="Deseleziona">✕</button></div>`;
 }
 function selFieldForm(field){
@@ -2311,7 +2386,7 @@ function addCardForm(pre = {}){
   const html = `<form id="acf">
     <div class="fg">
       <div><label class="f">Gioco</label><select class="inp" name="game">${IX.games.map(g => opt(g, game)).join('')}${opt('__new', '', '＋ Altro gioco…')}</select></div>
-      <div class="full"><label class="f">Nome carta</label><div><input class="inp" name="name" required value="${esc(base?.name || '')}" placeholder="Scrivi il nome o il codice stampato sulla carta (es. MP22-EN045)…" ${base ? '' : 'autofocus'}></div></div>
+      <div class="full"><label class="f">Nome carta</label><div><input class="inp" name="name" required value="${esc(base?.name || pre.name || '')}" placeholder="Scrivi il nome o il codice stampato sulla carta (es. MP22-EN045)…" ${base ? '' : 'autofocus'}></div></div>
       <div class="full"><label class="f">Espansione</label><div><input class="inp" name="expansion" value="${esc(base?.expansion ?? pre.exp ?? '')}" placeholder="Espansione / set"></div></div>
       <div><label class="f">Rarità</label><input class="inp" name="rarity" list="dl-rar" value="${esc(base?.rarity || '')}"></div>
       <div><label class="f">Quantità</label><input class="inp" name="qty" type="number" min="1" value="1" required></div>
@@ -2571,13 +2646,14 @@ function orderForm(pre = {}){
   const rows = [];
   const addRow = id => { const x = S.copies.get(id); if (!x || x.status === 'venduto') return; const r = rows.find(r => r.id === id); if (r){ r.qty = Math.min(x.qty, r.qty + 1); return; } rows.push({id, qty: 1, price: ''}); };
   (pre.items || []).forEach(addRow);
+  (pre.rows || []).forEach(r => { const x = S.copies.get(r.id); if (x && x.status !== 'venduto' && !rows.some(y => y.id === r.id)) rows.push({id: r.id, qty: Math.max(1, Math.min(x.qty, r.qty || 1)), price: r.price ?? ''}); });
   const plat0 = localStorage.getItem('cardarchive.lastPlatform') || 'Cardmarket';
   openModal('Nuova vendita', `<form id="of" autocomplete="off">
     <div class="fg">
       <div><label class="f">Data</label><input class="inp" type="date" name="date" value="${today()}"></div>
       <div><label class="f">Piattaforma</label>${platSel(pre.platform || plat0)}</div>
-      <div><label class="f">Acquirente <span style="font-weight:400">(facoltativo)</span></label><input class="inp" name="buyer" placeholder="nome utente" value="${esc(pre.buyer || '')}"></div>
-      ${S.noShip ? '' : `<div class="shipf"><label class="f">Spedizione</label><select class="inp" name="ship">${shipOpts('da_spedire')}</select></div>`}
+      <div><label class="f">Acquirente <span style="font-weight:400">(facoltativo)</span></label><input class="inp" name="buyer" list="dl-buyers" placeholder="nome utente" value="${esc(pre.buyer || '')}">${buyerDl()}<div class="small muted" id="buyhint" style="margin-top:3px"></div></div>
+      ${S.noShip ? '' : `<div class="shipf"><label class="f">Spedizione</label><select class="inp" name="ship">${shipOpts('da_spedire', true)}</select></div>`}
       <div class="full small irlnote" hidden>🤝 Vendita di persona: nessun pacco da spedire, la vendita risulta già consegnata.</div>
     </div>
     <h3 style="margin:16px 0 4px">Carte vendute</h3>
@@ -2690,6 +2766,8 @@ function orderForm(pre = {}){
       $$('.shipf', m).forEach(d => { d.hidden = irl; }); $('.irlnote', m).hidden = !irl;
       upd(); };
     E('platform').addEventListener('change', syncIRL); if (isIRL(E('platform').value)) syncIRL();
+    const syncBuyer = () => { const v = clean(E('buyer').value); $('#buyhint', m).innerHTML = v ? buyerHint(v) : ''; $$('#buyhint [data-close-link]', m).forEach(a => a.addEventListener('click', closeModal)); };
+    E('buyer').addEventListener('input', syncBuyer); syncBuyer();
     autocomplete($('#oadd', m), async (q, cb) => {
       const fq = fold(q), ws = qWords(q); if (!fq){ cb([]); return; }
       cb([...S.copies.values()].filter(x => x.status !== 'venduto').map(x => ({x, c: S.cards.get(x.card_id)}))
@@ -2705,7 +2783,7 @@ function orderForm(pre = {}){
       localStorage.setItem('cardarchive.lastPlatform', pl || '');
       const order = {id: uid(), sell_date: date, platform: pl, buyer: clean(E('buyer').value) || null, shipping_charged: 0,
         shipping_cost: 0, fee: round2(num(E('fee').value) || 0), notes: [clean(E('notes').value), disc?.mode === 'disc' ? `Sconto ${eur(disc.amount)} sul totale` : disc?.mode === 'tot' ? `Prezzo di gruppo ${eur(disc.amount)}` : ''].filter(Boolean).join(' · ') || null};
-      if (!S.noShip){ order.ship_status = isIRL(pl) ? 'consegnato' : E('ship')?.value || 'da_spedire'; if (order.ship_status !== 'da_spedire') order.shipped_date = date; }
+      if (!S.noShip){ order.ship_status = isIRL(pl) ? 'consegnato' : E('ship')?.value || 'da_spedire'; if (!['da_spedire', 'da_pagare'].includes(order.ship_status)) order.shipped_date = date; }
       const before = lotSnapshot([...new Set(rows.map(r => S.copies.get(r.id).lot_id).filter(Boolean))]);
       const n = sum(rows, r => r.qty), tot = itemsTotal();
       const ok = await commit(`Vendita registrata: ${n} ${n === 1 ? 'carta' : 'carte'} a ${eur(tot)}`, async tx => {
@@ -2717,7 +2795,7 @@ function orderForm(pre = {}){
           else { await tx.update('copies', x.id, {qty: x.qty - q}); const {id: _i, created_at: _c, user_id: _u, ...rest} = S.copies.get(x.id); await tx.insert('copies', {...rest, id: uid(), qty: q, ...sale}); }
         }
       });
-      if (ok){ closeModal(); celebrateLots(before);
+      if (ok){ closeModal(); celebrateLots(before); pre.onDone && pre.onDone();
         if (pre.requestId && S.requests.has(pre.requestId)) setRequest(pre.requestId, {status: 'evasa', handled_at: new Date().toISOString()}, 'Vendita registrata e richiesta segnata come evasa'); }
     };
     drawRows(); upd();
@@ -2725,12 +2803,13 @@ function orderForm(pre = {}){
   }});
 }
 /* ===== spedizioni ===== */
-const SHIP = {da_spedire: ['Da spedire', 'c-PL'], spedito: ['Spedito', 'lotb'], consegnato: ['Consegnato', 'st-d']};
+const SHIP = {da_pagare: ['Da pagare', 'st-pay'], da_spedire: ['Da spedire', 'c-PL'], spedito: ['Spedito', 'lotb'], consegnato: ['Consegnato', 'st-d'], reso: ['Reso', 'st-ret']};
 /** vendita di persona: nessun pacco da spedire */
 const isIRL = p => /^\s*irl\s*$/i.test(p || '');
-const shipB = o => isIRL(o.platform) && o.ship_status !== 'da_spedire' && o.ship_status !== 'spedito' ? '<span class="b st-d">🤝 Di persona</span>' : o.ship_status && SHIP[o.ship_status] ? `<span class="b ${SHIP[o.ship_status][1]}">${SHIP[o.ship_status][0]}</span>` : '';
+const shipB = o => isIRL(o.platform) && o.ship_status === 'consegnato' ? '<span class="b st-d">🤝 Di persona</span>' : o.ship_status && SHIP[o.ship_status] ? `<span class="b ${SHIP[o.ship_status][1]}">${SHIP[o.ship_status][0]}</span>` : '';
 const toShip = () => S.noShip || S.noOrders ? [] : [...S.orders.values()].filter(o => o.ship_status === 'da_spedire' && !isIRL(o.platform)).sort((a, b) => (a.sell_date || '').localeCompare(b.sell_date || ''));
-const shipOpts = v => Object.entries(SHIP).map(([k, [l]]) => opt(k, v, l)).join('');
+const shipOpts = (v, noRet) => Object.entries(SHIP).filter(([k]) => !noRet || k !== 'reso').map(([k, [l]]) => opt(k, v, l)).join('');
+const toPay = () => S.noShip || S.noOrders ? [] : [...S.orders.values()].filter(o => o.ship_status === 'da_pagare').sort((a, b) => (a.sell_date || '').localeCompare(b.sell_date || ''));
 /** elenco carte di un ordine con la posizione, per preparare il pacco */
 const pickList = id => orderItems(id).map(x => { const c = S.cards.get(x.card_id); return c ? `<div class="pick">${x.qty}× <b>${nameHtml(c.name)}</b> <span class="muted">${esc(c.expansion || '')}</span> ${condB(x.condition)} ${x.language ? `${langB(x.language, c.game)}` : ''} ${locB(x.location)}</div>` : ''; }).join('');
 function shipForm(id){
@@ -2757,7 +2836,7 @@ function orderView(id){
     <div class="fg">
       <div><label class="f">Data</label><input class="inp" type="date" name="date" value="${o.sell_date || ''}"></div>
       <div><label class="f">Piattaforma</label>${platSel(o.platform || '', true)}</div>
-      <div><label class="f">Acquirente</label><input class="inp" name="buyer" value="${esc(o.buyer || '')}"></div>
+      <div><label class="f">Acquirente</label><input class="inp" name="buyer" list="dl-buyers" value="${esc(o.buyer || '')}">${buyerDl()}${o.buyer ? `<div class="small muted" style="margin-top:3px">${buyerHint(o.buyer, o.id)}</div>` : ''}</div>
       <div><label class="f">Commissione €</label><input class="inp" name="fee" inputmode="decimal" value="${fmtIn(o.fee)}"></div>
       ${S.noShip ? '' : `<div><label class="f">Spedizione</label><select class="inp" name="ship">${opt('', o.ship_status, '—')}${shipOpts(o.ship_status)}</select></div>
       <div><label class="f">Spedito il</label><input class="inp" type="date" name="shd" value="${o.shipped_date || ''}"></div>
@@ -2767,11 +2846,11 @@ function orderView(id){
     <div class="tw" style="margin-top:14px;border:1px solid var(--line);border-radius:6px"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Q.tà</th><th></th><th class="right">Prezzo</th><th class="right">Incassato</th><th class="right">Margine</th><th></th></tr></thead><tbody>
       ${k.items.map(x => { const c = S.cards.get(x.card_id); if (!c) return ''; return `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}" data-close-link>${nameHtml(c.name)}</a><div class="small muted">${esc(c.expansion || '')} ${locB(x.location)}</div></td><td>${x.qty}</td><td>${condB(x.condition)}</td>
         <td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td><td class="right">${x.lot_id ? '<span class="small muted">sul lotto</span>' : x.buy_price != null ? signEur(netSell(x) - x.buy_price * x.qty) : '—'}</td>
-        <td class="acts"><button type="button" class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Nessuna carta in questo ordine.</td></tr>'}
+        <td class="acts"><button type="button" class="btn sm" data-ret="${x.id}" title="La carta torna indietro e di nuovo disponibile">↩ Reso</button> <button type="button" class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">Nessuna carta in questo ordine.</td></tr>'}
     </tbody></table></div>
     <div class="osum"><div class="osum-g"><span class="tot">Incassato totale</span><b class="tot">${eur(k.net)}</b>${o.fee ? `<span class="muted">commissione (va nei costi di gestione)</span><b class="muted">${eur(o.fee)}</b>` : ''}</div>
       ${mg != null ? `<div class="small muted" style="margin-top:8px">Incassato netto delle carte singole: ${signEur(mg)}${k.hasLot ? ' · le carte da lotto contano sul lotto' : ''}</div>` : ''}</div>
-    <div class="mfoot"><button type="button" class="btn dan" id="ocancel" style="margin-right:auto">Annulla vendita</button><button type="button" class="btn" data-c>Chiudi</button><button class="btn pri">Salva</button></div></form>`,
+    <div class="mfoot"><button type="button" class="btn dan" id="ocancel">Annulla vendita</button>${k.items.length ? '<button type="button" class="btn" id="oreturn" style="margin-right:auto" title="Tutte le carte tornano disponibili; l\'ordine resta nell\'elenco come reso">↩ Reso completo</button>' : '<span style="margin-right:auto"></span>'}<button type="button" class="btn" data-c>Chiudi</button><button class="btn pri">Salva</button></div></form>`,
   {wide: true, onMount: m => {
     const f = $('#ov', m), E = n => f.elements[n];
     $('[data-c]', m).onclick = closeModal;
@@ -2781,7 +2860,7 @@ function orderView(id){
       const patch = {sell_date: E('date').value || o.sell_date, platform: clean(E('platform').value) || null, buyer: clean(E('buyer').value) || null,
         fee: round2(num(E('fee').value) || 0), notes: clean(E('notes').value) || null};
       if (!S.noShip){ patch.ship_status = isIRL(patch.platform) && ['da_spedire', 'spedito'].includes(E('ship').value) ? 'consegnato' : E('ship').value || null; patch.tracking = clean(E('trk').value) || null;
-        patch.shipped_date = E('shd').value || (patch.ship_status && patch.ship_status !== 'da_spedire' ? (o.shipped_date || today()) : null); }
+        patch.shipped_date = E('shd').value || (patch.ship_status && !['da_spedire', 'da_pagare'].includes(patch.ship_status) ? (o.shipped_date || today()) : null); }
       const ok = await commit('Vendita modificata', async tx => {
         await tx.update('orders', id, patch);
         const ids = orderItems(id).map(x => x.id);
@@ -2789,6 +2868,8 @@ function orderView(id){
       });
       if (ok) closeModal();
     };
+    $$('[data-ret]', m).forEach(b => b.onclick = () => { closeModal(); returnItems(id, [b.dataset.ret]); });
+    $('#oreturn', m) && ($('#oreturn', m).onclick = () => { closeModal(); returnItems(id, k.items.map(x => x.id)); });
     $('#ocancel', m).onclick = async () => {
       closeModal();
       if (!await confirmBox('Annulla vendita', `Le ${k.qty} carte di questo ordine torneranno disponibili e l'ordine verrà eliminato.`, 'Annulla vendita')) return;
@@ -2801,6 +2882,65 @@ function orderView(id){
     };
   }});
 }
+/** reso: le carte tornano disponibili, l'ordine resta con una nota; se non resta nulla diventa "Reso" */
+async function returnItems(orderId, ids){
+  const o = S.orders.get(orderId); if (!o) return;
+  const its = ids.map(i => S.copies.get(i)).filter(Boolean), q = sum(its, x => x.qty), val = sum(its, x => x.sell_price || 0);
+  const names = its.map(x => `${x.qty > 1 ? x.qty + '× ' : ''}${S.cards.get(x.card_id)?.name || 'carta'}`).join(', ');
+  if (!await confirmBox('Reso', `${q === 1 ? 'La carta torna' : `Le ${q} carte tornano`} disponibili (${esc(names)}). L'ordine perde ${eur(val)} di incassato e resta nell'elenco con una nota del reso.`, 'Registra reso')) return;
+  const all = orderItems(orderId).length === its.length;
+  await commit(`Reso registrato: ${q} ${q === 1 ? 'carta' : 'carte'}`, async tx => {
+    await tx.update('copies', its.map(x => x.id), {status: 'disponibile', sell_date: null, sell_price: null, platform: null, order_id: null});
+    for (const x of its) await mergeTwin(tx, x.id);
+    await tx.update('orders', orderId, {notes: [o.notes, `Reso ${fdate(today())}: ${names} (${eur(val)})`].filter(Boolean).join(' · '), ...(all && !S.noShip ? {ship_status: 'reso'} : {})});
+  });
+}
+/* ===================== ACQUIRENTI ===================== */
+const buyerKey = b => fold(clean(b || ''));
+function buyers(){
+  const B = new Map();
+  for (const o of S.orders.values()){
+    const k = buyerKey(o.buyer); if (!k) continue;
+    const r = B.get(k) || B.set(k, {k, name: clean(o.buyer), orders: [], qty: 0, gross: 0, plats: new Set(), first: null, last: null}).get(k);
+    const c = oc(o); r.orders.push(o); r.qty += c.qty; r.gross += c.gross; if (o.platform) r.plats.add(o.platform);
+    if (o.sell_date){ if (!r.first || o.sell_date < r.first) r.first = o.sell_date; if (!r.last || o.sell_date > r.last){ r.last = o.sell_date; r.name = clean(o.buyer); } }
+  }
+  return [...B.values()];
+}
+const buyerDl = () => `<datalist id="dl-buyers">${buyers().sort((a, b) => b.orders.length - a.orders.length).slice(0, 300).map(b => `<option value="${esc(b.name)}">`).join('')}</datalist>`;
+/** "3° ordine · ha speso 42,00 €" per il nome scritto, escludendo l'ordine che stai guardando */
+function buyerHint(name, skipId){
+  const b = buyers().find(x => x.k === buyerKey(name)); if (!b) return 'primo ordine di questo acquirente';
+  const other = b.orders.filter(o => o.id !== skipId); if (!other.length) return 'primo ordine di questo acquirente';
+  return `<a href="#/acquirenti?b=${enc(b.name)}" data-close-link>⭐ cliente abituale</a>: ${other.length} ${other.length === 1 ? 'altro ordine' : 'altri ordini'}, ${eur(sum(other, o => oc(o).gross))} · l'ultimo il ${fdate(other.map(o => o.sell_date).filter(Boolean).sort().at(-1))}`;
+}
+const BUYF = {q: ''};
+function pageBuyers(app){
+  const sel = route().q.get('b');
+  const all = buyers().sort((a, b) => b.orders.length - a.orders.length || b.gross - a.gross);
+  const list = all.filter(b => !BUYF.q || b.k.includes(fold(BUYF.q)));
+  const rep = all.filter(b => b.orders.length > 1);
+  const noName = [...S.orders.values()].filter(o => !buyerKey(o.buyer)).length;
+  const open = sel ? all.find(b => b.k === buyerKey(sel)) : null;
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Home</a> › <a href="#/vendite">Vendite</a> › <b>Acquirenti</b></div>
+    <div class="pagehead"><div class="grow"><h1>Acquirenti</h1><div class="muted">Chi compra da te, quante volte e quanto ha speso. Il nome viene da quello che scrivi nel campo “Acquirente” della vendita.</div></div>
+      <input class="inp" id="buyq" placeholder="Cerca acquirente…" value="${esc(BUYF.q)}" style="max-width:240px"></div>
+    <div class="stats">
+      <div class="stat"><div class="l">Acquirenti</div><div class="v">${all.length}</div><div class="s">${noName ? `${noName} ordini senza nome` : 'tutti gli ordini hanno un nome'}</div></div>
+      <div class="stat"><div class="l">Clienti abituali</div><div class="v">${rep.length}</div><div class="s">almeno 2 ordini</div></div>
+      <div class="stat"><div class="l">Incassato dagli abituali</div><div class="v">${eur(sum(rep, b => b.gross))}</div><div class="s">${all.length ? Math.round(sum(rep, b => b.gross) / (sum(all, b => b.gross) || 1) * 100) : 0}% del totale con nome</div></div>
+      <div class="stat"><div class="l">Miglior cliente</div><div class="v">${all.length ? esc([...all].sort((a, b) => b.gross - a.gross)[0].name) : '—'}</div><div class="s">${all.length ? eur([...all].sort((a, b) => b.gross - a.gross)[0].gross) : 'nessun acquirente'}</div></div>
+    </div>
+    ${open ? `<div class="panel flush" id="buyopen"><div class="panel-h"><h2>${esc(open.name)}</h2><span class="muted small">${open.orders.length} ${open.orders.length === 1 ? 'ordine' : 'ordini'} · ${open.qty} carte · ${eur(open.gross)}</span><a href="#/acquirenti" class="small" style="margin-left:auto">Chiudi</a></div>
+      <div class="tw"><table class="t"><thead><tr><th>Data</th><th>Piattaforma</th><th>Stato</th><th class="right">Carte</th><th class="right">Incassato</th><th></th></tr></thead><tbody>
+      ${[...open.orders].sort((a, b) => (b.sell_date || '').localeCompare(a.sell_date || '')).map(o => { const c = oc(o); return `<tr><td class="nowrap">${fdate(o.sell_date)}</td><td>${esc(o.platform || '—')}</td><td>${shipB(o)}</td><td class="right">${c.qty}</td><td class="right">${eur(c.gross)}</td><td class="acts"><button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></td></tr>`; }).join('')}
+      </tbody></table></div></div>` : ''}
+    <div class="panel flush">${list.length ? `<div class="tw"><table class="t" id="buytab"><thead><tr><th>Acquirente</th><th class="hide-m">Piattaforme</th><th class="right">Ordini</th><th class="right hide-m">Carte</th><th class="right">Speso</th><th class="right hide-m">Primo ordine</th><th class="right">Ultimo ordine</th></tr></thead><tbody>
+      ${list.slice(0, 500).map(b => `<tr><td><a class="cname" href="#/acquirenti?b=${enc(b.name)}">${esc(b.name)}</a>${b.orders.length > 1 ? ' <span class="b st-d">abituale</span>' : ''}</td><td class="hide-m small">${[...b.plats].map(esc).join(', ')}</td><td class="right"><b>${b.orders.length}</b></td><td class="right hide-m">${b.qty}</td><td class="right">${eur(b.gross)}</td><td class="right hide-m nowrap">${fdate(b.first)}</td><td class="right nowrap">${fdate(b.last)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty">${all.length ? 'Nessun acquirente con questo nome.' : 'Nessun acquirente ancora: scrivi il nome utente nel campo “Acquirente” quando registri una vendita.'}</div>`}</div>`;
+  $('#buyq').oninput = e => { BUYF.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#buyq'); i.focus(); i.setSelectionRange(pos, pos); };
+}
 function upgradeModal(){
   openModal('Aggiornamento del database', `<p style="margin-top:0">Per usare tutte le funzioni (vendite come ordini, collegamento delle carte a Cardmarket) il tuo database Supabase va aggiornato una volta.</p>
     <ol style="padding-left:18px;line-height:1.7"><li>Apri Supabase → <b>SQL Editor</b> → <b>New query</b></li><li>Incolla tutto il file <b>schema.sql</b> (lo trovi nel repository su GitHub) e premi <b>Run</b></li><li>Torna qui e ricarica la pagina</li></ol>
@@ -2809,31 +2949,31 @@ function upgradeModal(){
 function pageOrders(app){
   const fs = route().q.get('stato') || '';
   const all = [...S.orders.values()];
-  const nShip = all.filter(o => o.ship_status === 'da_spedire').length, nOn = all.filter(o => o.ship_status === 'spedito').length;
+  const nShip = all.filter(o => o.ship_status === 'da_spedire').length, nOn = all.filter(o => o.ship_status === 'spedito').length, nPay = all.filter(o => o.ship_status === 'da_pagare').length, nRet = all.filter(o => o.ship_status === 'reso').length;
   const list = all.filter(o => !fs || o.ship_status === fs).sort((a, b) => (b.sell_date || '').localeCompare(a.sell_date || '') || (b.created_at || '').localeCompare(a.created_at || '')).map(o => ({o, k: oc(o)}));
   const legacy = sum([...S.copies.values()].filter(c => c.status === 'venduto' && !c.order_id), c => c.qty);
   const T = {gross: sum(list, x => x.k.gross), fee: sum(list, x => x.o.fee), mg: sum(list, x => orderMargin(x.k) || 0)};
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Vendite</b></div>
-    <div class="pagehead"><div class="grow"><h1>Vendite</h1><div class="muted">Ogni vendita è un ordine: più carte, una spedizione, una commissione.</div></div><button class="btn ok" data-act="newOrder">＋ Nuova vendita</button></div>
+    <div class="pagehead"><div class="grow"><h1>Vendite</h1><div class="muted">Ogni vendita è un ordine: più carte, una spedizione, una commissione.</div></div><a class="btn" href="#/acquirenti">Acquirenti</a><a class="btn" href="#/fiera">🤝 Modalità fiera</a><button class="btn ok" data-act="newOrder">＋ Nuova vendita</button></div>
     <div class="stats">
       <div class="stat"><div class="l">Ordini</div><div class="v">${list.length}</div><div class="s">${sum(list, x => x.k.qty)} carte vendute</div></div>
       <div class="stat"><div class="l">Incassato totale</div><div class="v">${eur(T.gross)}</div><div class="s">prezzo a cui hai venduto</div></div>
       <div class="stat"><div class="l">Commissioni</div><div class="v">${eur(T.fee)}</div><div class="s">contano nei costi di gestione</div></div>
       <div class="stat"><div class="l">Incassato netto singole</div><div class="v">${signEur(T.mg)}</div><div class="s">venduto − costo, carte da lotto escluse</div></div>
     </div>
-    ${S.noShip || S.noOrders ? '' : `<div class="seg segs" style="margin-bottom:10px">${[['', 'Tutte'], ['da_spedire', `Da spedire${nShip ? ' (' + nShip + ')' : ''}`], ['spedito', `In viaggio${nOn ? ' (' + nOn + ')' : ''}`], ['consegnato', 'Consegnate']].map(([v, l]) => `<a class="${fs === v ? 'on' : ''}" href="#/vendite${v ? '?stato=' + v : ''}">${l}</a>`).join('')}</div>`}
+    ${S.noShip || S.noOrders ? '' : `<div class="seg segs" style="margin-bottom:10px">${[['', 'Tutte'], ...(nPay ? [['da_pagare', `Da pagare (${nPay})`]] : []), ['da_spedire', `Da spedire${nShip ? ' (' + nShip + ')' : ''}`], ['spedito', `In viaggio${nOn ? ' (' + nOn + ')' : ''}`], ['consegnato', 'Consegnate'], ...(nRet ? [['reso', `Resi (${nRet})`]] : [])].map(([v, l]) => `<a class="${fs === v ? 'on' : ''}" href="#/vendite${v ? '?stato=' + v : ''}">${l}</a>`).join('')}</div>`}
     ${list.length ? `<div class="olist">${list.map(({o, k}) => { const mg = orderMargin(k); return `<div class="ocard">
         <button type="button" class="ohead" data-act="viewOrder" data-id="${o.id}"><span class="od">${fdate(o.sell_date)}</span>${shipB(o)}<span class="grow"></span><b class="onet">${eur(k.net)}</b></button>
         <div class="ometa">${esc(o.platform || '—')}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${k.qty} ${k.qty === 1 ? 'carta' : 'carte'} · articoli ${eur(k.gross)}${mg != null ? ` · margine ${signEur(mg)}` : ''}${o.tracking ? `<br>tracking ${esc(o.tracking)}` : ''}</div>
         ${fs === 'da_spedire' ? `<div class="picks">${pickList(o.id)}</div>` : ''}
-        <div class="oacts">${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button>` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button>` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></div></div>`; }).join('')}</div>` : ''}
+        <div class="oacts">${o.ship_status === 'da_pagare' ? `<button class="btn sm ok" data-act="payOrder" data-id="${o.id}">💶 Pagato</button>` : ''}${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button>` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button>` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></div></div>`; }).join('')}</div>` : ''}
     <div class="panel flush otable">${list.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th>${S.noShip ? '' : '<th>Stato</th>'}<th>Piattaforma</th><th class="hide-m">Acquirente</th><th class="right">Carte</th><th class="right">Articoli</th><th class="right hide-m">Commiss.</th><th class="right">Incassato</th><th class="right">Margine</th><th></th></tr></thead><tbody>
-      ${list.map(({o, k}) => { const mg = orderMargin(k); return `<tr><td class="nowrap">${fdate(o.sell_date)}</td>${S.noShip ? '' : `<td class="nowrap">${shipB(o)}${o.tracking ? `<div class="small muted" title="Tracking">${esc(o.tracking)}</div>` : ''}</td>`}<td>${esc(o.platform || '—')}</td><td class="hide-m">${esc(o.buyer || '')}</td><td class="right">${k.qty}</td><td class="right">${eur(k.gross)}</td>
+      ${list.map(({o, k}) => { const mg = orderMargin(k); return `<tr><td class="nowrap">${fdate(o.sell_date)}</td>${S.noShip ? '' : `<td class="nowrap">${shipB(o)}${o.tracking ? `<div class="small muted" title="Tracking">${esc(o.tracking)}</div>` : ''}</td>`}<td>${esc(o.platform || '—')}</td><td class="hide-m">${o.buyer ? `<a href="#/acquirenti?b=${enc(o.buyer)}">${esc(o.buyer)}</a>` : ''}</td><td class="right">${k.qty}</td><td class="right">${eur(k.gross)}</td>
         <td class="right hide-m">${eur(o.fee)}</td><td class="right"><b>${eur(k.net)}</b></td>
-        <td class="right">${mg != null ? signEur(mg) : ''}${k.hasLot ? `<div class="small muted">+ lotto</div>` : ''}</td><td class="acts">${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button> ` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button> ` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></td></tr>
+        <td class="right">${mg != null ? signEur(mg) : ''}${k.hasLot ? `<div class="small muted">+ lotto</div>` : ''}</td><td class="acts">${o.ship_status === 'da_pagare' ? `<button class="btn sm ok" data-act="payOrder" data-id="${o.id}">💶 Pagato</button> ` : ''}${o.ship_status === 'da_spedire' ? `<button class="btn sm ok" data-act="shipOrder" data-id="${o.id}">📦 Spedito</button> ` : o.ship_status === 'spedito' ? `<button class="btn sm" data-act="deliverOrder" data-id="${o.id}">✓ Consegnato</button> ` : ''}<button class="btn sm" data-act="viewOrder" data-id="${o.id}">Apri</button></td></tr>
         ${fs === 'da_spedire' ? `<tr class="subrow"><td colspan="${S.noShip ? 9 : 10}"><div class="picks">${pickList(o.id)}</div></td></tr>` : ''}`; }).join('')}
-    </tbody></table></div>` : `<div class="empty">${fs === 'da_spedire' ? 'Nessun ordine da spedire. 🎉' : fs ? 'Nessun ordine in questo stato.' : 'Nessuna vendita registrata come ordine. Premi “Nuova vendita” o “Vendi” su una carta.'}</div>`}</div>
+    </tbody></table></div>` : `<div class="empty">${fs === 'da_spedire' ? 'Nessun ordine da spedire. 🎉' : fs === 'da_pagare' ? 'Nessun ordine in attesa di pagamento.' : fs ? 'Nessun ordine in questo stato.' : 'Nessuna vendita registrata come ordine. Premi “Nuova vendita” o “Vendi” su una carta.'}</div>`}</div>
     ${legacy ? `<div class="note">${legacy} ${legacy === 1 ? 'carta venduta' : 'carte vendute'} prima degli ordini (o importate da Excel) non ${legacy === 1 ? 'compare' : 'compaiono'} qui: nei guadagni ${legacy === 1 ? 'conta' : 'contano'} al prezzo pieno, senza commissioni né spedizioni.</div>` : ''}`;
 }
 
@@ -3327,6 +3467,137 @@ function pageEarnings(app){
   $('#eg').onchange = e => { EG = e.target.value; render(); };
 }
 
+/* ===================== CERCO (wants list) ===================== */
+const condRank = c => { const i = CONDS.indexOf(c); return i < 0 ? 99 : i; };
+/** copie già in archivio che vanno bene per una carta cercata (stesso gioco e nome, espansione/lingua/condizione se indicate) */
+function wantMatch(w){
+  const n = fold(w.name || ''), ex = fold(w.expansion || ''); if (!n) return {cards: [], avail: 0};
+  const nameOk = c => { const f = fold(c.name); return f === n || f.startsWith(n + ' ('); };
+  const cards = [...S.cards.values()].filter(c => (!w.game || c.game === w.game) && nameOk(c) && (!ex || fold(c.expansion || '') === ex));
+  const langOk = x => !w.language || x.language === w.language || (w.language === 'EN' && /^EN/i.test(x.language || ''));
+  const ok = x => x.status !== 'venduto' && langOk(x) && (!w.min_condition || condRank(x.condition) <= condRank(w.min_condition));
+  const cps = cards.flatMap(c => copiesOf(c.id).filter(ok));
+  return {cards, avail: sum(cps, x => x.qty), copies: cps};
+}
+function wantUpgrade(){
+  openModal('Attiva la lista Cerco', `<p style="margin-top:0">Per la lista Cerco serve una tabella nuova nel database (<code>wants</code>). È nello <code>schema.sql</code> del progetto: chiedi a Claude di applicarla oppure eseguila dal SQL editor di Supabase.</p><div class="mfoot"><button class="btn pri" data-c>Ho capito</button></div>`, {onMount: m => { $('[data-c]', m).onclick = closeModal; }});
+}
+function wantForm(id, pre = {}){
+  if (S.noWants){ wantUpgrade(); return; }
+  const w = id ? S.wants.get(id) : null, g0 = w?.game || pre.game || F.game || IX.games[0] || GAMES[0];
+  openModal(w ? 'Modifica carta cercata' : 'Cerco una carta', `<form id="wf" autocomplete="off"><div class="fg">
+      <div><label class="f">Gioco</label><select class="inp" name="game">${[...new Set([...IX.games, ...GAMES])].map(g => opt(g, g0)).join('')}</select></div>
+      <div class="full"><label class="f">Nome carta</label><input class="inp" name="name" required value="${esc(w?.name || pre.name || '')}" placeholder="es. Ash Blossom & Joyous Spring"></div>
+      <div class="full"><label class="f">Espansione <span style="font-weight:400">(vuoto = qualsiasi)</span></label><input class="inp" name="expansion" value="${esc(w?.expansion || pre.expansion || '')}"></div>
+      <div><label class="f">Lingua</label><select class="inp" name="language">${opt('', w?.language || '', 'qualsiasi')}${langOpts(w?.language || '', g0)}</select></div>
+      <div><label class="f">Condizione minima</label><select class="inp" name="cond">${opt('', w?.min_condition || '', 'qualsiasi')}${CONDS.map(c => opt(c, w?.min_condition || '', `${c} – ${COND_LBL[c]} o meglio`)).join('')}</select></div>
+      <div><label class="f">Prezzo massimo € <span style="font-weight:400">(per copia)</span></label><input class="inp" name="max" inputmode="decimal" value="${w?.max_price != null ? fmtIn(w.max_price) : ''}" placeholder="facoltativo"></div>
+      <div><label class="f">Quantità</label><input class="inp" name="qty" type="number" min="1" value="${w?.qty || 1}"></div>
+      <div class="full"><label class="f">Note</label><input class="inp" name="notes" value="${esc(w?.notes || '')}" placeholder="es. per il mazzo Snake-Eye, solo 1st edition"></div>
+    </div><div id="wfm" class="small muted" style="margin-top:8px"></div>
+    <div class="mfoot">${w ? '<button type="button" class="btn dan" id="wdel" style="margin-right:auto">Elimina</button>' : ''}<button type="button" class="btn" data-c>Annulla</button><button class="btn pri">${w ? 'Salva' : 'Aggiungi alla lista'}</button></div></form>`, {onMount: m => {
+    const f = $('#wf', m), E = n => f.elements[n];
+    $('[data-c]', m).onclick = closeModal; setTimeout(() => E('name').focus(), 40);
+    E('game').addEventListener('change', () => { const v = E('language').value, g = E('game').value; E('language').innerHTML = opt('', '', 'qualsiasi') + langOpts(!EN_SPLIT(g) && /^EN-/.test(v) ? 'EN' : v, g); });
+    autocomplete(E('name'), async (q, cb) => { const ws = qWords(q); if (!ws.length){ cb([]); return; }
+      const seen = new Set();
+      cb([...S.cards.values()].filter(c => c.game === E('game').value && qMatch(c.name, ws)).filter(c => { const k = fold(c.name); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10).map(c => ({label: c.name, sub: `già in archivio · ${c.expansion || '—'}`, id: c.id}))); },
+      it => { E('name').value = S.cards.get(it.id).name; hint(); });
+    const row = () => ({game: E('game').value, name: clean(E('name').value), expansion: clean(E('expansion').value) || null, language: E('language').value || null, min_condition: E('cond').value || null, max_price: num(E('max').value) == null ? null : round2(num(E('max').value)), qty: Math.max(1, parseInt(E('qty').value) || 1), notes: clean(E('notes').value) || null});
+    const hint = () => { const r = row(); if (!r.name){ $('#wfm', m).innerHTML = ''; return; } const mt = wantMatch(r); $('#wfm', m).innerHTML = mt.avail ? `🔎 Ne hai già <b>${mt.avail}</b> ${mt.avail === 1 ? 'copia disponibile' : 'copie disponibili'} che vanno bene.` : mt.cards.length ? 'In archivio c\'è la carta ma nessuna copia disponibile con queste caratteristiche.' : ''; };
+    f.addEventListener('input', hint); f.addEventListener('change', hint); hint();
+    $('#wdel', m) && ($('#wdel', m).onclick = async () => { closeModal(); await commit('Tolta dalla lista Cerco', async tx => tx.remove('wants', id)); });
+    f.onsubmit = async e => {
+      e.preventDefault(); const r = row(); if (!r.name){ E('name').focus(); return; }
+      const ok = await commit(w ? 'Carta cercata modificata' : `Aggiunta a Cerco: ${r.name}`, async tx => w ? tx.update('wants', id, r) : tx.insert('wants', {id: uid(), ...r}));
+      if (ok) closeModal();
+    };
+  }});
+}
+async function wantGot(id){
+  const w = S.wants.get(id); if (!w) return;
+  openModal('Carta trovata', `<p style="margin-top:0">Hai trovato <b>${esc(w.name)}</b>? La tolgo dalla lista Cerco${w.qty > 1 ? ` (o tolgo 1 dalla quantità: ne cercavi ${w.qty})` : ''}.</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="wgadd" checked> Aggiungila subito all'archivio</label>
+    <div class="mfoot"><button type="button" class="btn" data-c>Annulla</button><button type="button" class="btn pri" id="wgok">Trovata</button></div>`, {onMount: m => {
+    $('[data-c]', m).onclick = closeModal;
+    $('#wgok', m).onclick = async () => {
+      const add = $('#wgadd', m).checked; closeModal();
+      const ok = await commit(`Trovata: ${w.name}`, async tx => w.qty > 1 ? tx.update('wants', id, {qty: w.qty - 1}) : tx.remove('wants', id));
+      if (ok && add){ const base = wantMatch(w).cards[0]; addCardForm(base ? {card: base.id, lang: w.language || ''} : {game: w.game, name: w.name, exp: w.expansion || '', lang: w.language || ''}); }
+    };
+  }});
+}
+const WF = {g: '', q: ''};
+function pageWants(app){
+  const all = [...S.wants.values()];
+  const games = [...new Set(all.map(w => w.game).filter(Boolean))];
+  const list = all.filter(w => (!WF.g || w.game === WF.g) && (!WF.q || qMatch(`${w.name} ${w.expansion || ''}`, qWords(WF.q)))).map(w => ({w, mt: wantMatch(w)}))
+    .sort((a, b) => (b.mt.avail > 0) - (a.mt.avail > 0) || (b.w.created_at || '').localeCompare(a.w.created_at || ''));
+  const have = list.filter(x => x.mt.avail).length, budget = sum(list.filter(x => x.w.max_price != null), x => x.w.max_price * x.w.qty);
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Home</a> › <b>Cerco</b></div>
+    <div class="pagehead"><div class="grow"><h1>Cerco</h1><div class="muted">Le carte che vuoi comprare, con il prezzo massimo che sei disposto a pagare. Ti avviso se ne hai già una copia in archivio.</div></div>
+      ${games.length > 1 ? `<select class="inp" id="wfg" style="width:auto">${opt('', WF.g, 'Tutti i giochi')}${games.map(g => opt(g, WF.g)).join('')}</select>` : ''}
+      <button class="btn pri" data-act="wantAdd">＋ Cerco una carta</button></div>
+    ${S.noWants ? `<div class="panel banner"><b>La lista Cerco non è ancora attiva su questo archivio.</b> <a href="#" id="wup">Come attivarla</a></div>` : ''}
+    <div class="stats">
+      <div class="stat"><div class="l">Carte cercate</div><div class="v">${list.length}</div><div class="s">${sum(list, x => x.w.qty)} copie in tutto</div></div>
+      <div class="stat"><div class="l">Già in archivio</div><div class="v">${have}</div><div class="s">${have ? 'controlla prima di comprare' : 'nessuna, da comprare tutte'}</div></div>
+      <div class="stat"><div class="l">Budget massimo</div><div class="v">${budget ? eur(budget) : '—'}</div><div class="s">somma dei prezzi massimi</div></div>
+    </div>
+    ${all.length > 8 ? `<input class="inp" id="wfq" placeholder="Filtra la lista…" value="${esc(WF.q)}" style="max-width:320px;margin-bottom:10px">` : ''}
+    <div class="panel flush">${list.length ? `<div class="tw"><table class="t" id="wtab"><thead><tr><th>Carta</th><th class="hide-m">Gioco</th><th>Requisiti</th><th class="right">Q.tà</th><th class="right">Max €</th><th>In archivio</th><th></th></tr></thead><tbody>
+      ${list.map(({w, mt}) => `<tr class="${mt.avail ? 'whave' : ''}"><td><b>${nameHtml(w.name)}</b><div class="small muted">${esc(w.expansion || 'qualsiasi espansione')}</div>${w.notes ? `<div class="small muted">📝 ${esc(w.notes)}</div>` : ''}</td><td class="hide-m small">${esc(w.game || '')}</td>
+        <td class="nowrap">${w.language ? langB(w.language, w.game) : '<span class="small muted">ogni lingua</span>'} ${w.min_condition ? `${condB(w.min_condition)}<span class="small muted">+</span>` : ''}</td><td class="right">${w.qty}</td><td class="right">${w.max_price != null ? eur(w.max_price) : '<span class="muted">—</span>'}</td>
+        <td>${mt.avail ? `<a class="b st-d" href="#/c/${mt.copies[0].card_id}">✓ ne hai ${mt.avail}</a>` : mt.cards.length ? '<span class="small muted">carta presente, nessuna copia adatta</span>' : '<span class="small muted">no</span>'}</td>
+        <td class="acts nowrap"><button class="btn sm ok" data-act="wantGot" data-id="${w.id}">✓ Trovata</button> <button class="btn sm" data-act="wantEdit" data-id="${w.id}">✎</button></td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty">${all.length ? 'Nessuna carta con questo filtro.' : 'La lista è vuota. Premi “Cerco una carta” per aggiungere quelle che vuoi comprare.'}</div>`}</div>`;
+  $('#wfg') && ($('#wfg').onchange = e => { WF.g = e.target.value; render(); });
+  $('#wfq') && ($('#wfq').oninput = e => { WF.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#wfq'); i.focus(); i.setSelectionRange(pos, pos); });
+  $('#wup') && ($('#wup').onclick = e => { e.preventDefault(); wantUpgrade(); });
+}
+
+/* ===================== MODALITÀ FIERA ===================== */
+const FAIR = {rows: [], q: '', view: 'vendi', g: ''};
+const fairPrice = x => x.ask_price ?? estCopy(S.cards.get(x.card_id), x);
+function pageFair(app){
+  FAIR.rows = FAIR.rows.filter(r => S.copies.get(r.id)?.status !== 'venduto' && S.copies.has(r.id));
+  const ws = qWords(FAIR.q);
+  const avail = [...S.copies.values()].filter(x => x.status !== 'venduto').map(x => ({x, c: S.cards.get(x.card_id)})).filter(o => o.c && (!FAIR.g || o.c.game === FAIR.g));
+  const res = ws.length ? avail.filter(o => qMatch(`${o.c.name} ${o.c.expansion} ${o.c.rarity} ${o.x.location || ''}`, ws)).slice(0, 40) : [];
+  const tot = sum(FAIR.rows, r => num(r.price) || 0), nq = sum(FAIR.rows, r => r.qty);
+  const listino = FAIR.view === 'listino' ? avail.filter(o => o.x.ask_price != null && (!ws.length || qMatch(`${o.c.name} ${o.c.expansion} ${o.c.rarity}`, ws))).sort((a, b) => a.c.name.localeCompare(b.c.name)) : [];
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Home</a> › <a href="#/vendite">Vendite</a> › <b>Modalità fiera</b></div>
+    <div class="pagehead"><div class="grow"><h1>Modalità fiera</h1><div class="muted">Vendite di persona: cerca la carta, aggiungila al conto, registra la vendita IRL. Il listino mostra solo i tuoi prezzi di vendita, mai quanto le hai pagate.</div></div>
+      <div class="seg"><a href="#" data-fv="vendi" class="${FAIR.view === 'vendi' ? 'on' : ''}">🧾 Conto</a><a href="#" data-fv="listino" class="${FAIR.view === 'listino' ? 'on' : ''}">🏷 Listino</a></div></div>
+    <div class="fairsearch"><input class="inp" id="fq" placeholder="${FAIR.view === 'listino' ? 'Filtra il listino…' : 'Cerca la carta: nome, espansione, raccoglitore…'}" value="${esc(FAIR.q)}" autocomplete="off">
+      ${IX.games.length > 1 ? `<select class="inp" id="fg" style="width:auto">${opt('', FAIR.g, 'Tutti i giochi')}${IX.games.map(g => opt(g, FAIR.g)).join('')}</select>` : ''}</div>
+    ${FAIR.view === 'listino' ? `<div class="panel flush"><div class="panel-h"><h2>Listino</h2><span class="muted small">${listino.length} righe con prezzo di vendita</span></div>
+      ${listino.length ? `<div class="fairlist">${listino.slice(0, 400).map(({x, c}) => `<div class="fli"><span class="grow"><b>${nameHtml(c.name)}</b><span class="small muted">${esc(c.expansion || '')} ${rarB(c.rarity)} ${condB(x.condition)} ${x.language ? langB(x.language, c.game) : ''}${x.qty > 1 ? ` · ×${x.qty}` : ''}</span></span><b class="flp">${eur(x.ask_price)}</b></div>`).join('')}</div>` : '<div class="empty">Nessuna carta con un prezzo di vendita. Mettile in vendita (anche con “Prezzi in blocco”) per vederle qui.</div>'}</div>`
+    : `<div class="fairgrid"><div class="panel flush"><div class="panel-h"><h2>Risultati</h2><span class="muted small">${ws.length ? res.length + (res.length === 40 ? '+' : '') : 'scrivi per cercare'}</span></div>
+        <div id="fres">${res.map(({x, c}) => { const p = fairPrice(x), inC = FAIR.rows.find(r => r.id === x.id); return `<button type="button" class="fri" data-fadd="${x.id}">${thumbHtml(c)}<span class="grow" style="min-width:0"><b>${nameHtml(c.name)}</b><span class="small muted">${esc(c.expansion || '')} ${condB(x.condition)} ${x.language ? langB(x.language, c.game) : ''} ${locB(x.location)} · disp. ${x.qty}${inC ? ` · nel conto ${inC.qty}` : ''}</span></span><b class="flp">${p != null ? eur(p) : '—'}</b><span class="fplus">＋</span></button>`; }).join('') || (ws.length ? '<div class="empty">Nessuna copia disponibile trovata.</div>' : '')}</div></div>
+      <div class="panel flush fairbill"><div class="panel-h"><h2>Conto</h2><span class="muted small">${nq} ${nq === 1 ? 'carta' : 'carte'}</span>${FAIR.rows.length ? '<a href="#" id="fclr" class="small" style="margin-left:auto">Svuota</a>' : ''}</div>
+        <div id="fbill">${FAIR.rows.map((r, i) => { const x = S.copies.get(r.id), c = S.cards.get(x.card_id); return `<div class="fbr" data-i="${i}"><span class="grow" style="min-width:0"><b>${nameHtml(c.name)}</b><span class="small muted">${esc(c.expansion || '')} ${condB(x.condition)}</span></span>
+          <input class="inp" type="number" min="1" max="${x.qty}" value="${r.qty}" data-fq title="Quantità"><input class="inp" inputmode="decimal" value="${esc(r.price)}" data-fp placeholder="0,00" title="Prezzo della riga"><button type="button" class="x" data-frm title="Togli">×</button></div>`; }).join('') || '<div class="empty" style="padding:18px">Tocca una carta nei risultati per aggiungerla al conto.</div>'}</div>
+        <div class="fairtot"><span>Totale</span><b id="ftot">${eur(tot)}</b></div>
+        <div style="padding:0 14px 14px"><button class="btn ok big" id="fgo" ${FAIR.rows.length ? '' : 'disabled'} style="width:100%">🤝 Registra vendita IRL</button><div class="small muted fhint" style="margin-top:6px">Si apre la vendita già compilata: lì puoi fare prezzo di gruppo o sconto prima di confermare.</div></div></div></div>`}`;
+  const fq = $('#fq'); fq.oninput = e => { FAIR.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#fq'); i.focus(); i.setSelectionRange(pos, pos); };
+  if (!('ontouchstart' in window)) setTimeout(() => { const i = $('#fq'); if (i && document.activeElement !== i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0);
+  $('#fg') && ($('#fg').onchange = e => { FAIR.g = e.target.value; render(); });
+  $$('[data-fv]').forEach(a => a.onclick = e => { e.preventDefault(); FAIR.view = a.dataset.fv; render(); });
+  $$('[data-fadd]').forEach(b => b.onclick = () => { const x = S.copies.get(b.dataset.fadd), r = FAIR.rows.find(y => y.id === x.id);
+    if (r){ if (r.qty < x.qty){ r.qty++; const p = fairPrice(x); if (p != null) r.price = fmtIn(round2(p * r.qty)); } else toast('Non ne hai altre copie', 'err'); }
+    else { const p = fairPrice(x); FAIR.rows.push({id: x.id, qty: 1, price: p != null ? fmtIn(round2(p)) : ''}); }
+    render(); });
+  $$('.fbr').forEach(el => { const r = FAIR.rows[+el.dataset.i], x = S.copies.get(r.id);
+    $('[data-fq]', el).onchange = e => { r.qty = Math.max(1, Math.min(x.qty, parseInt(e.target.value) || 1)); const p = fairPrice(x); if (p != null) r.price = fmtIn(round2(p * r.qty)); render(); };
+    $('[data-fp]', el).oninput = e => { r.price = e.target.value; $('#ftot').textContent = eur(sum(FAIR.rows, y => num(y.price) || 0)); };
+    $('[data-frm]', el).onclick = () => { FAIR.rows.splice(+el.dataset.i, 1); render(); }; });
+  $('#fclr') && ($('#fclr').onclick = e => { e.preventDefault(); FAIR.rows = []; render(); });
+  $('#fgo') && ($('#fgo').onclick = () => orderForm({rows: FAIR.rows.map(r => ({...r})), platform: 'IRL', onDone: () => { FAIR.rows = []; FAIR.q = ''; render(); }}));
+}
+
 /* ===================== SPESE DI GESTIONE ===================== */
 const EXP_CAT = ['Spedizioni', 'Materiali', 'Album e raccoglitori', 'Bustine e protezioni', 'Abbonamenti', 'Altro'];
 function expenseForm(id){
@@ -3605,7 +3876,7 @@ async function runImport(plan){
   });
 }
 function exportJSON(){
-  const data = {app: 'DSR Archive', version: 1, exported_at: new Date().toISOString(), cards: [...S.cards.values()].map(strip), lots: [...S.lots.values()].map(strip), orders: [...S.orders.values()].map(strip), copies: [...S.copies.values()].map(strip), expenses: [...S.expenses.values()].map(strip), settings: SET};
+  const data = {app: 'DSR Archive', version: 1, exported_at: new Date().toISOString(), cards: [...S.cards.values()].map(strip), lots: [...S.lots.values()].map(strip), orders: [...S.orders.values()].map(strip), copies: [...S.copies.values()].map(strip), expenses: [...S.expenses.values()].map(strip), wants: [...S.wants.values()].map(strip), settings: SET};
   download(`dsr-archive-backup-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
   SET.lastBackup = today(); saveSettings();
 }
@@ -3671,6 +3942,7 @@ async function importJSON(file){
     const okOrder = id => id && (S.orders.has(id));
     await tx.insert('copies', j.copies.filter(c => !S.copies.has(c.id)).map(c => ({...strip(c), card_id: remap.get(c.card_id) || c.card_id, order_id: okOrder(c.order_id) ? c.order_id : null})));
     if (!S.noExp && j.expenses?.length) await tx.insert('expenses', j.expenses.filter(e => !S.expenses.has(e.id)).map(strip));
+    if (!S.noWants && j.wants?.length) await tx.insert('wants', j.wants.filter(e => !S.wants.has(e.id)).map(strip));
   });
 }
 function pageData(app){
@@ -3821,10 +4093,15 @@ const ACT = {
   selLoc: () => selLocForm(),
   navMore: () => {
     const p0 = route().parts[0] || '', h = location.hash;
-    const L = [...(S.noReq ? [] : [['#/richieste', `Richieste${newRequests().length ? ' (' + newRequests().length + ')' : ''}`]]), ...IX.games.map(g => ['#/g/' + enc(g), g]), ['#/lotti', 'Lotti'], ['#/giacenze', 'Giacenze'], ['#/spese', 'Spese di gestione'], ['#/statistiche', 'Statistiche'], ['#/dati', 'Importa / Esporta']];
+    const L = [...(S.noReq ? [] : [['#/richieste', `Richieste${newRequests().length ? ' (' + newRequests().length + ')' : ''}`]]), ...IX.games.map(g => ['#/g/' + enc(g), g]), ['#/fiera', 'Modalità fiera'], ['#/cerco', 'Cerco'], ['#/acquirenti', 'Acquirenti'], ['#/lotti', 'Lotti'], ['#/giacenze', 'Giacenze'], ['#/spese', 'Spese di gestione'], ['#/statistiche', 'Statistiche'], ['#/dati', 'Importa / Esporta']];
     openModal('Menu', `<div class="navmenu">${L.map(([href, l]) => `<a href="${href}" class="${h.startsWith(href) || (href === '#/lotti' && p0 === 'lotto') ? 'on' : ''}" data-close-link>${esc(l)}</a>`).join('')}</div>`, {onMount: m => { $$('a', m).forEach(a => a.addEventListener('click', () => closeModal())); }});
   },
   shipOrder: d => shipForm(d.id),
+  payOrder: async d => { const o = S.orders.get(d.id); if (!o) return; await commit('Ordine pagato', async tx => tx.update('orders', d.id, isIRL(o.platform) ? {ship_status: 'consegnato', shipped_date: o.sell_date || today()} : {ship_status: 'da_spedire'})); },
+  wantAdd: () => wantForm(),
+  wantEdit: d => wantForm(d.id),
+  wantGot: d => wantGot(d.id),
+  selPrice: () => bulkPriceForm(selAvail().map(x => x.id)),
   deliverOrder: async d => { await commit('Ordine consegnato', async tx => tx.update('orders', d.id, {ship_status: 'consegnato'})); },
   selCond: () => selFieldForm('condition'),
   selDel: async () => {

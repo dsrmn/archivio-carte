@@ -566,6 +566,63 @@ async def main():
             await ev("closeModal(); 1")
         await step("Lingue per gioco", lingue)
 
+        async def marketplace():
+            # dati di prova: una carta con due copie disponibili
+            await ev("""commit('prep mk', async tx => { await tx.insert('cards', {id: 'mkc1', game: 'Yu-Gi-Oh!', name: 'Drago Prova Cerco', expansion: 'Maximum Crisis', rarity: 'Secret Rare'});
+              await tx.insert('copies', [{id: 'mkx1', card_id: 'mkc1', qty: 3, condition: 'NM', language: 'EN-US', status: 'disponibile', buy_price: 2, ask_price: 10, buy_date: today()},
+                {id: 'mkx2', card_id: 'mkc1', qty: 1, condition: 'LP', language: 'IT', status: 'disponibile', buy_price: 1, ask_price: 6, buy_date: today()}]); })""")
+            await W(500)
+            # 1. Cerco
+            await go("#/cerco"); await page.click("[data-act=wantAdd]"); await W(300)
+            await page.select_option("#wf select[name=game]", "Yu-Gi-Oh!"); await page.fill("#wf input[name=name]", "Drago Prova Cerco"); await page.keyboard.press("Escape"); await W(100)
+            if not await page.query_selector("#wf"):
+                await page.click("[data-act=wantAdd]"); await W(300); await page.select_option("#wf select[name=game]", "Yu-Gi-Oh!"); await page.fill("#wf input[name=name]", "Drago Prova Cerco")
+            await page.select_option("#wf select[name=cond]", "NM"); await page.fill("#wf input[name=max]", "12"); await W(200)
+            check("Cerco: il modulo avvisa che la carta è già in archivio", "Ne hai già" in await page.inner_text("#wfm"), await page.inner_text("#wfm"))
+            await page.click("#wf button.pri"); await W(600)
+            w = await ev("[...S.wants.values()]")
+            check("Cerco: carta aggiunta alla lista", len(w) == 1 and w[0]["max_price"] == 12 and w[0]["min_condition"] == "NM", w)
+            m = await ev("wantMatch([...S.wants.values()][0]).avail")
+            check("Cerco: conta solo le copie NM o meglio (3, non la LP)", m == 3, m)
+            check("Cerco: la pagina mostra ‘ne hai 3’", "ne hai 3" in await page.inner_text("#wtab"))
+            # 4. prezzi in blocco
+            await ev("bulkPriceForm(['mkx1', 'mkx2'])"); await W(300)
+            await page.fill("#bpf input[name=pct]", "-10"); await page.select_option("#bpf select[name=round]", "99"); await page.fill("#bpf input[name=min]", "6"); await W(200)
+            await page.click("#bpgo"); await W(600)
+            pr = await ev("[S.copies.get('mkx1').ask_price, S.copies.get('mkx2').ask_price]")
+            check("Prezzi in blocco: −10% e arrotondato (10 → 8,99) con minimo 6 (6 → 6,00)", pr == [8.99, 6], pr)
+            check("roundPrice: 4,62 → 4,49 · 4,80 → 4,99 · 0,30 → 0,49", await ev("[roundPrice(4.62, '99'), roundPrice(4.8, '99'), roundPrice(0.3, '99')]") == [4.49, 4.99, 0.49])
+            # 5. fiera → vendita IRL
+            await go("#/fiera"); await page.fill("#fq", "drago prova cerco"); await W(400)
+            await page.click("[data-fadd=mkx1]"); await W(300); await page.click("[data-fadd=mkx1]"); await W(300)
+            bill = await ev("FAIR.rows")
+            check("Fiera: due tocchi = 2 copie nel conto a 17,98", len(bill) == 1 and bill[0]["qty"] == 2 and bill[0]["price"] == "17,98", bill)
+            await page.click("#fgo"); await W(500)
+            check("Fiera: la vendita si apre come IRL già compilata", await page.input_value("#of select[name=platform]") == "IRL" and await page.input_value("#orows [data-p]") == "17,98")
+            await page.fill("#of input[name=buyer]", "mario88"); await page.click("#of button.ok"); await W(800)
+            o = await ev("[...S.orders.values()].find(o => o.buyer === 'mario88')")
+            check("Fiera: vendita IRL registrata e conto svuotato", o and o["platform"] == "IRL" and o["ship_status"] == "consegnato" and await ev("FAIR.rows.length") == 0, o)
+            # 2. da pagare e reso
+            await ev("orderForm({items: ['mkx2']})"); await W(300)
+            await page.select_option("#of select[name=platform]", "Vinted"); await page.select_option("#of select[name=ship]", "da_pagare"); await page.fill("#orows [data-p]", "6"); await page.fill("#of input[name=buyer]", "Mario88")
+            hint = await page.inner_text("#buyhint")
+            check("Acquirente già visto: suggerimento ‘cliente abituale’ (maiuscole ignorate)", "abituale" in hint, hint)
+            await page.click("#of button.ok"); await W(800)
+            o2 = await ev("[...S.orders.values()].find(o => o.buyer === 'Mario88')")
+            check("Ordine registrato come ‘Da pagare’", o2["ship_status"] == "da_pagare", o2)
+            await go("#/"); check("Home: ‘in attesa di pagamento’ tra le cose da fare", "attesa di pagamento" in await page.inner_text(".todo"))
+            await go("#/vendite?stato=da_pagare"); await page.click("[data-act=payOrder] >> visible=true"); await W(600)
+            check("Pagato: l'ordine passa a ‘Da spedire’", await ev(f"S.orders.get('{o2['id']}').ship_status") == "da_spedire")
+            await ev(f"orderView('{o2['id']}')"); await W(300); await page.click("#oreturn"); await W(300); await page.click("[data-yes]"); await W(800)
+            o2b = await ev(f"S.orders.get('{o2['id']}')"); x2 = await ev("[...S.copies.values()].find(x => x.card_id === 'mkc1' && x.condition === 'LP')")
+            check("Reso completo: carta di nuovo disponibile, ordine ‘Reso’ con nota", x2["status"] == "disponibile" and o2b["ship_status"] == "reso" and "Reso" in (o2b["notes"] or ""), [x2, o2b])
+            # 3. acquirenti
+            await go("#/acquirenti")
+            b = await ev("buyers().find(b => b.k === 'mario88')")
+            check("Acquirenti: Mario88 e mario88 sono la stessa persona (2 ordini)", b and len(b["orders"]) == 2, b and len(b["orders"]))
+            check("Acquirenti: badge ‘abituale’ nella tabella", "abituale" in await page.inner_text("#buytab"))
+        await step("Cerco, ordini, acquirenti, prezzi in blocco, fiera", marketplace)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:
