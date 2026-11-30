@@ -554,6 +554,18 @@ async def main():
             await page.click("[data-act=undo]"); await W(700)
         await step("Coerenza dei conti", guadagni)
 
+        async def lingue():
+            r = await ev("({po: langOpts('', 'Pokémon'), yg: langOpts('', 'Yu-Gi-Oh!'), bp: langB('EN', 'Pokémon'), by: langB('EN', 'Yu-Gi-Oh!'), bu: langB('EN-US', 'One Piece')})")
+            check("Pokémon: niente inglese europeo/americano tra le lingue", "EN-EU" not in r["po"] and "EN-US" not in r["po"] and "Inglese" in r["po"], r["po"][:200])
+            check("Yu-Gi-Oh!: inglese europeo e americano restano", "EN-EU" in r["yg"] and "EN-US" in r["yg"])
+            check("altri giochi: EN senza punto di domanda", "lq" not in r["bp"] and "lq" not in r["bu"] and "lq" in r["by"], r)
+            await ev("addCardForm({game: 'Yu-Gi-Oh!'})"); await W(300)
+            await page.select_option("#acf select[name=game]", "Pokémon"); await W(300)
+            opts = await page.eval_on_selector_all("#acf select[name=language] option", "os => os.map(o => o.value)")
+            check("cambiando gioco in Pokémon spariscono EN-EU/EN-US", "EN-EU" not in opts and "EN" in opts, opts)
+            await ev("closeModal(); 1")
+        await step("Lingue per gioco", lingue)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:
