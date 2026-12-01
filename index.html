@@ -135,6 +135,7 @@ table.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .pager{display:flex;gap:6px;justify-content:flex-end;align-items:center;padding:10px 16px}
 
 /* badges */
+.b.vt{background:#0b3b3a;color:#5ff2e6}
 .b{display:inline-block;border-radius:4px;padding:1px 6px;font-size:11.5px;font-weight:700;line-height:18px;white-space:nowrap}
 .c-MT{background:#17a2b8;color:#fff}.c-NM{background:#2e9b57;color:#fff}.c-EX{background:#8dbb3c;color:#fff}
 .c-GD{background:#d6c22b;color:#2b2b00}.c-LP{background:#f29a2e;color:#fff}.c-PL{background:#e8664a;color:#fff}.c-PO{background:#c0392b;color:#fff}
@@ -2136,7 +2137,7 @@ function drawSelBar(){
   if (!bar){ bar = document.createElement('div'); bar.id = 'selbar'; bar.className = 'selbar'; $('#app').appendChild(bar); }
   const av = selAvail(), q = sum(av, x => x.qty);
   bar.innerHTML = `<div class="selin"><b>${SEL.size} ${SEL.size === 1 ? 'carta selezionata' : 'carte selezionate'}</b><span class="small muted">${q} ${q === 1 ? 'copia disponibile' : 'copie disponibili'}</span><div class="grow"></div>
-    <button class="btn sm ok" data-act="selSell" ${q ? '' : 'disabled'}>€ Vendi</button><button class="btn sm" data-act="selAsk" ${q ? '' : 'disabled'}>Metti in vendita a…</button><button class="btn sm" data-act="selPrice" ${q ? '' : 'disabled'}>％ Prezzi in blocco</button><button class="btn sm" data-act="selLot" ${q ? '' : 'disabled'}>Sposta in un lotto</button>
+    <button class="btn sm ok" data-act="selSell" ${q ? '' : 'disabled'}>€ Vendi</button><button class="btn sm" data-act="selAsk" ${q ? '' : 'disabled'}>Metti in vendita a…</button><button class="btn sm" data-act="selPrice" ${q ? '' : 'disabled'}>％ Prezzi in blocco</button><button class="btn sm" data-act="selLot" ${q ? '' : 'disabled'}>Sposta in un lotto</button><button class="btn sm" data-act="selVinted" ${q ? '' : 'disabled'}>🏷️ Vinted</button>
     <button class="btn sm" data-act="selLoc" ${q ? '' : 'disabled'}>📍 Posizione</button><button class="btn sm" data-act="selLang" ${q ? '' : 'disabled'}>Lingua</button><button class="btn sm" data-act="selCond" ${q ? '' : 'disabled'}>Condizione</button><button class="btn sm dan" data-act="selDel">Elimina</button><button class="btn sm" data-act="selNone" title="Deseleziona">✕</button></div>`;
 }
 function selFieldForm(field){
@@ -2171,6 +2172,75 @@ function selLocForm(){
       });
       if (ok){ if (v) localStorage.setItem(LOC_KEY, v); SEL.clear(); render(); }
     };
+  }});
+}
+/* ===================== ANNUNCI VINTED ===================== */
+/* Prepara solo i testi da copiare: la pubblicazione su Vinted resta manuale (Vinted vieta i caricamenti automatici). */
+const VT_GAME = {'Yu-Gi-Oh!': '🃏', 'Pokémon': '⚡', 'One Piece': '🏴‍☠️'};
+const VT_LANG = {IT: ['🇮🇹', 'Italiano', 'ITA'], 'EN-EU': ['🇬🇧', 'Inglese', 'ENG'], 'EN-US': ['🇺🇸', 'Inglese', 'ENG'], EN: ['🇬🇧', 'Inglese', 'ENG'], DE: ['🇩🇪', 'Tedesco', 'GER'],
+  FR: ['🇫🇷', 'Francese', 'FRA'], ES: ['🇪🇸', 'Spagnolo', 'ESP'], PT: ['🇵🇹', 'Portoghese', 'POR'], JP: ['🇯🇵', 'Giapponese', 'JAP'], KR: ['🇰🇷', 'Coreano', 'KOR'], CN: ['🇨🇳', 'Cinese', 'CHN']};
+const VT_RAR = {'Special Illustration Rare': 'SIR', 'Illustration Rare': 'IR', 'Hyper Rare': 'HR', 'Double Rare': 'RR', 'ACE SPEC Rare': 'ACE SPEC'};
+const VT_ED = {'1st Edition': '1ª Edizione', 'Limited Edition': 'Edizione limitata'};
+const vtLang = l => l ? VT_LANG[String(l).toUpperCase()] || ['', l, String(l).toUpperCase()] : null;
+const vtCode = c => { try { return cmFor(c)?.code || ''; } catch { return ''; } };
+const vtMarks = () => (SET.vinted && typeof SET.vinted === 'object') ? SET.vinted : (SET.vinted = {});
+const vtListed = cardId => copiesOf(cardId).some(x => x.status !== 'venduto' && vtMarks()[x.id]);
+/** gruppi di copie disponibili: stessa carta + lingua + edizione = un annuncio */
+function vtGroups(copies){
+  const g = new Map();
+  for (const x of copies){ const k = [x.card_id, x.language || '', x.edition || ''].join('|'); (g.get(k) || g.set(k, {c: S.cards.get(x.card_id), lang: x.language, ed: x.edition, xs: []}).get(k)).xs.push(x); }
+  return [...g.values()].filter(v => v.c).sort((a, b) => a.c.name.localeCompare(b.c.name));
+}
+function vtSingle({c, lang, ed, xs}){
+  const code = vtCode(c), L = vtLang(lang), rar = c.game === 'Pokémon' ? VT_RAR[c.rarity] || c.rarity : c.rarity;
+  const title = [c.name, code, rar, L && L[2]].filter(Boolean).join(' ');
+  const desc = [`${VT_GAME[c.game] || '🃏'} ${c.name}${code ? ' – ' + code : ''}`,
+    c.expansion ? `📦 Set: ${c.expansion}` : '',
+    c.rarity || VT_ED[ed] ? `✨ Rarità: ${[c.rarity, VT_ED[ed]].filter(Boolean).join(' · ')}` : '',
+    L ? `${L[0] || '🌍'} Lingua: ${L[1]}` : '',
+    '', 'Spedita in bustina + cartoncino rigido.', 'Ho molte altre carte nel profilo: compra più articoli', 'insieme per risparmiare sulla spedizione.', 'Per domande o offerte scrivimi pure!'
+  ].filter((l, i) => l || i === 4).join('\n');
+  const qty = sum(xs, x => x.qty), asks = [...new Set(xs.map(x => x.ask_price))];
+  return {title, desc, qty, price: asks.length === 1 ? asks[0] : null};
+}
+function vtLot(groups){
+  const games = [...new Set(groups.map(g => g.c.game))], exps = [...new Set(groups.map(g => g.c.expansion).filter(Boolean))];
+  const n = sum(groups, g => sum(g.xs, x => x.qty));
+  const head = `${games.length === 1 ? VT_GAME[games[0]] || '🃏' : '🃏'} Lotto ${n} carte ${games.length === 1 ? games[0] : 'TCG'}${exps.length === 1 ? ' – ' + exps[0] : ''}`;
+  const lines = groups.map(g => { const q = sum(g.xs, x => x.qty), code = vtCode(g.c), L = vtLang(g.lang); return `• ${q > 1 ? q + 'x ' : ''}${g.c.name}${code ? ' ' + code : ''}${L && L[0] ? ' ' + L[0] : L ? ' ' + L[2] : ''}`; });
+  const all = groups.flatMap(g => g.xs), priced = all.every(x => x.ask_price != null);
+  return {title: head.replace(/^\S+\s/, ''), desc: [head, ...lines, 'Spedizione protetta, carte in bustina.'].join('\n'), qty: n, price: priced ? round2(sum(all, x => x.ask_price * x.qty)) : null};
+}
+async function vintedForm(){
+  const av = selAvail(); if (!av.length) return;
+  const games = [...new Set(av.map(x => CM_GAMES[S.cards.get(x.card_id)?.game]).filter(Boolean))];
+  if (games.some(g => !CM.idx[g])){ toast('Carico i codici delle carte da Cardmarket…'); await Promise.allSettled(games.map(cmLoad)); }
+  const groups = vtGroups(av), singles = groups.map(vtSingle), lot = groups.length > 1 ? vtLot(groups) : null;
+  const ids = av.map(x => x.id), marked = ids.filter(id => vtMarks()[id]).length;
+  const box = (k, label, txt, rows) => `<div style="margin-top:8px"><div style="display:flex;align-items:center;gap:8px"><label class="f" style="margin:0">${label}</label><div class="grow"></div><button type="button" class="btn sm" data-cp="${k}">Copia</button></div>
+    ${rows ? `<textarea class="inp" rows="${rows}" readonly data-tx="${k}" style="font-family:inherit;resize:vertical">${esc(txt)}</textarea>` : `<input class="inp" readonly data-tx="${k}" value="${esc(txt)}">`}</div>`;
+  const card = (a, i, g) => `<div class="panel" style="margin-top:12px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${g ? nameHtml(g.c.name) : 'Lotto unico'}</b><span class="small muted">${a.qty} ${a.qty === 1 ? 'copia' : 'copie'}</span>${g && CM_GAMES[g.c.game] ? `<a class="small" href="${cmUrl(g.c, cmFor(g.c))}" target="_blank" rel="noopener">Cardmarket ↗</a>` : ''}</div>
+    ${box('t' + i, 'Titolo', a.title)}${box('d' + i, 'Descrizione', a.desc, Math.min(12, a.desc.split('\n').length + 1))}
+    ${box('p' + i, g ? 'Prezzo (per copia)' : 'Prezzo (totale)', a.price != null ? fmtIn(a.price) : '')}
+    ${a.price == null ? `<div class="small muted" style="margin-top:4px">${!g ? 'Alcune carte non hanno un prezzo di vendita: scrivi il totale su Vinted.' : g.xs.some(x => x.ask_price != null) ? 'Le copie hanno prezzi diversi: scegli tu quello da mettere su Vinted.' : 'Nessun prezzo di vendita: impostalo con “Metti in vendita a…” o scrivilo direttamente su Vinted.'}</div>` : ''}</div>`;
+  openModal('Prepara per Vinted', `<div>
+    ${lot ? '<div class="seg" id="vtm"><button type="button" data-v="s" class="on">Annunci singoli</button><button type="button" data-v="l">Lotto unico</button></div>' : ''}
+    <div id="vts">${singles.map((a, i) => card(a, i, groups[i])).join('')}</div>
+    ${lot ? `<div id="vtl" hidden>${card(lot, 'L', null)}</div>` : ''}
+    <div class="small muted" style="margin-top:10px">Copia i testi e pubblica dall’app Vinted aggiungendo le foto (fronte e retro). ${marked ? `<b>${marked} di ${ids.length}</b> righe sono già segnate come pubblicate su Vinted.` : ''}</div>
+    <div class="mfoot"><button type="button" class="btn" data-c>Chiudi</button>${marked ? '<button type="button" class="btn" data-un>Togli segno Vinted</button>' : ''}<button type="button" class="btn pri" data-mk>Segna come pubblicate su Vinted</button></div></div>`, {wide: true, onMount: m => {
+    $('[data-c]', m).onclick = closeModal;
+    $$('#vtm button', m).forEach(b => b.onclick = () => { $$('#vtm button', m).forEach(x => x.classList.toggle('on', x === b)); $('#vts', m).hidden = b.dataset.v !== 's'; $('#vtl', m).hidden = b.dataset.v !== 'l'; });
+    $$('[data-cp]', m).forEach(b => b.onclick = async () => { const ok = await copyText($(`[data-tx="${b.dataset.cp}"]`, m).value); toast(ok ? 'Copiato' : 'Copia non riuscita', ok ? '' : 'err'); if (ok){ b.textContent = '✓ Copiato'; setTimeout(() => b.textContent = 'Copia', 1500); } });
+    const setMarks = async on => {
+      const mk = vtMarks();
+      for (const id of Object.keys(mk)){ const x = S.copies.get(id); if (!x || x.status === 'venduto') delete mk[id]; }  // pulizia: copie vendute o eliminate
+      ids.forEach(id => on ? (mk[id] = today()) : delete mk[id]);
+      await saveSettings(); closeModal(); toast(on ? `${sum(av, x => x.qty)} copie segnate come pubblicate su Vinted` : 'Segno Vinted tolto'); SEL.clear(); render();
+    };
+    $('[data-mk]', m).onclick = () => setMarks(true);
+    $('[data-un]', m) && ($('[data-un]', m).onclick = () => setMarks(false));
   }});
 }
 function selLotForm(){
@@ -2273,7 +2343,7 @@ function drawColl(){
     ${slice.map(({c, st, ask, askN}) => `<tr class="${SEL.has(c.id) ? 'sel' : ''}"><td class="ck"><input type="checkbox" data-ck="${c.id}" ${SEL.has(c.id) ? 'checked' : ''}></td><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="hide-m muted">${esc(c.expansion || '—')}</td><td>${rarB(c.rarity)}</td>
       ${F.game ? '' : `<td class="hide-m nowrap">${esc(c.game)}</td>`}<td class="hide-m">${st.conds.map(condB).join(' ')} ${availLangs(c.id).map(l => langB(l, c.game)).join(' ')}</td><td class="right"><b>${st.avail}</b></td><td class="right">${st.sold}</td>
       <td class="right hide-m">${eur(st.avgBuy)}</td><td class="right hide-m">${eur(st.avgSell)}</td>${SHOW_MKT ? `<td class="right nowrap hide-m">${mktCell(c)}</td>` : ''}
-      <td class="right nowrap">${ask != null ? `${askN > 1 ? '<span class="small muted">da</span> ' : ''}<b>${eur(ask)}</b>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+      <td class="right nowrap">${vtListed(c.id) ? '<span class="b vt" title="Pubblicata su Vinted">Vinted</span> ' : ''}${ask != null ? `${askN > 1 ? '<span class="small muted">da</span> ' : ''}<b>${eur(ask)}</b>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
     </tbody></table></div>
     ${pager}`;
   queueImages(slice.map(x => x.c.id));
@@ -4089,6 +4159,7 @@ const ACT = {
   selSell: () => { const ids = selAvail().map(x => x.id); if (ids.length) orderForm({items: ids}); },
   selAsk: () => askForm(selAvail().map(x => x.id)),
   selLot: () => selLotForm(),
+  selVinted: () => vintedForm(),
   selLang: () => selFieldForm('language'),
   selLoc: () => selLocForm(),
   navMore: () => {

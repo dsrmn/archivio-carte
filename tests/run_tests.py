@@ -481,6 +481,26 @@ async def main():
             check("spostate in un nuovo lotto", "#/lotto/" in page.url and await ev("[...S.lots.values()].some(l => l.description === 'Lotto test')"))
         await step("Selezione multipla", selezione)
 
+        async def vinted():
+            await go("#/collezione")
+            cks = await page.query_selector_all("[data-ck]")
+            for c in cks[:2]:
+                await c.check()
+            await W(200)
+            await page.click("[data-act=selVinted]"); await W(600)
+            t0 = await page.input_value("[data-tx=t0]")
+            d0 = await page.input_value("[data-tx=d0]")
+            check("Vinted: titolo e descrizione generati", bool(t0) and "Lingua:" in d0 and "cartoncino rigido" in d0, t0)
+            check("Vinted: niente toploader né condizioni", "toploader" not in d0.lower() and "Condizione" not in d0, d0)
+            check("Vinted: c'è il lotto unico", await page.query_selector("[data-tx=dL]") is not None)
+            await page.screenshot(path="/tmp/vinted.png")
+            await page.click("[data-mk]"); await W(600)
+            n = await ev("Object.keys(SET.vinted || {}).length")
+            check("Vinted: copie segnate come pubblicate", n >= 2, n)
+            await go("#/collezione")
+            check("Vinted: etichetta nella collezione", await page.query_selector("#ctab .b.vt") is not None)
+        await step("Annunci Vinted", vinted)
+
         async def modifica_carta():
             cid = await ev("[...S.cards.values()].find(c => c.cm_id && c.name.startsWith('Ash Blossom') && c.expansion === 'Maximum Crisis').id")
             await ev(f"editCardForm('{cid}')"); await W(300)
