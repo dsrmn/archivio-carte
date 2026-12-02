@@ -332,6 +332,7 @@ tr.whave td{background:rgba(61,255,154,.05)}
 .btn.big{padding:14px 18px;font-size:17px}
 .fairlist .fli{display:flex;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:16px}.fairlist .fli .small{display:block}.fairlist .flp{font-size:20px;color:var(--green)}
 @media (max-width:760px){.fairgrid{grid-template-columns:1fr}.fairbill{position:static;order:-1}.fairbill .fbr{padding:6px 12px}.fairbill .fhint{display:none}.fairsearch{flex-direction:column}.fairsearch #fq{font-size:18px;padding:12px 14px}}
+a.stat{color:inherit;text-decoration:none;cursor:pointer}a.stat:hover{filter:brightness(1.15)}.stat.sel{box-shadow:inset 0 0 0 2px var(--neon)}
 .ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
 @media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
 .pdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}.pshare{display:inline-block;width:calc(100% - 42px);height:8px;border-radius:4px;background:var(--line2);vertical-align:middle;margin-right:6px;overflow:hidden}.pshare i{display:block;height:100%;border-radius:4px}.t .pq{width:22%}
@@ -1904,7 +1905,7 @@ function navGroups(){
     {id: 'magazzino', lbl: '📦 Magazzino', items: [['#/collezione', 'Collezione', p => p.p0 === 'collezione'], ['#/lotti', 'Lotti', p => p.p0 === 'lotti' || p.p0 === 'lotto'], ['#/giacenze', 'Giacenze', p => p.p0 === 'giacenze'], ['#/cerco', 'Cerco', p => p.p0 === 'cerco']]},
     {id: 'vendite', lbl: '💶 Vendite', items: [['#/vendite', 'Vendite', p => p.p0 === 'vendite'], ...(S.noReq ? [] : [['#/richieste', `Richieste${nreq ? ' (' + nreq + ')' : ''}`, p => p.p0 === 'richieste']]), ['#/acquirenti', 'Acquirenti', p => p.p0 === 'acquirenti'], ['#/fiera', 'Modalità fiera', p => p.p0 === 'fiera']]},
     {id: 'conti', lbl: '📊 Conti', items: [['#/guadagni', 'Guadagni', p => p.p0 === 'guadagni'], ['#/spese', 'Spese di gestione', p => p.p0 === 'spese'], ['#/statistiche', 'Statistiche', p => p.p0 === 'statistiche']]},
-    {id: 'dati', lbl: '⚙️ Dati', items: [['#/dati', 'Importa / Esporta', p => p.p0 === 'dati' || p.p0 === 'collega']]}
+    {id: 'dati', lbl: '⚙️ Dati', items: [['#/dati', 'Importa / Esporta', p => p.p0 === 'dati' || p.p0 === 'collega'], ['#/da-completare', `Carte da completare${(n => n ? ' (' + n + ')' : '')(incomplete().length)}`, p => p.p0 === 'da-completare']]}
   ].filter(x => x.items.length);
 }
 function navWhere(){ const r = route(), p0 = r.parts[0] || ''; return {p0, g: p0 === 'g' ? r.parts[1] : p0 === 'c' ? S.cards.get(r.parts[1])?.game : null}; }
@@ -1923,7 +1924,7 @@ window.addEventListener('resize', closeNavDrop); window.addEventListener('scroll
 function shell(){
   const r = route(), p0 = r.parts[0] || '', g = p0 === 'g' || p0 === 'c' ? (p0 === 'g' ? r.parts[1] : S.cards.get(r.parts[1])?.game) : null;
   const nav = (href, lbl, on, xm) => `<a href="${href}" class="${on ? 'on' : ''}${xm ? ' xm' : ''}">${lbl}</a>`;
-  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste', 'cerco', 'acquirenti', 'fiera', 'spese'].includes(p0);
+  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste', 'cerco', 'acquirenti', 'fiera', 'spese', 'da-completare'].includes(p0);
   return `
   <header class="top"><div class="top-in">
     <a class="logo" href="#/"><i>D</i>DSR&nbsp;<span>Archive</span></a>
@@ -1977,6 +1978,7 @@ function render(){
     else if (p0 === 'analisi') pageAnalisi(app);
     else if (p0 === 'vendite') pageOrders(app);
     else if (p0 === 'cerco') pageWants(app);
+    else if (p0 === 'da-completare') pageIncomplete(app);
     else if (p0 === 'acquirenti') pageBuyers(app);
     else if (p0 === 'fiera') pageFair(app);
     else if (p0 === 'giacenze') pageStale(app);
@@ -2073,7 +2075,7 @@ function todoPanel(){
   const en = sum([...S.copies.values()].filter(c => c.language === 'EN' && c.status !== 'venduto' && S.cards.get(c.card_id)?.game === 'Yu-Gi-Oh!'), c => c.qty);
   if (en) T.push({k: 'lang', ico: '🌐', t: `${en} copie Yu-Gi-Oh! in inglese senza bandiera`, s: 'Indica se sono europee o americane: si fa per tutte in un colpo', a: 'Sistema', act: 'langs'});
   if (!PV.on){ const mi = [...S.cards.values()].filter(c => !c.image_url && IMG_GAMES.includes(c.game)).length, mr = [...S.cards.values()].filter(c => !c.rarity).length;
-    if (mi + mr >= 10) T.push({k: 'img', ico: '🖼', t: `${mi} carte senza immagine e ${mr} senza rarità`, s: 'Anteprima con la stampa esatta: niente viene salvato finché non confermi', a: 'Anteprima', act: 'pvOpen'}); }
+    if (mi + mr >= 10) T.push({k: 'img', ico: '🖼', t: `${mi} carte senza immagine e ${mr} senza rarità`, s: 'Guarda quali sono e completale a mano, oppure prova l\'anteprima automatica', a: 'Vedi quali', href: '#/da-completare'}); }
   { const mo = SET.stale || 6, st = staleList(mo, ''); if (st.length) T.push({k: 'stale', ico: '⏳', t: `${sum(st, x => x.c.qty)} copie ferme da più di ${mo} mesi`, s: `valore stimato ${eur(sum(st, x => x.est || 0))} · scegli quali ribassare o vendere in blocco`, a: 'Giacenze', href: '#/giacenze'}); }
   { const wh = S.noWants ? 0 : [...S.wants.values()].filter(w => wantMatch(w).avail).length; if (wh) T.push({k: 'want', ico: '🔎', t: `${wh} ${wh === 1 ? 'carta cercata è' : 'carte cercate sono'} già nel tuo archivio`, s: 'Controlla la lista Cerco: forse non ti serve comprarle', a: 'Cerco', href: '#/cerco'}); }
   if (!T.length) return '';
@@ -3129,11 +3131,54 @@ function previewModal(){
       ${games.map(([g, x]) => `<tr><td><b>${esc(g)}</b></td><td class="right">${x.missImg}</td><td class="right pos">${x.img}</td><td class="right">${x.missRar}</td><td class="right pos">${x.rar}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Tutte le carte hanno già immagine e rarità.</td></tr>'}</tbody></table></div>
       <div class="small muted" style="margin-top:10px">Le rarità le aggiungo solo quando la stampa è sicura. Le carte giapponesi/OCG e One Piece spesso non hanno la rarità nel listino: quelle restano da completare a mano (o con CardTrader, in futuro).${stats.conflict ? ` ${stats.conflict} rarità non le aggiungo perché creerebbero un doppione.` : ''}</div>
       <div class="small" style="margin-top:8px">Puoi usare anche l'<a href="#/analisi" data-close-link>analisi CardTrader</a> (Yu-Gi-Oh!, One Piece e Pokémon), che controlla tutte le carte, anche quelle con immagine.</div>
-      <div class="mfoot"><button class="btn" data-c>Chiudi</button><button class="btn pri" id="pvgo" ${stats.img + stats.rar ? '' : 'disabled'}>👁 Mostra l'anteprima</button></div>`, {wide: true, onMount: m => {
+      <div class="mfoot"><a class="btn" href="#/da-completare" data-close-link style="margin-right:auto">📋 Vedi quali carte sono</a><button class="btn" data-c>Chiudi</button><button class="btn pri" id="pvgo" ${stats.img + stats.rar ? '' : 'disabled'}>👁 Mostra l'anteprima</button></div>`, {wide: true, onMount: m => {
       $('[data-c]', m).onclick = closeModal; $('#pvgo', m).onclick = () => { closeModal(); previewStart(); };
       $$('[data-close-link]', m).forEach(x => x.addEventListener('click', closeModal));
     }});
   });
+}
+/* ===================== CARTE DA COMPLETARE ===================== */
+/** carte senza immagine (solo giochi con immagini) e/o senza rarità: stessi criteri dell'avviso in Home */
+function incomplete(){
+  return [...S.cards.values()].map(c => ({c, img: !c.image_url && IMG_GAMES.includes(c.game), rar: !c.rarity})).filter(x => x.img || x.rar);
+}
+const INCF = {g: '', k: '', q: '', sort: 'name'};
+function pageIncomplete(app){
+  const all = incomplete(), ws = qWords(INCF.q);
+  const games = [...new Set(all.map(x => x.c.game))].sort();
+  const qtyOf = id => sum(copiesOf(id).filter(x => x.status !== 'venduto'), x => x.qty);
+  const list = all.filter(x => (!INCF.g || x.c.game === INCF.g) && (!INCF.k || (INCF.k === 'img' ? x.img : INCF.k === 'rar' ? x.rar : x.img && x.rar)) && (!ws.length || qMatch(`${x.c.name} ${x.c.expansion || ''} ${x.c.code || ''}`, ws)))
+    .map(x => ({...x, q: qtyOf(x.c.id)}))
+    .sort(INCF.sort === 'exp' ? (a, b) => (a.c.game + (a.c.expansion || '')).localeCompare(b.c.game + (b.c.expansion || '')) || a.c.name.localeCompare(b.c.name)
+      : INCF.sort === 'qty' ? (a, b) => b.q - a.q || a.c.name.localeCompare(b.c.name) : (a, b) => a.c.name.localeCompare(b.c.name));
+  const nI = all.filter(x => x.img).length, nR = all.filter(x => x.rar).length, nB = all.filter(x => x.img && x.rar).length;
+  const MAX = 600;
+  app.innerHTML = `
+    <div class="crumbs"><a href="#/">Home</a> › <a href="#/dati">Dati</a> › <b>Carte da completare</b></div>
+    <div class="pagehead"><div class="grow"><h1>Carte da completare</h1><div class="muted">Le carte a cui manca l'immagine o la rarità. Apri una carta con ✎ per completarla a mano, oppure prova l'anteprima automatica dal listino Cardmarket.</div></div>
+      ${all.length ? '<button class="btn pri" data-act="pvOpen">👁 Anteprima automatica</button>' : ''}</div>
+    <div class="stats">
+      <a class="stat ${INCF.k === '' ? 'sel' : ''}" href="#" data-ik=""><div class="l">Da completare</div><div class="v">${all.length}</div><div class="s">carte in tutto</div></a>
+      <a class="stat ${INCF.k === 'img' ? 'sel' : ''}" href="#" data-ik="img"><div class="l">Senza immagine</div><div class="v">${nI}</div><div class="s">solo giochi con immagini</div></a>
+      <a class="stat ${INCF.k === 'rar' ? 'sel' : ''}" href="#" data-ik="rar"><div class="l">Senza rarità</div><div class="v">${nR}</div><div class="s">tutti i giochi</div></a>
+      <a class="stat ${INCF.k === 'both' ? 'sel' : ''}" href="#" data-ik="both"><div class="l">Senza tutte e due</div><div class="v">${nB}</div><div class="s">né immagine né rarità</div></a>
+    </div>
+    ${all.length ? `<div class="panel flush"><div class="filters" style="padding:12px 14px">
+        <input class="inp" id="incq" placeholder="Cerca nome, espansione, codice…" value="${esc(INCF.q)}" style="max-width:280px">
+        ${games.length > 1 ? `<select class="inp" id="incg" style="width:auto">${opt('', INCF.g, 'Tutti i giochi')}${games.map(g => opt(g, INCF.g, `${g} (${all.filter(x => x.c.game === g).length})`)).join('')}</select>` : ''}
+        <select class="inp" id="incs" style="width:auto">${opt('name', INCF.sort, 'Ordina per nome')}${opt('exp', INCF.sort, 'Ordina per espansione')}${opt('qty', INCF.sort, 'Prima quelle con più copie')}</select>
+        <span class="small muted" style="margin-left:auto">${list.length} ${list.length === 1 ? 'carta' : 'carte'}</span></div>
+      ${list.length ? `<div class="tw"><table class="t" id="inctab"><thead><tr><th style="width:44px"></th><th>Carta</th><th>Espansione</th><th class="hide-m">Gioco</th><th>Manca</th><th class="right hide-m">Copie</th><th></th></tr></thead><tbody>
+        ${list.slice(0, MAX).map(({c, img, rar, q}) => `<tr><td>${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a>${c.code ? ` <span class="small muted">${esc(c.code)}</span>` : ''}${c.rarity ? `<div>${rarB(c.rarity)}</div>` : ''}</td>
+          <td class="small">${esc(c.expansion || '—')}</td><td class="hide-m small">${esc(c.game)}</td>
+          <td class="nowrap">${img ? '<span class="b st-pay">🖼 immagine</span> ' : ''}${rar ? '<span class="b st-ret">◆ rarità</span>' : ''}</td>
+          <td class="right hide-m">${q || '<span class="muted">0</span>'}</td><td class="acts"><button class="btn sm" data-act="editCard" data-id="${c.id}" title="Modifica la carta">✎ Completa</button></td></tr>`).join('')}
+        </tbody></table></div>${list.length > MAX ? `<div class="small muted" style="padding:10px 14px">Mostro le prime ${MAX}: usa la ricerca o i filtri per vedere le altre.</div>` : ''}` : '<div class="empty">Nessuna carta con questi filtri.</div>'}</div>`
+    : '<div class="panel"><div class="empty">🎉 Tutte le carte hanno immagine e rarità.</div></div>'}`;
+  $$('[data-ik]').forEach(a => a.onclick = e => { e.preventDefault(); INCF.k = a.dataset.ik; render(); });
+  $('#incg') && ($('#incg').onchange = e => { INCF.g = e.target.value; render(); });
+  $('#incs') && ($('#incs').onchange = e => { INCF.sort = e.target.value; render(); });
+  $('#incq') && ($('#incq').oninput = e => { INCF.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#incq'); i.focus(); i.setSelectionRange(pos, pos); });
 }
 /* ===================== ANALISI CARDTRADER ===================== */
 const CTA = {rows: null, loading: false, running: false, prog: null, err: null, opt: {img: true, rar: true, rarFix: false, imgAll: false}, show: 'diff'};

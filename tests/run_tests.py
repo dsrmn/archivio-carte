@@ -648,6 +648,21 @@ async def main():
             check("Acquirenti: badge ‘abituale’ nella tabella", "abituale" in await page.inner_text("#buytab"))
         await step("Cerco, ordini, acquirenti, prezzi in blocco, fiera", marketplace)
 
+        async def dacompletare():
+            await ev("""commit('prep inc', async tx => { await tx.insert('cards', [{id: 'inc1', game: 'Yu-Gi-Oh!', name: 'Carta Senza Rarita Zeta', expansion: 'Prova Set', rarity: null, image_url: 'https://example.com/x.jpg'},
+              {id: 'inc2', game: 'Pokémon', name: 'Carta Senza Niente Zeta', expansion: 'Prova Set', rarity: null, image_url: null}]); })""")
+            await W(400)
+            n = await ev("({all: incomplete().length, r1: incomplete().find(x => x.c.id === 'inc1'), r2: incomplete().find(x => x.c.id === 'inc2')})")
+            check("Da completare: riconosce senza rarità e senza tutte e due", n["r1"] and n["r1"]["rar"] and not n["r1"]["img"] and n["r2"]["img"] and n["r2"]["rar"], n)
+            await go("#/da-completare"); await page.fill("#incq", "zeta"); await W(400)
+            txt = await page.inner_text("#inctab")
+            check("Da completare: l'elenco mostra le carte e cosa manca", "Carta Senza Rarita Zeta" in txt and "Carta Senza Niente Zeta" in txt and "rarità" in txt and "immagine" in txt, txt[:300])
+            await page.click("[data-ik=both]"); await W(300)
+            txt = await page.inner_text("#inctab")
+            check("Filtro ‘senza tutte e due’", "Carta Senza Niente Zeta" in txt and "Carta Senza Rarita Zeta" not in txt, txt[:300])
+            await ev("INCF.k = ''; INCF.q = ''; 1")
+        await step("Carte da completare", dacompletare)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:
