@@ -663,6 +663,23 @@ async def main():
             await ev("INCF.k = ''; INCF.q = ''; 1")
         await step("Carte da completare", dacompletare)
 
+        async def lottigrandi():
+            await ev("""commit('prep lz', async tx => { await tx.insert('cards', {id: 'lzc', game: 'Yu-Gi-Oh!', name: 'Carta Stock Zeta', expansion: 'Prova Set', rarity: 'Common'});
+              await tx.insert('lots', {id: 'lz1', description: 'Stock importato (costo da inserire)', buy_date: today(), total_price: 0});
+              await tx.insert('copies', Array.from({length: 250}, (_, i) => ({id: 'lzx' + i, card_id: 'lzc', lot_id: 'lz1', qty: 1, condition: ['NM','EX','GD','LP','PL'][i % 5], language: 'EN-' + ['US','EU'][i % 2], location: 'Box ' + i, status: 'disponibile', buy_date: today()}))); })""")
+            await W(500)
+            await go("#/lotti"); txt = await page.inner_text("#app")
+            check("Lotti: lo stock senza prezzo è ‘costo da inserire’, non ‘ripagato’", "costo da inserire" in txt and "senza costo" in txt, txt[:400])
+            await go("#/lotto/lz1"); txt = await page.inner_text("#app")
+            check("Lotto senza costo: niente ‘Lotto ripagato’, invito a inserire il costo", "Lotto ripagato" not in txt and "Inserisci il costo" in txt)
+            n = await page.eval_on_selector_all("#app table tbody tr", "r => r.length")
+            check("Lotto grande: mostra 100 righe e il pulsante ‘Mostra altre’", n == 100 and await page.query_selector("#lotmore") is not None, n)
+            await page.fill("#lotq", "box 249"); await W(300)
+            n2 = await page.eval_on_selector_all("#app table tbody tr", "r => r.length")
+            check("Lotto grande: la ricerca nel lotto filtra le righe", n2 == 1, n2)
+            await ev("commit('pulizia lz', async tx => { await tx.remove('copies', Array.from({length: 250}, (_, i) => 'lzx' + i)); await tx.remove('lots', 'lz1'); await tx.remove('cards', 'lzc'); })"); await W(400)
+        await step("Lotti grandi e senza costo", lottigrandi)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:

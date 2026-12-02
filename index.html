@@ -332,6 +332,8 @@ tr.whave td{background:rgba(61,255,154,.05)}
 .btn.big{padding:14px 18px;font-size:17px}
 .fairlist .fli{display:flex;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:16px}.fairlist .fli .small{display:block}.fairlist .flp{font-size:20px;color:var(--green)}
 @media (max-width:760px){.fairgrid{grid-template-columns:1fr}.fairbill{position:static;order:-1}.fairbill .fbr{padding:6px 12px}.fairbill .fhint{display:none}.fairsearch{flex-direction:column}.fairsearch #fq{font-size:18px;padding:12px 14px}}
+.lotcards{display:none}
+@media (max-width:760px){.lotcards{display:block}.lottable{display:none}.lotcard{padding:12px 14px;border-top:1px solid var(--line)}.lotcard:first-child{border-top:0}.lc-h{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.lc-h .cname{font-size:16px}.lc-r{margin:8px 0}.lc-n{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.lc-n>span{display:flex;flex-direction:column}}
 a.stat{color:inherit;text-decoration:none;cursor:pointer}a.stat:hover{filter:brightness(1.15)}.stat.sel{box-shadow:inset 0 0 0 2px var(--neon)}
 .ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
 @media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
@@ -2030,7 +2032,7 @@ function conti(game){
     noCost: sum(soldS.filter(c => c.buy_price == null), c => c.qty),
     lots: lots.length, lotCost, lotRev, lotNet: lotRev - lotCost, lotSold: sum(soldL, c => c.qty),
     lotLeft: sum(cps.filter(c => c.lot_id && c.status !== 'venduto'), c => c.qty),
-    lotPaid: lots.filter(l => sum(lotCopies(l.id).filter(c => c.status === 'venduto'), c => c.sell_price || 0) >= l.total_price).length};
+    lotPaid: lots.filter(l => l.total_price > 0 && sum(lotCopies(l.id).filter(c => c.status === 'venduto'), c => c.sell_price || 0) >= l.total_price).length};
 }
 function contiTiles(k, game){
   return `<div class="stats conti">
@@ -3418,22 +3420,29 @@ function lotStats(l){
   let est = 0, unknown = 0;
   av.forEach(c => { const u = estCopy(S.cards.get(c.card_id), c); if (u != null) est += u * c.qty; else unknown += c.qty; });
   return {copies: sum(cs, c => c.qty), sold: sum(so, c => c.qty), left: sum(av, c => c.qty), gross, earned, profit: earned - l.total_price,
-    est, unknown, pct: l.total_price > 0 ? earned / l.total_price * 100 : 100};
+    est, unknown, pct: l.total_price > 0 ? earned / l.total_price * 100 : 100, noCost: !(l.total_price > 0) && cs.length > 0};
 }
 const progBar = (pct, ok, big) => `<div class="prog ${big ? 'big' : ''}"><i style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%;background:${ok ? 'var(--green)' : 'var(--orange)'}"></i></div>`;
 function pageLots(app){
   const lots = [...S.lots.values()].map(l => ({l, s: lotStats(l)}))
-    .sort((a, b) => ((a.s.profit >= 0) - (b.s.profit >= 0)) || (b.l.buy_date || '').localeCompare(a.l.buy_date || ''));
-  const tc = sum(lots, x => x.l.total_price), te = sum(lots, x => x.s.earned), paid = lots.filter(x => x.s.profit >= 0).length;
+    .sort((a, b) => (b.l.buy_date || '').localeCompare(a.l.buy_date || '') || (b.l.created_at || '').localeCompare(a.l.created_at || ''));
+  const tc = sum(lots, x => x.l.total_price), te = sum(lots, x => x.s.earned), nc = lots.filter(x => x.s.noCost).length, paid = lots.filter(x => !x.s.noCost && x.s.profit >= 0).length;
+  const rientro = (l, s) => s.noCost ? `<span class="b st-pay">⚠ costo da inserire</span> <button class="btn sm" data-act="editLot" data-id="${l.id}">Inserisci</button>`
+    : `${progBar(s.pct, s.profit >= 0)}<div class="small muted">${s.profit >= 0 ? '<span class="b st-d">ripagato</span>' : Math.floor(s.pct) + '% · mancano ' + eur(-s.profit)}</div>`;
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <b>Lotti</b></div>
     <div class="pagehead"><div class="grow"><h1>Lotti</h1><div class="muted">Il costo di un lotto è condiviso: guadagno = incassato delle carte vendute − prezzo pagato.</div></div><button class="btn pri" data-act="addLot">＋ Nuovo lotto</button></div>
-    <div class="stats"><div class="stat"><div class="l">Lotti</div><div class="v">${lots.length}</div><div class="s">${paid} già ripagati · ${lots.length - paid} da ripagare</div></div><div class="stat"><div class="l">Pagato</div><div class="v">${eur(tc)}</div></div>
+    <div class="stats"><div class="stat"><div class="l">Lotti</div><div class="v">${lots.length}</div><div class="s">${paid} già ripagati · ${lots.length - paid - nc} da ripagare${nc ? ` · ${nc} senza costo` : ''}</div></div><div class="stat"><div class="l">Pagato</div><div class="v">${eur(tc)}</div></div>
       <div class="stat"><div class="l">Incassato</div><div class="v">${eur(te)}</div></div><div class="stat"><div class="l">Guadagno lotti</div><div class="v">${signEur(te - tc)}</div></div></div>
-    <div class="panel flush">${lots.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Descrizione</th><th class="right">Prezzo</th><th style="min-width:130px">Rientro</th><th class="right hide-m">Rimaste</th><th class="right hide-m">Incassato</th><th class="right">Guadagno</th><th class="right hide-m">Stima rimaste</th><th></th></tr></thead><tbody>
-      ${lots.map(({l, s}) => `<tr><td class="nowrap">${fdate(l.buy_date)}</td><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a></td><td class="right">${eur(l.total_price)}</td>
-        <td>${progBar(s.pct, s.profit >= 0)}<div class="small muted">${s.profit >= 0 ? '<span class="b st-d">ripagato</span>' : Math.floor(s.pct) + '% · mancano ' + eur(-s.profit)}</div></td>
-        <td class="right hide-m">${s.left} / ${s.copies}</td><td class="right hide-m">${eur(s.earned)}</td><td class="right">${signEur(s.profit)}</td>
+    ${nc ? `<div class="panel banner">⚠ <b>${nc === 1 ? 'Un lotto non ha' : nc + ' lotti non hanno'} il prezzo pagato</b> (es. uno stock importato): finché non lo inserisci il guadagno di ${nc === 1 ? 'quel lotto' : 'quei lotti'} non è calcolabile.</div>` : ''}
+    <div class="panel flush">${lots.length ? `<div class="lotcards">${lots.map(({l, s}) => `<div class="lotcard"><div class="lc-h"><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a><button class="btn sm" data-act="editLot" data-id="${l.id}">✎</button></div>
+        <div class="small muted">${fdate(l.buy_date)} · pagato ${s.noCost ? '—' : eur(l.total_price)} · ${s.copies} carte</div>
+        <div class="lc-r">${rientro(l, s)}</div>
+        <div class="lc-n"><span><span class="small muted">Rimaste</span><b>${s.left} / ${s.copies}</b></span><span><span class="small muted">Incassato</span><b>${eur(s.earned)}</b></span><span><span class="small muted">Guadagno</span><b>${s.noCost ? '—' : signEur(s.profit)}</b></span></div></div>`).join('')}</div>
+      <div class="tw lottable"><table class="t"><thead><tr><th>Data</th><th>Descrizione</th><th class="right">Prezzo</th><th style="min-width:130px">Rientro</th><th class="right hide-m">Rimaste</th><th class="right hide-m">Incassato</th><th class="right">Guadagno</th><th class="right hide-m">Stima rimaste</th><th></th></tr></thead><tbody>
+      ${lots.map(({l, s}) => `<tr><td class="nowrap">${fdate(l.buy_date)}</td><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a></td><td class="right">${s.noCost ? '<span class="muted">—</span>' : eur(l.total_price)}</td>
+        <td>${rientro(l, s)}</td>
+        <td class="right hide-m">${s.left} / ${s.copies}</td><td class="right hide-m">${eur(s.earned)}</td><td class="right">${s.noCost ? '<span class="muted">—</span>' : signEur(s.profit)}</td>
         <td class="right hide-m">${s.left ? (s.est ? '≈ ' + eur(s.est) : '—') : ''}</td>
         <td class="acts"><button class="btn sm" data-act="editLot" data-id="${l.id}">✎</button></td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty">Nessun lotto. Creane uno qui o scegli “Da un lotto” quando aggiungi una carta.</div>`}</div>
@@ -3444,10 +3453,13 @@ function pageLot(app, id){
   if (!l){ app.innerHTML = `<div class="panel empty">Lotto non trovato. <a href="#/lotti">Torna ai lotti</a></div>`; return; }
   const s = lotStats(l);
   const rows = lotCopies(id).map(x => ({x, c: S.cards.get(x.card_id)})).filter(r => r.c);
-  const av = rows.filter(r => r.x.status !== 'venduto').map(r => ({...r, est: estCopy(r.c, r.x)})).sort((a, b) => (b.est ?? -1) * b.x.qty - (a.est ?? -1) * a.x.qty);
+  if (LOTF.id !== id){ LOTF.id = id; LOTF.q = ''; LOTF.n = 100; }
+  const ws = qWords(LOTF.q), fit = r => !ws.length || qMatch(`${r.c.name} ${r.c.expansion || ''} ${r.c.rarity || ''} ${r.x.location || ''}`, ws);
+  const avAll = rows.filter(r => r.x.status !== 'venduto'), av = avAll.filter(fit).map(r => ({...r, est: estCopy(r.c, r.x)})).sort((a, b) => (b.est ?? -1) * b.x.qty - (a.est ?? -1) * a.x.qty);
   const so = rows.filter(r => r.x.status === 'venduto').sort((a, b) => (b.x.sell_date || '').localeCompare(a.x.sell_date || ''));
   const need = -s.profit;
-  const msg = s.profit >= 0
+  const msg = s.noCost ? `<b>Manca il prezzo pagato per questo lotto.</b> Senza il costo non posso dirti se è ripagato né quanto ci guadagni: ${s.copies} carte${s.est ? `, stimate ≈ ${eur(s.est)}` : ''}. <button class="btn sm pri" data-act="editLot" data-id="${l.id}">Inserisci il costo</button>`
+    : s.profit >= 0
     ? `<b class="pos">Lotto ripagato.</b> Hai già guadagnato ${eur(s.profit)}: tutto quello che vendi ora è guadagno${s.left ? ` (${s.left} ${s.left === 1 ? 'carta' : 'carte'} ancora da vendere${s.est ? `, stimate ≈ ${eur(s.est)}` : ''})` : ''}.`
     : `Per rientrare ti mancano <b>${eur(need)}</b>${s.left ? `: in media <b>${eur(need / s.left)}</b> ${s.left === 1 ? 'per l\'ultima carta rimasta' : 'per ognuna delle ' + s.left + ' carte rimaste'}` : ' e non ci sono più carte da vendere'}.` +
       (s.est ? ` Vendendo le rimaste ${SHOW_MKT ? 'a prezzo di mercato' : 'ai tuoi prezzi medi'} incasseresti circa ${eur(s.est)}: ${s.est >= need ? '<b class="pos">rientreresti</b>' : `resteresti sotto di ${eur(need - s.est)}`}${s.unknown ? ` (${s.unknown} ${s.unknown === 1 ? 'carta' : 'carte'} senza stima)` : ''}.` : '');
@@ -3456,23 +3468,26 @@ function pageLot(app, id){
     <div class="pagehead"><div class="grow"><h1>${esc(l.description)}</h1><div class="muted">Acquistato il ${fdate(l.buy_date)}</div></div>
       <button class="btn" data-act="editLot" data-id="${l.id}">✎ Modifica</button><button class="btn dan" data-act="delLot" data-id="${l.id}">Elimina</button>
       <button class="btn pri" data-act="addCard" data-lot="${l.id}">＋ Aggiungi carta al lotto</button></div>
-    <div class="stats"><div class="stat"><div class="l">Pagato</div><div class="v">${eur(l.total_price)}</div><div class="s">${s.copies} carte</div></div>
+    <div class="stats"><div class="stat"><div class="l">Pagato</div><div class="v">${s.noCost ? '—' : eur(l.total_price)}</div><div class="s">${s.noCost ? 'costo da inserire · ' : ''}${s.copies} carte</div></div>
       <div class="stat"><div class="l">Incassato</div><div class="v">${eur(s.earned)}</div><div class="s">${s.sold} vendute · lordo ${eur(s.gross)}</div></div>
-      <div class="stat"><div class="l">${s.profit >= 0 ? 'Guadagno' : 'Mancano per rientrare'}</div><div class="v">${s.profit >= 0 ? signEur(s.profit) : `<span class="neg">${eur(need)}</span>`}</div><div class="s">${s.left} ${s.left === 1 ? 'carta rimasta' : 'carte rimaste'}</div></div>
+      <div class="stat"><div class="l">${s.noCost ? 'Guadagno' : s.profit >= 0 ? 'Guadagno' : 'Mancano per rientrare'}</div><div class="v">${s.noCost ? '—' : s.profit >= 0 ? signEur(s.profit) : `<span class="neg">${eur(need)}</span>`}</div><div class="s">${s.left} ${s.left === 1 ? 'carta rimasta' : 'carte rimaste'}</div></div>
       <div class="stat"><div class="l">Stima rimaste</div><div class="v">${s.est ? '≈ ' + eur(s.est) : '—'}</div><div class="s">${s.unknown ? s.unknown + ' senza stima' : (SHOW_MKT ? 'a prezzo di mercato' : 'dai tuoi prezzi di vendita')}</div></div></div>
-    <div class="panel">${progBar(s.pct, s.profit >= 0, true)}<div class="small muted" style="display:flex;justify-content:space-between;margin:4px 0 10px"><span>${Math.floor(Math.min(s.pct, 999))}% ripagato</span><span>${eur(s.earned)} su ${eur(l.total_price)}</span></div><div>${msg}</div></div>
-    <div class="panel flush"><div class="panel-h"><h2>Da vendere</h2><span class="muted">${s.left}</span></div>
+    <div class="panel">${s.noCost ? '' : `${progBar(s.pct, s.profit >= 0, true)}<div class="small muted" style="display:flex;justify-content:space-between;margin:4px 0 10px"><span>${Math.floor(Math.min(s.pct, 999))}% ripagato</span><span>${eur(s.earned)} su ${eur(l.total_price)}</span></div>`}<div>${msg}</div></div>
+    <div class="panel flush"><div class="panel-h"><h2>Da vendere</h2><span class="muted">${s.left}</span>${avAll.length > 30 ? `<input class="inp" id="lotq" placeholder="Cerca in questo lotto…" value="${esc(LOTF.q)}" style="max-width:260px;margin-left:auto">` : ''}</div>
       ${av.length ? `<div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th class="hide-m">Espansione</th><th>Rarità</th><th>Q.tà</th><th></th><th class="right">Stima</th><th></th></tr></thead><tbody>
-      ${av.map(({x, c, est}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="hide-m muted">${esc(c.expansion)}</td><td>${rarB(c.rarity)}</td><td>${x.qty}</td><td>${condB(x.condition)}</td>
+      ${av.slice(0, LOTF.n).map(({x, c, est}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="hide-m muted">${esc(c.expansion)}</td><td>${rarB(c.rarity)}</td><td>${x.qty}</td><td>${condB(x.condition)}</td>
         <td class="right">${est != null ? eur(est * x.qty) : '<span class="muted">—</span>'}</td>
         <td class="acts"><button class="btn sm ok" data-act="sell" data-id="${x.id}">Vendi</button> <button class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`).join('')}
-      </tbody></table></div>` : `<div class="empty">Tutte le carte di questo lotto sono vendute.</div>`}</div>
+      </tbody></table></div>${av.length > LOTF.n ? `<div style="padding:12px 14px;display:flex;gap:10px;align-items:center"><span class="small muted">Mostro ${LOTF.n} righe su ${av.length}</span><button class="btn sm" id="lotmore">Mostra altre ${Math.min(200, av.length - LOTF.n)}</button></div>` : ''}` : `<div class="empty">${avAll.length ? 'Nessuna carta trovata in questo lotto.' : 'Tutte le carte di questo lotto sono vendute.'}</div>`}</div>
     ${so.length ? `<div class="panel flush"><div class="panel-h"><h2>Vendute</h2><span class="muted">${s.sold}</span></div><div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th>Data</th><th>Q.tà</th><th class="right">Prezzo</th><th class="right">Incassato</th><th></th></tr></thead><tbody>
-      ${so.map(({x, c}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="nowrap">${fdate(x.sell_date)}</td><td>${x.qty}</td><td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td>
+      ${so.slice(0, 300).map(({x, c}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="nowrap">${fdate(x.sell_date)}</td><td>${x.qty}</td><td class="right">${eur(x.sell_price)}</td><td class="right">${eur(netSell(x))}</td>
         <td class="acts">${x.order_id ? `<button class="btn sm" data-act="viewOrder" data-id="${x.order_id}" title="Apri vendita">🧾</button> ` : ''}<button class="btn sm" data-act="editCopy" data-id="${x.id}">✎</button></td></tr>`).join('')}
     </tbody></table></div></div>` : ''}`;
-  queueImages(rows.map(r => r.c.id));
+  queueImages(av.slice(0, LOTF.n).map(r => r.c.id).concat(so.slice(0, 50).map(r => r.c.id)));
+  $('#lotmore') && ($('#lotmore').onclick = () => { LOTF.n += 200; render(); });
+  $('#lotq') && ($('#lotq').oninput = e => { LOTF.q = e.target.value; LOTF.n = 100; const pos = e.target.selectionStart; render(); const i = $('#lotq'); i.focus(); i.setSelectionRange(pos, pos); });
 }
+const LOTF = {id: null, q: '', n: 100};
 function lotForm(id){
   const l = id ? S.lots.get(id) : null;
   openModal(l ? 'Modifica lotto' : 'Nuovo lotto', `<form id="lf"><div class="fg">
@@ -3578,8 +3593,8 @@ function lotPanel(game){
   const tc = sum(ls, x => x.l.total_price), te = sum(ls, x => x.s.earned);
   return `<div class="panel flush" id="lotpanel"><div class="panel-h"><h2>Lotti</h2><span class="muted small">ogni lotto è un'unica cosa: saldo = incassato delle sue carte − prezzo del lotto</span></div>
     <div class="tw"><table class="t" id="ltab"><thead><tr><th>Lotto</th><th class="hide-m">Data</th><th class="right">Costo</th><th class="right">Incassato</th><th class="right">Saldo</th><th class="right hide-m">Vendute</th><th style="min-width:110px" class="hide-m">Rientro</th></tr></thead><tbody>
-    ${ls.map(({l, s}) => `<tr><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a></td><td class="nowrap hide-m">${fdate(l.buy_date)}</td><td class="right">${eur(l.total_price)}</td><td class="right">${eur(s.earned)}</td><td class="right"><b>${signEur(s.profit)}</b></td><td class="right hide-m">${s.sold} / ${s.copies}</td>
-      <td class="hide-m">${progBar(s.pct, s.profit >= 0)}<div class="small muted">${s.profit >= 0 ? 'ripagato' : Math.floor(s.pct) + '%'}</div></td></tr>`).join('')}
+    ${ls.map(({l, s}) => `<tr><td><a class="cname" href="#/lotto/${l.id}">${esc(l.description)}</a></td><td class="nowrap hide-m">${fdate(l.buy_date)}</td><td class="right">${eur(l.total_price)}</td><td class="right">${eur(s.earned)}</td><td class="right"><b>${s.noCost ? '<span class="muted">—</span>' : signEur(s.profit)}</b></td><td class="right hide-m">${s.sold} / ${s.copies}</td>
+      <td class="hide-m">${s.noCost ? '<span class="b st-pay">costo da inserire</span>' : `${progBar(s.pct, s.profit >= 0)}<div class="small muted">${s.profit >= 0 ? 'ripagato' : Math.floor(s.pct) + '%'}</div>`}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Totale</td><td class="hide-m"></td><td class="right">${eur(tc)}</td><td class="right">${eur(te)}</td><td class="right">${signEur(te - tc)}</td><td class="right hide-m">${sum(ls, x => x.s.sold)} / ${sum(ls, x => x.s.copies)}</td><td class="hide-m"></td></tr></tfoot></table></div></div>`;
 }
 function pageEarnings(app){
