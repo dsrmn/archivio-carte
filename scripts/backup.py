@@ -31,11 +31,13 @@ def fetch(table, order):
 
 
 data = {"app": "DSR Archive", "version": 1, "exported_at": datetime.datetime.utcnow().isoformat() + "Z"}
-for t in ("cards", "lots", "orders", "copies"):
+# ordine created_at + id: tante righe importate insieme hanno lo stesso created_at,
+# senza l'id i blocchi da 1000 possono saltare o ripetere righe
+for t in ("cards", "lots", "orders", "copies", "expenses", "wants"):
     try:
-        data[t] = fetch(t, "created_at")
+        data[t] = fetch(t, "created_at,id")
     except urllib.error.HTTPError as e:
-        if t == "orders" and e.code in (400, 404):
+        if t in ("orders", "expenses", "wants") and e.code in (400, 404):
             data[t] = []
         else:
             raise

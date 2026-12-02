@@ -692,7 +692,8 @@ const DB = {
     if (S.mode === 'local') return LS.get(t);
     const all = [];
     for (let from = 0; ; from += 1000){
-      const {data, error} = await sb.from(t).select('*').order('created_at').range(from, from + 999);
+      // ordine stabile: molte righe importate insieme hanno lo stesso created_at, l'id evita righe saltate o doppie tra un blocco e l'altro
+      const {data, error} = await sb.from(t).select('*').order('created_at').order('id').range(from, from + 999);
       if (error) throw error;
       all.push(...data);
       if (data.length < 1000) break;
@@ -1373,7 +1374,7 @@ function mktUnit(card, copy){
   return base == null ? null : copy ? base * langFactor(copy.language) : base;
 }
 /** stima di una copia: prezzo di mercato corretto per lingua, altrimenti il tuo prezzo medio di vendita */
-const estCopy = (card, copy) => mktUnit(card, copy) ?? estUnit(card.id);
+const estCopy = (card, copy) => card ? mktUnit(card, copy) ?? estUnit(card.id) : null;
 const mktArrow = () => '';
 const mktCell = card => { const p = cmFor(card), v = mktPrice(p); return v == null ? '<span class="muted">—</span>' : `${eur(v)} ${mktArrow(p)}`; };
 /** link alla carta su Cardmarket (ricerca per nome) */
@@ -3189,7 +3190,7 @@ async function ctLoad(){
   CTA.loading = true;
   try {
     const all = [];
-    for (let from = 0; ; from += 1000){ const {data, error} = await sb.from('card_proposals').select('*').range(from, from + 999); if (error) throw error; all.push(...(data || [])); if (!data || data.length < 1000) break; }
+    for (let from = 0; ; from += 1000){ const {data, error} = await sb.from('card_proposals').select('*').order('card_id').range(from, from + 999); if (error) throw error; all.push(...(data || [])); if (!data || data.length < 1000) break; }
     CTA.rows = new Map(all.map(r => [r.card_id, r])); CTA.err = null;
   } catch (e){ CTA.rows = new Map(); CTA.err = /card_proposals|schema cache/i.test(e.message || '') ? 'L\'analisi CardTrader non è ancora attiva su questo archivio.' : e.message; }
   CTA.loading = false;

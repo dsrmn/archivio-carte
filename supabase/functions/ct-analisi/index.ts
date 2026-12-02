@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
     // carte dell'utente raggruppate per (gioco, espansione)
     const cards: Record<string, unknown>[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await db.from("cards").select("id,game,expansion,name,rarity,image_url,cm_id").eq("user_id", user.id).in("game", Object.keys(cat.games)).range(from, from + 999);
+      const { data, error } = await db.from("cards").select("id,game,expansion,name,rarity,image_url,cm_id").eq("user_id", user.id).in("game", Object.keys(cat.games)).order("id").range(from, from + 999);
       if (error) throw error; cards.push(...(data ?? [])); if (!data || data.length < 1000) break;
     }
     const groups = [...new Set(cards.map((c) => `${c.game}\u0001${c.expansion ?? ""}`))].sort();
