@@ -288,6 +288,15 @@ a{color:var(--blue)}
 .subnav a{color:#b9b0e6;font-weight:600}.subnav a:hover{color:#fff}
 .subnav a.on{border-bottom-color:var(--neon);color:#fff;text-shadow:0 0 14px rgba(255,61,203,.8)}
 .subnav .more{display:none}
+.subnav .om{display:none}
+.subnav .grpb{background:none;border:0;border-bottom:3px solid transparent;color:#b9b0e6;font-weight:600;padding:10px 12px;white-space:nowrap;cursor:pointer;font-size:inherit}
+.subnav .grpb:hover,.subnav .grpb.open{color:#fff;background:rgba(255,255,255,.05)}
+.subnav .grpb.on{color:#fff;border-bottom-color:var(--neon);text-shadow:0 0 14px rgba(255,61,203,.8)}
+.subnav .grpb .car{font-size:10px;opacity:.7}
+.navdrop{position:fixed;z-index:60;min-width:210px;background:var(--card2,#1b1442);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.navdrop a{display:block;padding:9px 12px;border-radius:5px;color:var(--text);font-family:var(--disp);font-weight:600}
+.navdrop a:hover{background:rgba(255,255,255,.06);text-decoration:none}.navdrop a.on{color:#fff;box-shadow:inset 3px 0 0 var(--neon)}
+.navgrp+.navgrp{margin-top:14px}.navgt{font-family:var(--disp);font-weight:700;font-size:13px;color:#b9b0e6;margin-bottom:6px}
 #busy{background:linear-gradient(90deg,var(--neon),var(--blue))}
 .panel{border-color:var(--line);background:var(--card)}.panel-h{background:#120d2e;border-bottom-color:var(--line)}
 .stat{--c:var(--blue);border:0;border-left:3px solid var(--c);border-radius:0;background:linear-gradient(180deg,#1a1442,#120d2f);clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
@@ -382,7 +391,8 @@ a.panel.banner:hover{border-color:var(--neon)}
   h1{font-size:26px}
   .subnav{position:fixed;left:0;right:0;bottom:0;z-index:35;background:rgba(17,12,44,.97);border-top:1px solid var(--line);border-bottom:0;padding-bottom:env(safe-area-inset-bottom);backdrop-filter:blur(8px)}
   .subnav-in{justify-content:space-around;padding:0;gap:0}
-  .subnav .xm,.subnav .sep{display:none}
+  .subnav .xm,.subnav .sep,.subnav .grpb{display:none}
+  .subnav .om{display:contents}
   .subnav a,.subnav .more{flex:1;text-align:center;font-size:12.5px;padding:12px 2px 13px;border-bottom:0;border-top:3px solid transparent}
   .subnav a.on,.subnav .more.on{border-top-color:var(--neon)}
   .subnav .more{display:block;background:none;border-left:0;border-right:0;border-bottom:0;color:#b9b0e6;font-weight:600;cursor:pointer}
@@ -1886,10 +1896,34 @@ function route(){
   const [path, qs] = h.split('?');
   return {parts: path.split('/').filter(Boolean).map(dec), q: new URLSearchParams(qs || '')};
 }
+/** pagine raggruppate per il menu (barra in alto da computer, "Altro" da telefono) */
+function navGroups(){
+  const nreq = newRequests().length;
+  return [
+    {id: 'giochi', lbl: '🃏 Giochi', items: IX.games.map(g => ['#/g/' + enc(g), g, p0 => p0.g === g])},
+    {id: 'magazzino', lbl: '📦 Magazzino', items: [['#/collezione', 'Collezione', p => p.p0 === 'collezione'], ['#/lotti', 'Lotti', p => p.p0 === 'lotti' || p.p0 === 'lotto'], ['#/giacenze', 'Giacenze', p => p.p0 === 'giacenze'], ['#/cerco', 'Cerco', p => p.p0 === 'cerco']]},
+    {id: 'vendite', lbl: '💶 Vendite', items: [['#/vendite', 'Vendite', p => p.p0 === 'vendite'], ...(S.noReq ? [] : [['#/richieste', `Richieste${nreq ? ' (' + nreq + ')' : ''}`, p => p.p0 === 'richieste']]), ['#/acquirenti', 'Acquirenti', p => p.p0 === 'acquirenti'], ['#/fiera', 'Modalità fiera', p => p.p0 === 'fiera']]},
+    {id: 'conti', lbl: '📊 Conti', items: [['#/guadagni', 'Guadagni', p => p.p0 === 'guadagni'], ['#/spese', 'Spese di gestione', p => p.p0 === 'spese'], ['#/statistiche', 'Statistiche', p => p.p0 === 'statistiche']]},
+    {id: 'dati', lbl: '⚙️ Dati', items: [['#/dati', 'Importa / Esporta', p => p.p0 === 'dati' || p.p0 === 'collega']]}
+  ].filter(x => x.items.length);
+}
+function navWhere(){ const r = route(), p0 = r.parts[0] || ''; return {p0, g: p0 === 'g' ? r.parts[1] : p0 === 'c' ? S.cards.get(r.parts[1])?.game : null}; }
+function closeNavDrop(){ $('#navdrop')?.remove(); $$('.subnav .grpb.open').forEach(b => b.classList.remove('open')); }
+function openNavDrop(id, btn){
+  const open = $('#navdrop')?.dataset.g === id; closeNavDrop(); if (open) return;
+  const G = navGroups().find(x => x.id === id); if (!G) return;
+  const w = navWhere(), d = document.createElement('div'); d.id = 'navdrop'; d.className = 'navdrop'; d.dataset.g = id;
+  d.innerHTML = G.items.map(([href, l, on]) => `<a href="${href}" class="${on(w) ? 'on' : ''}">${esc(l)}</a>`).join('');
+  const r = btn.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(r.left, innerWidth - 230)) + 'px'; d.style.top = r.bottom + 'px';
+  document.body.appendChild(d); btn.classList.add('open');
+  $$('a', d).forEach(a => a.addEventListener('click', closeNavDrop));
+}
+document.addEventListener('click', e => { if (!e.target.closest('#navdrop, .subnav .grpb')) closeNavDrop(); });
+window.addEventListener('resize', closeNavDrop); window.addEventListener('scroll', closeNavDrop, {passive: true});
 function shell(){
   const r = route(), p0 = r.parts[0] || '', g = p0 === 'g' || p0 === 'c' ? (p0 === 'g' ? r.parts[1] : S.cards.get(r.parts[1])?.game) : null;
   const nav = (href, lbl, on, xm) => `<a href="${href}" class="${on ? 'on' : ''}${xm ? ' xm' : ''}">${lbl}</a>`;
-  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste', 'cerco', 'acquirenti', 'fiera'].includes(p0);
+  const moreOn = !!g || ['lotti', 'lotto', 'giacenze', 'statistiche', 'dati', 'collega', 'richieste', 'cerco', 'acquirenti', 'fiera', 'spese'].includes(p0);
   return `
   <header class="top"><div class="top-in">
     <a class="logo" href="#/"><i>D</i>DSR&nbsp;<span>Archive</span></a>
@@ -1903,19 +1937,10 @@ function shell(){
   </div>
   <nav class="subnav"><div class="subnav-in">
     ${nav('#/', 'Home', p0 === '')}
-    ${IX.games.map(x => nav('#/g/' + enc(x), esc(x), g === x, true)).join('')}
-    <span class="sep"></span>
-    ${nav('#/collezione', 'Collezione', p0 === 'collezione')}
-    ${nav('#/vendite', 'Vendite', p0 === 'vendite')}
-    ${nav('#/fiera', 'Fiera', p0 === 'fiera', true)}
-    ${nav('#/cerco', 'Cerco', p0 === 'cerco', true)}
-    ${S.noReq ? '' : nav('#/richieste', `Richieste${newRequests().length ? ` <span class="nbadge">${newRequests().length}</span>` : ''}`, p0 === 'richieste', true)}
-    ${nav('#/lotti', 'Lotti', p0 === 'lotti' || p0 === 'lotto', true)}
-    ${nav('#/giacenze', 'Giacenze', p0 === 'giacenze', true)}
-    ${nav('#/guadagni', 'Guadagni', p0 === 'guadagni')}
-    ${nav('#/spese', 'Spese', p0 === 'spese', true)}
-    ${nav('#/statistiche', 'Statistiche', p0 === 'statistiche', true)}
-    ${nav('#/dati', 'Importa / Esporta', p0 === 'dati', true)}
+    ${(() => { const w = {p0, g}; return navGroups().map(G => `<button class="grpb${G.items.some(([, , on]) => on(w)) ? ' on' : ''}" data-act="navGroup" data-g="${G.id}">${G.lbl}${G.id === 'vendite' && !S.noReq && newRequests().length ? ` <span class="nbadge">${newRequests().length}</span>` : ''} <span class="car">▾</span></button>`).join(''); })()}
+    <span class="om">${nav('#/collezione', 'Collezione', p0 === 'collezione')}</span>
+    <span class="om">${nav('#/vendite', 'Vendite', p0 === 'vendite')}</span>
+    <span class="om">${nav('#/guadagni', 'Guadagni', p0 === 'guadagni')}</span>
     <button class="more${moreOn ? ' on' : ''}" data-act="navMore">☰ Altro</button>
   </div></nav></header>
   ${S.noOrders || S.noCmId || S.noAsk || S.noLoc || S.noShip ? `<div class="upg"><div>⚙️ Per attivare <b>${S.noOrders ? 'vendite, commissioni e spedizioni' : S.noCmId ? 'il collegamento manuale delle carte a Cardmarket' : S.noAsk ? 'il prezzo di vendita richiesto' : S.noLoc ? 'la posizione delle carte' : 'lo stato delle spedizioni'}</b> serve un piccolo aggiornamento del database. <a href="#" data-act="upgrade">Come si fa</a></div></div>` : ''}
@@ -4163,10 +4188,10 @@ const ACT = {
   selLang: () => selFieldForm('language'),
   selLoc: () => selLocForm(),
   navMore: () => {
-    const p0 = route().parts[0] || '', h = location.hash;
-    const L = [...(S.noReq ? [] : [['#/richieste', `Richieste${newRequests().length ? ' (' + newRequests().length + ')' : ''}`]]), ...IX.games.map(g => ['#/g/' + enc(g), g]), ['#/fiera', 'Modalità fiera'], ['#/cerco', 'Cerco'], ['#/acquirenti', 'Acquirenti'], ['#/lotti', 'Lotti'], ['#/giacenze', 'Giacenze'], ['#/spese', 'Spese di gestione'], ['#/statistiche', 'Statistiche'], ['#/dati', 'Importa / Esporta']];
-    openModal('Menu', `<div class="navmenu">${L.map(([href, l]) => `<a href="${href}" class="${h.startsWith(href) || (href === '#/lotti' && p0 === 'lotto') ? 'on' : ''}" data-close-link>${esc(l)}</a>`).join('')}</div>`, {onMount: m => { $$('a', m).forEach(a => a.addEventListener('click', () => closeModal())); }});
+    const w = navWhere();
+    openModal('Menu', navGroups().map(G => `<div class="navgrp"><div class="navgt">${G.lbl}</div><div class="navmenu">${G.items.map(([href, l, on]) => `<a href="${href}" class="${on(w) ? 'on' : ''}" data-close-link>${esc(l)}</a>`).join('')}</div></div>`).join(''), {onMount: m => { $$('a', m).forEach(a => a.addEventListener('click', () => closeModal())); }});
   },
+  navGroup: (d, b) => openNavDrop(d.g, b),
   shipOrder: d => shipForm(d.id),
   payOrder: async d => { const o = S.orders.get(d.id); if (!o) return; await commit('Ordine pagato', async tx => tx.update('orders', d.id, isIRL(o.platform) ? {ship_status: 'consegnato', shipped_date: o.sell_date || today()} : {ship_status: 'da_spedire'})); },
   wantAdd: () => wantForm(),
