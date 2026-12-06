@@ -1,5 +1,6 @@
 // Immagini CardTrader per una sola espansione, su richiesta, mentre l'utente inserisce una carta.
-// Non salva nulla: restituisce nome, versione, rarità, numero e immagine delle carte di quell'espansione.
+// Non salva nulla: restituisce nome, versione, rarità, numero, immagine e codici Cardmarket delle carte di quell'espansione.
+// Con {list: true} restituisce invece l'elenco delle espansioni del gioco con la loro sigla.
 // Segreto richiesto: CARDTRADER_TOKEN (lo stesso di ct-analisi).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -27,7 +28,7 @@ async function ct(path: string, token: string) {
   }
   throw new Error(`CardTrader ${path}: troppe richieste`);
 }
-let cat: { at: number; games: Record<string, number>; exps: { id: number; game_id: number; name: string }[] } | null = null;
+let cat: { at: number; games: Record<string, number>; exps: { id: number; game_id: number; name: string; code?: string }[] } | null = null;
 async function catalog(token: string) {
   if (cat && Date.now() - cat.at < 60 * 60_000) return cat;
   const g0 = await ct("/games", token), list = Array.isArray(g0) ? g0 : g0.array ?? [];
@@ -51,6 +52,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const game = String(body.game || ""), expansion = String(body.expansion || "").slice(0, 200);
     const c = await catalog(token), gid = c.games[game];
+    if (body.list) return json({ expansions: gid ? c.exps.filter((e) => e.game_id === gid && e.code).map((e) => ({ name: e.name, code: e.code })) : [] });
     if (!gid || !expansion.trim()) return json({ expansion: null, cards: [] });
     const k = expKey(expansion);
     let exps = c.exps.filter((e) => e.game_id === gid && expKey(e.name) === k);
@@ -61,8 +63,8 @@ Deno.serve(async (req) => {
     let hit = bpCache.get(e.id);
     if (!hit || Date.now() - hit.at > 6 * 60 * 60_000) {
       const r = await ct(`/blueprints/export?expansion_id=${e.id}`, token);
-      const cards = (Array.isArray(r) ? r : r.array ?? []).map((b: Record<string, any>) => ({ n: b.name, v: b.version || null, r: findProp(b.fixed_properties ?? b, /rarity/i) || null, c: findProp(b.fixed_properties ?? b, /collector/i) || null, i: imgOf(b) || null }))
-        .filter((x: { i: string | null }) => x.i);
+      const cards = (Array.isArray(r) ? r : r.array ?? []).map((b: Record<string, any>) => ({ n: b.name, v: b.version || null, r: findProp(b.fixed_properties ?? b, /rarity/i) || null, c: findProp(b.fixed_properties ?? b, /collector/i) || null, i: imgOf(b) || null, m: (b.card_market_ids || []).slice(0, 4) }))
+        .filter((x: { i: string | null; c: string | null }) => x.i || x.c);
       hit = { at: Date.now(), cards }; bpCache.set(e.id, hit);
       if (bpCache.size > 200) bpCache.delete(bpCache.keys().next().value!);
     }

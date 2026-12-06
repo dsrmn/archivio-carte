@@ -744,6 +744,28 @@ async def main():
             await page.unroute("**/api.scryfall.com/**")
         await step("Immagini durante l'inserimento", immagini)
 
+        async def sigle():
+            r = await ev("""(() => { CM_GAMES['Gioco Prova'] = 998;
+              cmIndexGame(998, {game: 'Gioco Prova', cols: ['id', 'name', 'exp', 'trend', 'avg30', 'low', 'avg7', 'trendFoil', 'rar', 'code', 'img'], exp: {1: 'Age of Overlord', 2: 'Mega', 3: 'Ristampe Varie'},
+                p: [[8001, 'Snake-Eye Ash', 1, null, null, null, null, null, 'Super Rare', 'AGOV-EN007', ''], [8002, 'Snake-Eye Oak', 1, null, null, null, null, null, 'Rare', 'AGOV-EN008', ''], [8003, 'Snake-Eye Poplar', 1, null, null, null, null, null, 'Rare', 'AGOV-EN009', ''],
+                    [8004, 'Snake-Eye Ash', 3, null, null, null, null, null, 'Rare', 'AGOV-EN007', ''], [8005, 'Altra Carta', 3, null, null, null, null, null, 'Rare', 'RIST-EN001', ''], [8006, 'Altra Carta Due', 3, null, null, null, null, null, 'Rare', 'RIST-EN002', ''],
+                    [8101, 'Mega Abomasnow ex [Hammer-lanche | Frost Barrier]', 2, null, null, null, null, null, '', '', ''], [8102, 'Mega Abomasnow ex [Hammer-lanche | Frost Barrier]', 2, null, null, null, null, null, '', '', '']]});
+              const g = 'Gioco Prova', gid = 998;
+              const out = {agovDi: [...(abbrIx(gid).byAbbr.get('agov') || [])], prima: cmSearchPrintings(g, 'agov snake eye ash').map(x => x.expansion), dopo: cmSearchPrintings(g, 'snake-eye ash agov').map(x => x.expansion)};
+              out.versioniPrima = cmPrintings(g, 'Mega Abomasnow ex').map(x => x.variant + '|' + x.code + '|' + x.rarity);
+              CTX.set(8101, {n: 'Mega Abomasnow ex', c: '017/132', r: 'Double Rare', i: 'https://img/a.jpg'}); CTX.set(8102, {n: 'Mega Abomasnow ex', c: '165/132', r: 'Special Illustration Rare', i: 'https://img/b.jpg'});
+              out.versioniDopo = cmPrintings(g, 'Mega Abomasnow ex').map(x => x.variant + '|' + x.code + '|' + x.rarity);
+              out.img = productImg(g, CM.byId.get(8102));
+              addAbbr(gid, 'MEG', 'Mega'); out.meg = cmSearchPrintings(g, 'meg abomasnow special').map(x => x.code);
+              CTX.delete(8101); CTX.delete(8102); delete CM_GAMES['Gioco Prova']; delete CM.idx[998]; delete ABBR[998]; return out; })()""")
+            check("Sigle: AGOV assegnata solo all'espansione che la usa (non alle ristampe)", r["agovDi"] == ["Age of Overlord"], r)
+            check("Sigla prima o dopo il nome: trova la stampa, prima quella dell'espansione giusta", r["prima"][:1] == ["Age of Overlord"] and r["dopo"][:1] == ["Age of Overlord"], r)
+            check("Senza dati: due stampe uguali diventano ‘versione 1/2’", all("versione" in v for v in r["versioniPrima"]), r["versioniPrima"])
+            check("Con i dati CardTrader: numero e rarità al posto di ‘versione N’", sorted(r["versioniDopo"]) == ["|n° 017/132|Double Rare", "|n° 165/132|Special Illustration Rare"], r["versioniDopo"])
+            check("Immagine CardTrader per il prodotto senza immagine nel catalogo", r["img"] == "https://img/b.jpg", r["img"])
+            check("Sigla da CardTrader/PokémonTCG (MEG) + rarità: trova la stampa giusta", r["meg"] == ["n° 165/132"], r["meg"])
+        await step("Sigle delle espansioni e versioni", sigle)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:

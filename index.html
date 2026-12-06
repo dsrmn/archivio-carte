@@ -1125,6 +1125,7 @@ function exactImageUrl(card){
 /** immagine pubblica di un prodotto del catalogo Cardmarket (nessun download: solo l'indirizzo) */
 function productImg(game, p){
   if (!p) return null;
+  if (!p.img && CTX.get(p.id)?.i) return CTX.get(p.id).i;
   if (game === 'Pokémon' && p.img) return `https://images.pokemontcg.io/${p.img}.png`;
   if (game === 'Yu-Gi-Oh!' && p.img) return `https://images.ygoprodeck.com/images/cards_small/${p.img}.jpg`;
   if (game === 'One Piece'){
@@ -1135,11 +1136,23 @@ function productImg(game, p){
 }
 /** immagini CardTrader di una sola espansione, chieste al momento (solo con l'archivio online) */
 const CTIMG = new Map();
+/** prodotto Cardmarket → carta CardTrader (numero, rarità, immagine), imparato dalle espansioni già chieste */
+const CTX = new Map();
 function ctExpImages(game, expansion){
   if (!sb || !S.user || !IMG_GAMES.includes(game) || !clean(expansion)) return Promise.resolve(null);
   const k = game + '\u0001' + fold(expansion);
-  if (!CTIMG.has(k)) CTIMG.set(k, sb.functions.invoke('ct-immagini', {body: {game, expansion: clean(expansion)}}).then(({data, error}) => error || data?.error ? null : data).catch(() => null));
+  if (!CTIMG.has(k)) CTIMG.set(k, sb.functions.invoke('ct-immagini', {body: {game, expansion: clean(expansion)}})
+    .then(({data, error}) => { if (error || data?.error) return null; (data?.cards || []).forEach(c => (c.m || []).forEach(id => CTX.set(Number(id), c))); return data; }).catch(() => null));
   return CTIMG.get(k);
+}
+/** completa (in background) numero, rarità e immagine delle stampe del catalogo che non li hanno; true se ha imparato qualcosa */
+async function ctEnrich(game, prints){
+  if (!sb || !S.user || !IMG_GAMES.includes(game)) return false;
+  const need = prints.filter(x => x.p && !CTX.has(x.p.id) && (!x.code || !x.rarity || !productImg(game, x.p)));
+  const exps = [...new Set(need.map(x => x.expansion).filter(e => e && !/^Altra espansione/.test(e)))].slice(0, 4);
+  if (!exps.length) return false;
+  const before = CTX.size; await Promise.all(exps.map(e => ctExpImages(game, e)));
+  return CTX.size > before;
 }
 /** la carta giusta tra quelle CardTrader dell'espansione: stesso nome, poi numero o rarità */
 function ctPick(list, name, rarity){
@@ -1320,7 +1333,7 @@ function cmIndexGame(gid, d){
   for (const [id, n] of Object.entries(ix.exp)){ const k = fold(n); (ix.expByName.get(k) || ix.expByName.set(k, []).get(k)).push(+id); }
   // per cercare: trattini, punti e simboli contano come spazi ("snake eye" trova "Snake-Eye")
   ix.keys = [...ix.byName.keys()].map(k => [srchKey(k), k]);
-  CM.idx[gid] = ix;
+  CM.idx[gid] = ix; delete ABBR[gid]; delete ABBR_REMOTE[gid];
 }
 async function cmLoad(gid){
   if (CM.idx[gid]) return CM.idx[gid];
@@ -1474,35 +1487,85 @@ const cmLabel = (p, gid) => clean(cmDisplayName(p.name, gid).replace(/\s*\((?:[A
 /** tutte le espansioni (stampe) Cardmarket di una carta, dal nome */
 function cmPrintings(game, name){
   const gid = CM_GAMES[game], ix = CM.idx[gid]; if (!ix || !clean(name)) return [];
-  const list = (ix.byName.get(cmBase(name)) || []).map(p => ({p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Altra espansione (n. ${p.exp})`, rarity: p.rar, rarAll: p.rarAll, code: p.code,
-    variant: (cmQuotes(p.name).match(/\(([^)]*)\)\s*$/) || [])[1] || ''}))
+  const list = (ix.byName.get(cmBase(name)) || []).map(p => { const t = CTX.get(p.id); return {p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Altra espansione (n. ${p.exp})`, rarity: p.rar || t?.r || '', rarAll: p.rarAll, code: p.code || (t?.c ? 'n° ' + t.c : ''),
+    variant: (cmQuotes(p.name).match(/\(([^)]*)\)\s*$/) || [])[1] || ''}; })
     .sort((a, b) => (b.named - a.named) || a.expansion.localeCompare(b.expansion) || (mktPrice(a.p) ?? 0) - (mktPrice(b.p) ?? 0));
   const seen = {};
   list.forEach(x => { const k = x.expansion + '|' + x.variant; seen[k] = (seen[k] || 0) + 1; x.n = seen[k]; });
-  list.forEach(x => { if (seen[x.expansion + '|' + x.variant] > 1) x.variant = [x.variant, 'versione ' + x.n].filter(Boolean).join(' · '); });
+  // stessa carta più volte nella stessa espansione: se il numero le distingue non serve "versione N"
+  list.forEach(x => { if (seen[x.expansion + '|' + x.variant] > 1 && !x.code) x.variant = [x.variant, 'versione ' + x.n].filter(Boolean).join(' · '); });
   return list;
 }
 
+/* ===== sigle delle espansioni (AGOV, MEW, OP09…) ===== */
+const ABBR = {};   // gid → {byAbbr: Map(sigla → Set(nomi espansione)), byExp: Map(nome espansione piegato → Set(sigle))}
+function abbrIx(gid){
+  if (ABBR[gid]) return ABBR[gid];
+  const ix = CM.idx[gid], A = {byAbbr: new Map(), byExp: new Map()}; if (!ix) return A; ABBR[gid] = A;
+  const cnt = new Map(), tot = new Map();
+  for (const ps of ix.byName.values()) for (const p of ps){
+    tot.set(p.exp, (tot.get(p.exp) || 0) + 1);
+    const m = String(p.code || '').toUpperCase().match(/^([A-Z][A-Z0-9]{1,5})(?=[-\s]|EN|$)/); if (!m) continue;
+    const k = p.exp + '\u0001' + m[1].toLowerCase(); cnt.set(k, (cnt.get(k) || 0) + 1);
+  }
+  // una sigla va all'espansione che la usa di più, e alle altre solo se è la loro sigla principale (le ristampe non contano)
+  const best = new Map();
+  for (const [k, n] of cnt){ const a = k.split('\u0001')[1]; if (n > (best.get(a) || 0)) best.set(a, n); }
+  for (const [k, n] of cnt){ const [e, a] = k.split('\u0001'); if (n === best.get(a) && n >= 2 || n / (tot.get(+e) || 1) >= 0.5) addAbbr(gid, a, ix.exp[e]); }
+  return A;
+}
+function addAbbr(gid, a, expName){
+  a = String(a || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (a.length < 2 || !/[a-z]/.test(a) || !expName) return;
+  const A = ABBR[gid] || abbrIx(gid);
+  (A.byAbbr.get(a) || A.byAbbr.set(a, new Set()).get(a)).add(expName);
+  const f = fold(expName); (A.byExp.get(f) || A.byExp.set(f, new Set()).get(f)).add(a);
+}
+const abbrsOf = (gid, expName) => [...(abbrIx(gid).byExp.get(fold(expName)) || [])].join(' ');
+const isAbbr = (gid, w) => abbrIx(gid).byAbbr.has(w);
+/** sigle che mancano nel catalogo (espansioni recenti): da CardTrader e, per i Pokémon, da PokémonTCG. Una volta per gioco */
+const ABBR_REMOTE = {};
+function loadAbbr(game){
+  const gid = CM_GAMES[game], ix = CM.idx[gid]; if (!ix || ABBR_REMOTE[gid]) return ABBR_REMOTE[gid] || Promise.resolve();
+  const names = Object.values(ix.exp), byKey = new Map(names.map(n => [expKeyC(n), n]));
+  const map = (name, code) => { const k = expKeyC(name); let e = byKey.get(k); if (!e) e = names.find(n => { const nk = expKeyC(n); return nk.length > 3 && k.length > 3 && (nk === k || nk.endsWith(' ' + k) || k.endsWith(' ' + nk)); }); if (e) addAbbr(gid, code, e); };
+  const jobs = [];
+  if (sb && S.user) jobs.push(sb.functions.invoke('ct-immagini', {body: {game, list: true}}).then(({data}) => (data?.expansions || []).forEach(x => map(x.name, x.code))).catch(() => {}));
+  if (game === 'Pokémon') jobs.push(cachedJson('https://api.pokemontcg.io/v2/sets?select=name,ptcgoCode&pageSize=250').then(j => (j?.data || []).forEach(x => x.ptcgoCode && map(x.name, x.ptcgoCode))));
+  return (ABBR_REMOTE[gid] = Promise.all(jobs));
+}
+const expKeyC = n => fold(n).replace(/\b(the|ocg|tcg|pokemon)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
 /** stampe che corrispondono a "nome carta [parole di set, codice o rarità]" */
 function cmSearchPrintings(game, q, limit = 40){
-  const words = fold(cmQuotes(q)).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean);
-  for (let k = words.length; k >= 1; k--){
+  const words0 = fold(cmQuotes(q)).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean), gid = CM_GAMES[game];
+  // "meg abomasnow": la sigla dell'espansione scritta prima del nome va spostata in fondo
+  const ab = words0.filter(w => isAbbr(gid, w)), moved = ab.length && ab.length < words0.length ? [...words0.filter(w => !ab.includes(w)), ...ab] : null;
+  for (const fuzzy of [false, true]) for (const ws of moved ? [words0, moved] : [words0]){ const r = cmSearchWords(game, ws, limit, fuzzy); if (r.length) return r; }
+  return [];
+}
+function cmSearchWords(game, words, limit, fuzzy){
+  const gid = CM_GAMES[game];
+  // una sigla conta solo come parola intera ("meg" non deve trovare "Megalo Cannon")
+  const has = (t, w) => isAbbr(gid, w) ? ` ${t} `.includes(` ${w} `) : t.includes(w);
+  if (!fuzzy) for (let k = words.length; k >= 1; k--){
     const rest = words.slice(k), names = cmNameSuggest(game, words.slice(0, k).join(' '), rest.length ? 8 : 4);
     if (!names.length) continue;
     const out = [];
     for (const n of names) for (const x of cmPrintings(game, n.label)){
-      const t = fold(`${x.expansion} ${x.rarAll} ${x.code} ${x.variant}`).replace(/[^a-z0-9 ]/g, ' ');
-      if (rest.every(w => t.includes(w))) out.push({...x, name: n.label});
+      const t = fold(`${x.expansion} ${x.rarAll} ${x.rarity} ${x.code} ${x.variant} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' ');
+      if (rest.every(w => has(t, w))) out.push({...x, name: n.label});
     }
+    // prima le stampe dell'espansione indicata dalla sigla o dal nome, poi le ristampe che la citano solo nel codice
+    if (out.length && rest.length){ const inExp = x => rest.every(w => has(fold(`${x.expansion} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' '), w)); out.sort((a, b) => inExp(b) - inExp(a)); }
     if (out.length) return out.slice(0, limit);
   }
   // nessun nome trovato così com'è scritto: prova a tollerare gli errori di battitura
-  for (let k = words.length; k >= 1; k--){
+  if (fuzzy) for (let k = words.length; k >= 1; k--){
     const rest = words.slice(k), names = cmFuzzy(game, words.slice(0, k).join(' '), rest.length ? 8 : 5);
     const out = [];
     for (const n of names) for (const x of cmPrintings(game, n.label)){
-      const t = fold(`${x.expansion} ${x.rarAll} ${x.code} ${x.variant}`).replace(/[^a-z0-9 ]/g, ' ');
-      if (rest.every(w => t.includes(w))) out.push({...x, name: n.label, fuzzy: true});
+      const t = fold(`${x.expansion} ${x.rarAll} ${x.rarity} ${x.code} ${x.variant} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' ');
+      if (rest.every(w => has(t, w))) out.push({...x, name: n.label, fuzzy: true});
     }
     if (out.length) return out.slice(0, limit);
   }
@@ -2651,11 +2714,15 @@ function addCardForm(pre = {}){
     E('game').addEventListener('change', queuePrev);
     if (E('name').value) queuePrev();
     ['name', 'expansion'].forEach(n => E(n).addEventListener('input', () => { st.cm_id = null; if (!base) st.image = null; }));
-    autocomplete(E('name'), async (q, cb) => {
+    E('name').addEventListener('input', () => { st.expEnriched = false; });
+    let run2 = null;
+    loadAbbr(curGame()); E('game').addEventListener('change', () => loadAbbr(curGame()));
+    autocomplete(E('name'), run2 = async (q, cb) => {
       const f2 = fold(q), g = curGame(), words = f2.split(' ').filter(Boolean);
       const seen = new Set();
       // le tue carte: una riga per ogni slot (nome + espansione + rarità)
-      const local = [...S.cards.values()].filter(c => c.game === g && words.length && words.every(w => fold(`${c.name} ${c.expansion} ${c.rarity}`).includes(w)))
+      const gidA = CM_GAMES[g];
+      const local = [...S.cards.values()].filter(c => c.game === g && words.length && words.every(w => fold(`${c.name} ${c.expansion} ${c.rarity} ${gidA ? abbrsOf(gidA, c.expansion) : ''}`).includes(w)))
         .sort((a, b) => a.name.localeCompare(b.name, 'it') || (a.expansion || '').localeCompare(b.expansion || '', 'it')).slice(0, 8)
         .map(c => { seen.add(c.cm_id || keyOf(c)); const n = sum(copiesOf(c.id).filter(x => x.status !== 'venduto'), x => x.qty);
           return {label: c.name, subHtml: `<b class="acx">${esc(c.expansion || '—')}</b> <span class="acr">${esc(c.rarity || 'rarità non indicata')}</span> · ${n} ${n === 1 ? 'disponibile' : 'disponibili'}`, value: c.name, group: 'Già nel tuo archivio', slot: c, img: exactImageUrl(c) || c.image_url || null}; });
@@ -2673,6 +2740,8 @@ function addCardForm(pre = {}){
           value: x.name, print: x, group: 'Catalogo Cardmarket · scrivi anche il set o il codice per restringere', img: productImg(g, x.p)}));
       if (cmn.length && cmn.every(x => x.print.fuzzy)) cmn.forEach(x => { x.group = 'Forse cercavi… (nome simile a quello scritto)'; });
       cb([...local, ...cmn]);
+      // numero, rarità e immagine da CardTrader per le stampe che nel catalogo non li hanno: poi ridisegna
+      if (prints.length && await ctEnrich(g, prints) && fold(E('name').value) === f2) { st.enriched = true; return run2(q, cb); }
       if (g === 'Magic' && q.length >= 2){
         const ns = await mtgNames(q); if (curGame() !== g || fold(E('name').value) !== f2) return;
         cb([...local, ...ns.filter(n => !local.some(l => fold(l.label) === fold(n))).map(n => ({label: n, sub: 'scegli il nome, poi l\'espansione', value: n, mtg: true, group: 'Database Magic (Scryfall)'}))]);
@@ -2693,7 +2762,7 @@ function addCardForm(pre = {}){
       if (it.slot || it.print){   // stampa precisa: compila nome, espansione e rarità
         const x = it.slot || it.print;
         E('name').value = it.slot ? x.name : x.name; E('expansion').value = x.expansion || ''; E('rarity').value = (it.slot ? x.rarity : x.rarity) || '';
-        st.cm_id = it.slot ? (x.cm_id || null) : x.p.id; st.sets = null;
+        st.cm_id = it.slot ? (x.cm_id || cmFor(x)?.id || null) : x.p.id; st.sets = null;
         if (it.slot && x.image_url) st.image = x.image_url;
         if (it.print && curGame() === 'Yu-Gi-Oh!') remoteNames('Yu-Gi-Oh!', x.name).then(r => { const y = r.find(z => fold(z.value) === fold(x.name)); if (y){ st.sets = y.sets; if (!st.image) st.image = y.image || null;
           if (!E('rarity').value){ const s1 = (y.sets || []).filter(s => fold(s.expansion) === fold(x.expansion)); if (s1.length && new Set(s1.map(s => s.rarity)).size === 1) E('rarity').value = s1[0].rarity; } } }).catch(() => {});
@@ -2716,12 +2785,13 @@ function addCardForm(pre = {}){
       hint(); queuePrev();
       if (!E('expansion').value) setTimeout(() => E('expansion').focus(), 50); else E('qty').focus();
     });
-    autocomplete(E('expansion'), async (q, cb) => {
+    let expSrc = null;
+    autocomplete(E('expansion'), expSrc = async (q, cb) => {
       const f2 = fold(q), g = curGame(), out = [];
       const prints = cmPrintings(g, E('name').value);
       if (prints.length){
         const ygo = new Map(((st.sets && st.sets[0] && st.sets[0].code !== 'nel tuo archivio') ? st.sets : []).map(s => [fold(s.expansion), s.rarity]));
-        prints.filter(x => !f2 || fold(`${x.expansion} ${x.rarAll} ${x.code} ${x.variant}`).includes(f2)).slice(0, 120).forEach(x => {
+        prints.filter(x => !f2 || fold(`${x.expansion} ${x.rarAll} ${x.rarity} ${x.code} ${x.variant} ${abbrsOf(CM_GAMES[g], x.expansion)}`).includes(f2)).slice(0, 120).forEach(x => {
           const rar = x.rarity || (ygo.get(fold(x.expansion)) && !String(ygo.get(fold(x.expansion))).includes(' / ') ? ygo.get(fold(x.expansion)) : '') || '';
           const rarTxt = rar ? `◆ ${rar}` : x.rarAll ? `◆ ${x.rarAll} (controlla su Cardmarket)` : 'rarità non indicata';
           out.push({label: x.expansion, sub: [rarTxt, x.code, x.variant && !x.variant.includes(rar || '~') ? x.variant : '', SHOW_MKT && mktPrice(x.p) != null ? 'mercato ' + eur(mktPrice(x.p)) : ''].filter(Boolean).join(' · '),
@@ -2730,9 +2800,11 @@ function addCardForm(pre = {}){
       }
       if (st.sets && (!prints.length || st.sets[0]?.code === 'nel tuo archivio')) st.sets.filter(s => !f2 || fold(`${s.expansion} ${s.rarity} ${s.code}`).includes(f2)).slice(0, 40)
         .forEach(s => out.push({label: s.expansion, sub: `${s.rarity || '—'}${s.code ? ' · ' + s.code : ''}`, set: s, group: 'Stampe di questa carta', img: s.image || null}));
-      const exps = [...new Set([...S.cards.values()].filter(c => c.game === g).map(c => c.expansion))].filter(e => e && (!f2 || fold(e).includes(f2))).sort().slice(0, 10);
+      const gidA = CM_GAMES[g];
+      const exps = [...new Set([...S.cards.values()].filter(c => c.game === g).map(c => c.expansion))].filter(e => e && (!f2 || fold(`${e} ${gidA ? abbrsOf(gidA, e) : ''}`).includes(f2))).sort().slice(0, 10);
       exps.forEach(e => out.push({label: e, value: e, group: 'Espansioni del tuo archivio'}));
       cb(out);
+      if (prints.length && !st.expEnriched){ st.expEnriched = true; if (await ctEnrich(g, prints)) return expSrc(q, cb); }
     }, it => {
       if (it.set){ E('expansion').value = it.set.expansion; E('rarity').value = it.set.rarity || E('rarity').value; if (it.set.image) st.image = it.set.image; st.cm_id = it.set.cm_id || null; }
       else { E('expansion').value = it.value; st.cm_id = null; }

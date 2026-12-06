@@ -37,4 +37,8 @@ r = await call({ game: "Magic", expansion: "Alpha" });
 chk("gioco non coperto: lista vuota", r.status === 200 && r.j.cards.length === 0, r);
 r = await call({ game: "Yu-Gi-Oh!", expansion: "Crimson Crisis" }, "BAD");
 chk("senza accesso: rifiutata", r.status === 401, r);
+r = await call({ game: "Yu-Gi-Oh!", expansion: "Crimson Crisis" });
+chk("immagini: codici Cardmarket per collegare i prodotti", r.j.cards.some((c: any) => Array.isArray(c.m)), r.j.cards.slice(0, 2));
+r = await call({ game: "Yu-Gi-Oh!", list: true });
+chk("elenco sigle delle espansioni", r.status === 200 && r.j.expansions.some((e: any) => e.name === "Crimson Crisis" && e.code === "CRMS"), r);
 console.log(`${ok} ok, ${ko} falliti`);
