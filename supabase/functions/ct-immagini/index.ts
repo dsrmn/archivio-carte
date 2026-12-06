@@ -7,7 +7,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const API = "https://api.cardtrader.com/api/v2";
 const GAMES: Record<string, RegExp> = { "Yu-Gi-Oh!": /yu-?gi-?oh/i, "One Piece": /one\s*piece/i, "Pokémon": /pok[eé]mon/i };
-const fold = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+const fold = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 const expKey = (n: string) => fold(n).replace(/\b(the|ocg|tcg)\b/g, " ").replace(/\s+/g, " ").trim();
 const hasWords = (a: string, b: string) => b.length > 2 && (" " + a + " ").includes(" " + b + " ");
 function findProp(o: unknown, part: RegExp, depth = 0): string {
