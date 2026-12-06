@@ -680,6 +680,43 @@ async def main():
             await ev("commit('pulizia lz', async tx => { await tx.remove('copies', Array.from({length: 250}, (_, i) => 'lzx' + i)); await tx.remove('lots', 'lz1'); await tx.remove('cards', 'lzc'); })"); await W(400)
         await step("Lotti grandi e senza costo", lottigrandi)
 
+        async def trovacarte():
+            r = await ev("""(() => { CM_GAMES['Gioco Prova'] = 999;
+              cmIndexGame(999, {game: 'Gioco Prova', cols: ['id', 'name', 'exp', 'trend', 'avg30', 'low', 'avg7', 'trendFoil', 'rar', 'code', 'img'], exp: {1: 'Age of Overlord', 2: 'Romance Dawn'},
+                p: [[9001, 'Snake-Eye Ash', 1, null, null, null, null, null, 'Super Rare', 'AGOV-EN007', ''], [9002, 'Ash Blossom & Joyous Spring', 1, null, null, null, null, null, 'Ultra Rare', 'AGOV-EN099', ''],
+                    [9003, 'Monkey.D.Luffy (OP01-003)', 2, null, null, null, null, null, '', '', ''], [9004, 'Charizard ex', 1, null, null, null, null, null, 'Double Rare', '', ''], [9005, 'Charizard', 1, null, null, null, null, null, 'Rare', '', '']]});
+              const g = 'Gioco Prova';
+              const out = {trattino: cmSearchPrintings(g, 'snake eye ash').map(x => x.name), conSet: cmSearchPrintings(g, 'snake-eye ash overlord').length,
+                refuso: cmSearchPrintings(g, 'ash blosom').map(x => x.name), refusoEx: cmSearchPrintings(g, 'charzard ex').map(x => x.name)[0],
+                codiceOP: (cmByCode(g, 'OP01-003')?.list || []).map(x => x.name), dist: [editDist('blosom', 'blossom', 2), editDist('abc', 'xyz', 1)]};
+              delete CM_GAMES['Gioco Prova']; delete CM.idx[999]; return out; })()""")
+            check("Ricerca: ‘snake eye ash’ trova ‘Snake-Eye Ash’ (trattino)", r["trattino"] == ["Snake-Eye Ash"], r)
+            check("Ricerca: nome col trattino + espansione", r["conSet"] == 1, r)
+            check("Ricerca: errori di battitura (‘ash blosom’)", r["refuso"][:1] == ["Ash Blossom & Joyous Spring"], r)
+            check("Ricerca: ‘charzard ex’ propone prima ‘Charizard ex’", r["refusoEx"] == "Charizard ex", r)
+            check("Ricerca: codice One Piece preso dal nome (OP01-003)", r["codiceOP"] == ["Monkey.D.Luffy"], r)
+            check("editDist", r["dist"] == [1, 2], r["dist"])
+            # Magic tramite Scryfall (risposte simulate)
+            import json as J
+            async def scry(route):
+                u = route.request.url
+                body = {"data": ["Lightning Bolt"]} if 'autocomplete' in u else {"data": [{"set_name": "Magic 2010", "set": "m10", "rarity": "common", "collector_number": "146", "image_uris": {"small": "https://cards.scryfall.io/s/x.jpg"}}, {"set_name": "Masters 25", "set": "a25", "rarity": "uncommon", "collector_number": "141", "image_uris": {"small": "https://cards.scryfall.io/s/y.jpg"}}]}
+                await route.fulfill(status=200, content_type="application/json", body=J.dumps(body))
+            await page.route("**/api.scryfall.com/**", scry)
+            await ev("commit('magic prova', async tx => tx.insert('cards', {id: 'mgc1', game: 'Magic', name: 'Counterspell Prova', expansion: 'Alpha', rarity: 'Uncommon'}))"); await W(400)
+            await ev("addCardForm({game: 'Magic'})"); await W(300)
+            await page.fill("#acf input[name=name]", "lightning bo"); await W(900)
+            first = await page.inner_text(".ac .it >> nth=0")
+            check("Magic: suggerisce il nome dal database Scryfall", "Lightning Bolt" in first, first)
+            await page.click(".ac .it >> nth=0"); await W(900)
+            exps = await page.eval_on_selector_all(".ac .it", "xs => xs.map(x => x.innerText)")
+            check("Magic: dopo il nome propone le espansioni (stampe)", any("Magic 2010" in x for x in exps) and any("Masters 25" in x for x in exps), exps)
+            await page.click(".ac .it:has-text('Masters 25')"); await W(300)
+            check("Magic: scegliendo la stampa compila espansione e rarità", await page.input_value("#acf input[name=expansion]") == "Masters 25" and await page.input_value("#acf input[name=rarity]") == "Uncommon")
+            await ev("closeModal(); commit('pulizia magic', async tx => tx.remove('cards', 'mgc1'))"); await W(300)
+            await page.unroute("**/api.scryfall.com/**")
+        await step("Ricerca carte: trattini, refusi, codici, Magic", trovacarte)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:

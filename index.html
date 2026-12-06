@@ -1283,13 +1283,15 @@ function cmIndexGame(gid, d){
     const p = {id: r[at.id], name: r[at.name], exp: r[at.exp], trend: r[at.trend], avg30: r[at.avg30], low: r[at.low], avg7: r[at.avg7], trendFoil: r[at.trendFoil], gid};
     p.rarAll = (at.rar != null && r[at.rar]) || cmRar(p.name) || '';          // può essere "Rare / Starfoil Rare" se Cardmarket non distingue
     p.rar = p.rarAll.includes(' / ') ? '' : p.rarAll;
-    p.code = (at.code != null && r[at.code]) || '';
+    p.code = (at.code != null && r[at.code]) || (cmQuotes(p.name).match(/\(([A-Z]{1,4}\d{0,3}-\d{3}[A-Z]?)\)/) || [])[1] || '';   // One Piece: il codice è nel nome
     p.img = (at.img != null && r[at.img]) || '';
     CM.byId.set(p.id, p);
     const k = cmBase(p.name); (ix.byName.get(k) || ix.byName.set(k, []).get(k)).push(p);
     const ck = p.code && codeKey(p.code); if (ck) (ix.byCode.get(ck.key) || ix.byCode.set(ck.key, []).get(ck.key)).push(p);
   }
   for (const [id, n] of Object.entries(ix.exp)){ const k = fold(n); (ix.expByName.get(k) || ix.expByName.set(k, []).get(k)).push(+id); }
+  // per cercare: trattini, punti e simboli contano come spazi ("snake eye" trova "Snake-Eye")
+  ix.keys = [...ix.byName.keys()].map(k => [srchKey(k), k]);
   CM.idx[gid] = ix;
 }
 async function cmLoad(gid){
@@ -1400,16 +1402,45 @@ function cmPanel(card){
       <a class="btn sm" href="${cmUrl(card, p)}" target="_blank" rel="noopener">Apri su Cardmarket ↗</a><button class="btn sm" data-act="cmPick" data-id="${card.id}">Cambia</button></div>
     ${SHOW_MKT ? `<div class="cmgrid"><div><span>Trend</span><b>${eur(p.trend)}</b>${mktArrow(p)}</div><div><span>Media 30 gg</span><b>${eur(p.avg30)}</b></div><div><span>Media 7 gg</span><b>${eur(p.avg7)}</b></div><div><span>Da</span><b>${eur(p.low)}</b></div>${p.trendFoil ? `<div><span>Trend foil</span><b>${eur(p.trendFoil)}</b></div>` : ''}</div>` : ''}</div>`;
 }
+const srchKey = s => fold(s).replace(/[^a-z0-9]+/g, ' ').trim();
+/** distanza di modifica fino a max (oltre restituisce max+1): per gli errori di battitura */
+function editDist(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++){
+    const cur = [i]; let best = i;
+    for (let j = 1; j <= b.length; j++){ cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); best = Math.min(best, cur[j]); }
+    if (best > max) return max + 1; prev = cur;
+  }
+  return prev[b.length];
+}
+/** nomi del catalogo simili a quello scritto, anche con errori di battitura ("ash blosom" → "Ash Blossom & Joyous Spring") */
+function cmFuzzy(game, q, limit = 8){
+  const gid = CM_GAMES[game], ix = CM.idx[gid]; if (!ix) return [];
+  const ws = srchKey(q).split(' ').filter(Boolean); if (!ws.some(w => w.length >= 3)) return [];
+  const tol = w => w.length >= 8 ? 2 : w.length >= 4 ? 1 : 0;
+  const out = [];
+  for (const [sk, k] of ix.keys){
+    const nw = sk.split(' '); let tot = 0, ok = true;
+    for (const w of ws){
+      let best = 99;
+      for (const x of nw){ if (x.startsWith(w)){ best = 0; break; } if (w.length < 3) continue; const d = editDist(w, x.slice(0, Math.max(w.length, x.length)), tol(w)); if (d < best) best = d; if (!best) break; }
+      if (best > tol(w)){ ok = false; break; } tot += best;
+    }
+    if (ok) out.push([tot, sk.length, k]);
+  }
+  return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map(([, , k]) => ({label: cmLabel(ix.byName.get(k)[0], gid), ps: ix.byName.get(k)}));
+}
 /** nomi di carte del catalogo Cardmarket che iniziano/contengono il testo */
 function cmNameSuggest(game, q, limit = 10){
-  const gid = CM_GAMES[game], ix = CM.idx[gid], f = cmBase(q); if (!ix || f.length < 2) return [];
+  const gid = CM_GAMES[game], ix = CM.idx[gid], f = srchKey(cmBase(q)); if (!ix || f.length < 2) return [];
   const starts = [], inc = [];
-  for (const [k, ps] of ix.byName){
-    if (k.startsWith(f)) starts.push([k, ps]); else if (inc.length < 60 && k.includes(f)) inc.push([k, ps]);
+  for (const [sk, k] of ix.keys){
+    if (sk.startsWith(f)) starts.push([sk, k]); else if (inc.length < 60 && sk.includes(f)) inc.push([sk, k]);
     if (starts.length >= 200) break;
   }
   return [...starts.sort((a, b) => a[0].length - b[0].length), ...inc.sort((a, b) => a[0].length - b[0].length)].slice(0, limit)
-    .map(([k, ps]) => ({label: cmLabel(ps[0], gid), ps}));
+    .map(([, k]) => { const ps = ix.byName.get(k); return {label: cmLabel(ps[0], gid), ps}; });
 }
 const cmLabel = (p, gid) => clean(cmDisplayName(p.name, gid).replace(/\s*\((?:[A-Z]{1,6}\d{0,3}[a-z]?-[A-Z]{0,3}\d{1,4}[a-z]?|\d+\/\d+|V\.\s*\d+[^)]*)\)/gi, ''));
 /** tutte le espansioni (stampe) Cardmarket di una carta, dal nome */
@@ -1437,7 +1468,38 @@ function cmSearchPrintings(game, q, limit = 40){
     }
     if (out.length) return out.slice(0, limit);
   }
+  // nessun nome trovato così com'è scritto: prova a tollerare gli errori di battitura
+  for (let k = words.length; k >= 1; k--){
+    const rest = words.slice(k), names = cmFuzzy(game, words.slice(0, k).join(' '), rest.length ? 8 : 5);
+    const out = [];
+    for (const n of names) for (const x of cmPrintings(game, n.label)){
+      const t = fold(`${x.expansion} ${x.rarAll} ${x.code} ${x.variant}`).replace(/[^a-z0-9 ]/g, ' ');
+      if (rest.every(w => t.includes(w))) out.push({...x, name: n.label, fuzzy: true});
+    }
+    if (out.length) return out.slice(0, limit);
+  }
   return [];
+}
+/** Yu-Gi-Oh! con il nome italiano ("Mago Nero"): il database YGOPRODeck ha i nomi italiani; li riporto al nome inglese del catalogo */
+async function ygoItalian(q){
+  if (q.length < 3) return [];
+  const j = await cachedJson(`https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${encodeURIComponent(q)}&language=it&num=8&offset=0`);
+  const it = (j?.data || []).slice(0, 8); if (!it.length) return [];
+  let en = new Map(it.filter(c => c.name_en).map(c => [c.id, c.name_en]));
+  const miss = it.filter(c => !en.has(c.id)).map(c => c.id);
+  if (miss.length){ const k = await cachedJson(`https://db.ygoprodeck.com/api/v7/cardinfo.php?id=${miss.join(',')}`); (k?.data || []).forEach(c => en.set(c.id, c.name)); }
+  return it.map(c => ({it: c.name, en: en.get(c.id)})).filter(x => x.en);
+}
+/** Magic: database pubblico Scryfall (nomi e stampe con set, rarità, immagine) */
+async function mtgNames(q){
+  if (q.length < 2) return [];
+  const j = await cachedJson(`https://api.scryfall.com/cards/autocomplete?q=${encodeURIComponent(q)}`);
+  return (j?.data || []).slice(0, 12);
+}
+async function mtgPrints(name){
+  const j = await cachedJson(`https://api.scryfall.com/cards/search?q=${encodeURIComponent('!"' + name.replace(/"/g, '') + '"')}&unique=prints&order=released`);
+  const RAR = {common: 'Common', uncommon: 'Uncommon', rare: 'Rare', mythic: 'Mythic Rare', special: 'Special', bonus: 'Bonus'};
+  return (j?.data || []).map(c => ({expansion: c.set_name, rarity: RAR[c.rarity] || c.rarity || '', code: `${String(c.set || '').toUpperCase()} ${c.collector_number || ''}`.trim(), image: c.image_uris?.small || c.card_faces?.[0]?.image_uris?.small || null}));
 }
 
 function cmPickForm(cardId){
@@ -2561,7 +2623,21 @@ function addCardForm(pre = {}){
       const cmn = prints.filter(x => !seen.has(x.p.id) && !seen.has(keyOf({game: g, expansion: x.expansion, name: x.name, rarity: x.rarity})))
         .map(x => ({label: x.name, subHtml: `<b class="acx">${esc(x.expansion)}</b> <span class="acr ${x.rarity ? '' : 'q'}" title="${esc(x.rarAll || '')}">${esc(x.rarity || (x.rarAll ? (x.rarAll.split(' / ').length > 2 ? x.rarAll.split(' / ').length + ' rarità possibili' : x.rarAll + ' ?') : 'rarità non indicata'))}</span>` + [x.code, x.variant && !x.variant.includes(x.rarity || '~') ? x.variant : '', SHOW_MKT && mktPrice(x.p) != null ? 'mercato ' + eur(mktPrice(x.p)) : ''].filter(Boolean).map(t => ' · ' + esc(t)).join(''),
           value: x.name, print: x, group: 'Catalogo Cardmarket · scrivi anche il set o il codice per restringere'}));
+      if (cmn.length && cmn.every(x => x.print.fuzzy)) cmn.forEach(x => { x.group = 'Forse cercavi… (nome simile a quello scritto)'; });
       cb([...local, ...cmn]);
+      if (g === 'Magic' && q.length >= 2){
+        const ns = await mtgNames(q); if (curGame() !== g || fold(E('name').value) !== f2) return;
+        cb([...local, ...ns.filter(n => !local.some(l => fold(l.label) === fold(n))).map(n => ({label: n, sub: 'scegli il nome, poi l\'espansione', value: n, mtg: true, group: 'Database Magic (Scryfall)'}))]);
+        return;
+      }
+      if (g === 'Yu-Gi-Oh!' && q.length >= 3 && !/\d/.test(q) && (!cmn.length || cmn.every(x => x.print.fuzzy)) && CM.idx[CM_GAMES[g]]){
+        const its = await ygoItalian(q); if (curGame() !== g || fold(E('name').value) !== f2 || !its.length) return;
+        const itItems = [];
+        for (const x of its) for (const pr of cmPrintings(g, x.en).slice(0, 6)) itItems.push({label: cmLabel(pr.p, CM_GAMES[g]), subHtml: `<b class="acx">${esc(pr.expansion)}</b> <span class="acr ${pr.rarity ? '' : 'q'}">${esc(pr.rarity || pr.rarAll || 'rarità non indicata')}</span>${pr.code ? ' · ' + esc(pr.code) : ''}`,
+          value: cmLabel(pr.p, CM_GAMES[g]), print: {...pr, name: cmLabel(pr.p, CM_GAMES[g])}, group: `Nome italiano “${x.it}” → in inglese “${x.en}”`});
+        if (itItems.length) cb([...local, ...itItems.slice(0, 30), ...cmn]);
+        return;
+      }
       if (q.length >= 3 && !CM.idx[CM_GAMES[g]]){ const rem = await remoteNames(g, q); cb([...local, ...rem.slice(0, 12)]); }
     }, it => {
       st.cm_id = null;
@@ -2579,6 +2655,8 @@ function addCardForm(pre = {}){
       }
       E('name').value = it.value;
       st.sets = it.sets || null;
+      if (it.mtg){ const nm = it.value; mtgPrints(nm).then(ps => { if (fold(E('name').value) !== fold(nm)) return; st.sets = ps; if (ps.length === 1){ E('expansion').value = ps[0].expansion; E('rarity').value = ps[0].rarity; st.image = ps[0].image; hint(); }
+        else if (ps.length){ toast(`${nm}: ${ps.length} stampe, scegli l'espansione`); E('expansion').focus(); E('expansion').dispatchEvent(new Event('input')); } }); }
       if (!it.sets && !it.localName && curGame() === 'Yu-Gi-Oh!') remoteNames('Yu-Gi-Oh!', it.value).then(r => { const x = r.find(y => fold(y.value) === fold(it.value)); if (x && fold(E('name').value) === fold(it.value)){ st.sets = x.sets; if (!st.image) st.image = x.image || null; } }).catch(() => {});
       if (it.localName){
         const vars = [...S.cards.values()].filter(c => c.game === curGame() && norm(c.name) === norm(it.value));
