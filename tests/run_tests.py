@@ -717,6 +717,33 @@ async def main():
             await page.unroute("**/api.scryfall.com/**")
         await step("Ricerca carte: trattini, refusi, codici, Magic", trovacarte)
 
+        async def immagini():
+            r = await ev("""({yg: productImg('Yu-Gi-Oh!', {img: 123, name: 'X'}), pk: productImg('Pokémon', {img: 'sv3pt5/6', name: 'X'}), op: productImg('One Piece', {name: 'Shanks (OP09-004) (V.2)'}),
+              pick: ctPick([{n: 'Pikachu', c: '025/165', r: 'Common', i: 'a'}, {n: 'Pikachu', c: '173/165', r: 'Illustration Rare', i: 'b'}, {n: 'Raichu', c: '026/165', i: 'c'}], 'Pikachu (173/165)', '')?.i,
+              pickR: ctPick([{n: 'Dark Magician', r: 'Ultra Rare', i: 'u'}, {n: 'Dark Magician', r: 'Secret Rare', i: 's'}], 'Dark Magician', 'Secret Rare')?.i})""")
+            check("Immagini: indirizzo dal catalogo per Yu-Gi-Oh!, Pokémon e One Piece", r["yg"].endswith("/123.jpg") and r["pk"].endswith("sv3pt5/6.png") and r["op"].endswith("OP09-004_p1.png"), r)
+            check("Immagini CardTrader: sceglie la stampa giusta per numero e per rarità", r["pick"] == "b" and r["pickR"] == "s", r)
+            # Magic: miniature nei suggerimenti delle stampe e anteprima nel modulo
+            import json as J
+            async def scry(route):
+                u = route.request.url
+                body = {"data": ["Lightning Bolt"]} if 'autocomplete' in u else {"data": [{"set_name": "Magic 2010", "set": "m10", "rarity": "common", "collector_number": "146", "image_uris": {"small": "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"}}, {"set_name": "Masters 25", "set": "a25", "rarity": "uncommon", "collector_number": "141", "image_uris": {"small": "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"}}]}
+                await route.fulfill(status=200, content_type="application/json", body=J.dumps(body))
+            await page.route("**/api.scryfall.com/**", scry)
+            await ev("apiCache.clear(); 1")
+            await ev("commit('magic prova2', async tx => tx.insert('cards', {id: 'mgc2', game: 'Magic', name: 'Counterspell Prova', expansion: 'Alpha', rarity: 'Uncommon'}))"); await W(400)
+            await ev("addCardForm({game: 'Magic'})"); await W(300)
+            check("Modulo: c'è il riquadro dell'anteprima", await page.query_selector("#acfprev") is not None)
+            await page.fill("#acf input[name=name]", "lightning bo"); await W(900); await page.click(".ac .it >> nth=0"); await W(900)
+            n = await page.eval_on_selector_all(".ac .it.hasimg img", "x => x.length")
+            check("Suggerimenti delle stampe con miniatura", n >= 2, n)
+            await page.click(".ac .it:has-text('Masters 25')"); await W(700)
+            src = await page.eval_on_selector("#acfprev img", "i => i.getAttribute('src')") if await page.query_selector("#acfprev img") else None
+            check("Anteprima della stampa scelta nel modulo", src and src.startswith("data:image"), src)
+            await ev("closeModal(); commit('pulizia magic2', async tx => tx.remove('cards', 'mgc2'))"); await W(300)
+            await page.unroute("**/api.scryfall.com/**")
+        await step("Immagini durante l'inserimento", immagini)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:

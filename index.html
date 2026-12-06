@@ -334,6 +334,11 @@ tr.whave td{background:rgba(61,255,154,.05)}
 @media (max-width:760px){.fairgrid{grid-template-columns:1fr}.fairbill{position:static;order:-1}.fairbill .fbr{padding:6px 12px}.fairbill .fhint{display:none}.fairsearch{flex-direction:column}.fairsearch #fq{font-size:18px;padding:12px 14px}}
 .lotcards{display:none}
 @media (max-width:760px){.lotcards{display:block}.lottable{display:none}.lotcard{padding:12px 14px;border-top:1px solid var(--line)}.lotcard:first-child{border-top:0}.lc-h{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.lc-h .cname{font-size:16px}.lc-r{margin:8px 0}.lc-n{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.lc-n>span{display:flex;flex-direction:column}}
+.acfwrap{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:16px;align-items:start}
+.acfprev{position:sticky;top:0}.acfimg{aspect-ratio:63/88;border:1px dashed var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;overflow:hidden;background:rgba(255,255,255,.02)}
+.acfimg img{width:100%;height:100%;object-fit:contain;border-radius:6px}.acfsrc{margin-top:6px;text-align:center}
+.ac .it.hasimg{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:center}.ac .aci{width:34px;height:47px;border-radius:3px;background:rgba(255,255,255,.05);overflow:hidden;display:block}.ac .aci img{width:100%;height:100%;object-fit:cover;display:block}
+@media (max-width:760px){.acfwrap{grid-template-columns:1fr}.acfprev{position:static;order:-1;display:flex;gap:12px;align-items:center}.acfimg{width:96px;flex:none;padding:4px}.acfsrc{text-align:left}}
 a.stat{color:inherit;text-decoration:none;cursor:pointer}a.stat:hover{filter:brightness(1.15)}.stat.sel{box-shadow:inset 0 0 0 2px var(--neon)}
 .ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
 @media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
@@ -1063,7 +1068,8 @@ function autocomplete(input, source, onPick){
     let html = '', lastG = null;
     list.forEach((it, i) => {
       if (it.group && it.group !== lastG){ html += `<div class="hd">${esc(it.group)}</div>`; lastG = it.group; }
-      html += `<div class="it" data-i="${i}">${esc(it.label)}${it.subHtml ? `<small>${it.subHtml}</small>` : it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>`;
+      const txt = `${esc(it.label)}${it.subHtml ? `<small>${it.subHtml}</small>` : it.sub ? `<small>${esc(it.sub)}</small>` : ''}`;
+      html += it.img !== undefined ? `<div class="it hasimg" data-i="${i}"><span class="aci">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span><span>${txt}</span></div>` : `<div class="it" data-i="${i}">${txt}</div>`;
     });
     box.innerHTML = html;
   };
@@ -1114,13 +1120,35 @@ const IMG_GAMES = ['Pokémon', 'Yu-Gi-Oh!', 'One Piece'];
 /** immagine della stampa esatta, dal prodotto Cardmarket collegato alla carta */
 function exactImageUrl(card){
   const p = card && cmFor(card); if (!p) return null;
-  if (card.game === 'Pokémon' && p.img) return `https://images.pokemontcg.io/${p.img}.png`;
-  if (card.game === 'Yu-Gi-Oh!' && p.img) return `https://images.ygoprodeck.com/images/cards_small/${p.img}.jpg`;
-  if (card.game === 'One Piece'){
+  return productImg(card.game, p);
+}
+/** immagine pubblica di un prodotto del catalogo Cardmarket (nessun download: solo l'indirizzo) */
+function productImg(game, p){
+  if (!p) return null;
+  if (game === 'Pokémon' && p.img) return `https://images.pokemontcg.io/${p.img}.png`;
+  if (game === 'Yu-Gi-Oh!' && p.img) return `https://images.ygoprodeck.com/images/cards_small/${p.img}.jpg`;
+  if (game === 'One Piece'){
     const n = cmQuotes(p.name), m = n.match(/\(([A-Z]{1,4}\d{0,3}-\d{3})\)/), v = +((n.match(/\(V\.\s*(\d+)/i) || [])[1] || 1);
     if (m) return `https://en.onepiece-cardgame.com/images/cardlist/card/${m[1]}${v > 1 ? '_p' + (v - 1) : ''}.png`;
   }
   return null;
+}
+/** immagini CardTrader di una sola espansione, chieste al momento (solo con l'archivio online) */
+const CTIMG = new Map();
+function ctExpImages(game, expansion){
+  if (!sb || !S.user || !IMG_GAMES.includes(game) || !clean(expansion)) return Promise.resolve(null);
+  const k = game + '\u0001' + fold(expansion);
+  if (!CTIMG.has(k)) CTIMG.set(k, sb.functions.invoke('ct-immagini', {body: {game, expansion: clean(expansion)}}).then(({data, error}) => error || data?.error ? null : data).catch(() => null));
+  return CTIMG.get(k);
+}
+/** la carta giusta tra quelle CardTrader dell'espansione: stesso nome, poi numero o rarità */
+function ctPick(list, name, rarity){
+  const bn = fold(String(name).replace(/\s*\([^()]*\)\s*$/, '').replace(/\s*\[[^\]]*\]\s*$/, ''));
+  let c = list.filter(x => fold(x.n) === bn); if (!c.length) c = list.filter(x => fold(x.n).startsWith(bn + ' '));
+  const num = (String(name).match(/\(([^()]*\d[^()]*)\)\s*$/) || [])[1];
+  if (c.length > 1 && num){ const n0 = num.replace(/^0+/, '').split('/')[0].trim(); const f = c.filter(x => x.c && x.c.replace(/^0+/, '').split('/')[0].trim() === n0); if (f.length) c = f; }
+  if (c.length > 1 && rarity){ const f = c.filter(x => fold(x.r) === fold(rarity)); if (f.length) c = f; }
+  return c[0] || null;
 }
 const NOIMG_KEY = 'cardarchive.noimg';
 const noImg = () => { try { return new Set(JSON.parse(localStorage.getItem(NOIMG_KEY) || '[]')); } catch { return new Set(); } };
@@ -2546,7 +2574,7 @@ function addCardForm(pre = {}){
   const game = base?.game || pre.game || F.game || GAMES[0];
   const st = {sets: null, image: base?.image_url || null, cm_id: base?.cm_id || null};
   const html = `<form id="acf">
-    <div class="fg">
+    <div class="acfwrap"><div class="fg">
       <div><label class="f">Gioco</label><select class="inp" name="game">${IX.games.map(g => opt(g, game)).join('')}${opt('__new', '', '＋ Altro gioco…')}</select></div>
       <div class="full"><label class="f">Nome carta</label><div><input class="inp" name="name" required value="${esc(base?.name || pre.name || '')}" placeholder="Scrivi il nome o il codice stampato sulla carta (es. MP22-EN045)…" ${base ? '' : 'autofocus'}></div></div>
       <div class="full"><label class="f">Espansione</label><div><input class="inp" name="expansion" value="${esc(base?.expansion ?? pre.exp ?? '')}" placeholder="Espansione / set"></div></div>
@@ -2557,7 +2585,7 @@ function addCardForm(pre = {}){
       <div><label class="f">Edizione</label><input class="inp" name="edition" list="dl-ed" placeholder="es. 1st Edition"></div>
       <div><label class="f">Data acquisto</label><input class="inp" name="buy_date" type="date" value="${today()}"></div>
       <div><label class="f">Posizione <span style="font-weight:400">(dove la tieni)</span></label><input class="inp" name="location" list="dl-loc" value="${esc(pre.loc ?? localStorage.getItem(LOC_KEY) ?? '')}" placeholder="es. Raccoglitore 1 · pag. 3"></div>
-    </div>
+    </div><aside class="acfprev" id="acfprev"><div class="acfimg"><span class="muted small">Scegli una stampa per vedere l'immagine</span></div><div class="small muted acfsrc"></div></aside></div>
     <fieldset style="margin-top:12px"><legend>Acquisto</legend>
       <div class="seg" id="ptype" style="margin-bottom:10px"><button type="button" data-v="single" class="${pre.lot ? '' : 'on'}">Carta singola</button><button type="button" data-v="lot" class="${pre.lot ? 'on' : ''}">Da un lotto</button></div>
       <div id="p-single" ${pre.lot ? 'hidden' : ''}><label class="f">Prezzo unitario (€)</label><input class="inp" name="buy_price" inputmode="decimal" placeholder="0,00" style="max-width:160px"></div>
@@ -2602,6 +2630,26 @@ function addCardForm(pre = {}){
       if (ex && E('name').value.trim()){ const s = cardStats(ex.id); h.hidden = false; h.innerHTML = `Questa carta è già nel tuo archivio (${s.avail} disponibili): le nuove copie finiranno nella stessa riga.`; } else h.hidden = true;
     };
     ['name', 'expansion', 'rarity'].forEach(n => E(n).addEventListener('change', hint));
+    // anteprima dell'immagine della stampa: solo da vedere, non viene salvata se non c'era già
+    let prevReq = 0, prevT;
+    const setPrev = (url, src) => { const b = $('#acfprev', m); if (!b) return;
+      $('.acfimg', b).innerHTML = url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<span class=&quot;muted small&quot;>Immagine non disponibile</span>'">` : `<span class="muted small">${src || 'Scegli una stampa per vedere l\'immagine'}</span>`;
+      $('.acfsrc', b).textContent = url ? src || '' : ''; };
+    const updPrev = async () => {
+      const my = ++prevReq, g = curGame(), nm = clean(E('name').value), ex = clean(E('expansion').value);
+      const p = st.cm_id ? CM.byId.get(Number(st.cm_id)) : null, u0 = p ? productImg(g, p) : st.image;
+      if (u0){ setPrev(u0, p ? 'immagine dal catalogo' : ''); return; }
+      if (!nm){ setPrev(null); return; }
+      if (!ex || !IMG_GAMES.includes(g) || !sb){ setPrev(null, ex ? 'Nessuna immagine per questa stampa' : 'Scegli l\'espansione per vedere l\'immagine'); return; }
+      setPrev(null, 'Cerco l\'immagine su CardTrader…');
+      const r = await ctExpImages(g, ex); if (my !== prevReq) return;
+      const c = r?.cards?.length ? ctPick(r.cards, nm, clean(E('rarity').value)) : null;
+      setPrev(c?.i || null, c ? `immagine da CardTrader · ${r.expansion}${c.v ? ' · ' + c.v : ''}` : 'Nessuna immagine trovata per questa stampa');
+    };
+    const queuePrev = () => { clearTimeout(prevT); prevT = setTimeout(updPrev, 350); };
+    ['name', 'expansion', 'rarity'].forEach(n => { E(n).addEventListener('change', queuePrev); E(n).addEventListener('input', queuePrev); });
+    E('game').addEventListener('change', queuePrev);
+    if (E('name').value) queuePrev();
     ['name', 'expansion'].forEach(n => E(n).addEventListener('input', () => { st.cm_id = null; if (!base) st.image = null; }));
     autocomplete(E('name'), async (q, cb) => {
       const f2 = fold(q), g = curGame(), words = f2.split(' ').filter(Boolean);
@@ -2610,19 +2658,19 @@ function addCardForm(pre = {}){
       const local = [...S.cards.values()].filter(c => c.game === g && words.length && words.every(w => fold(`${c.name} ${c.expansion} ${c.rarity}`).includes(w)))
         .sort((a, b) => a.name.localeCompare(b.name, 'it') || (a.expansion || '').localeCompare(b.expansion || '', 'it')).slice(0, 8)
         .map(c => { seen.add(c.cm_id || keyOf(c)); const n = sum(copiesOf(c.id).filter(x => x.status !== 'venduto'), x => x.qty);
-          return {label: c.name, subHtml: `<b class="acx">${esc(c.expansion || '—')}</b> <span class="acr">${esc(c.rarity || 'rarità non indicata')}</span> · ${n} ${n === 1 ? 'disponibile' : 'disponibili'}`, value: c.name, group: 'Già nel tuo archivio', slot: c}; });
+          return {label: c.name, subHtml: `<b class="acx">${esc(c.expansion || '—')}</b> <span class="acr">${esc(c.rarity || 'rarità non indicata')}</span> · ${n} ${n === 1 ? 'disponibile' : 'disponibili'}`, value: c.name, group: 'Già nel tuo archivio', slot: c, img: exactImageUrl(c) || c.image_url || null}; });
       // codice stampato sulla carta (es. MP22-EN045)
       const byCode = cmByCode(g, q);
       if (byCode){
         const items = byCode.list.map(x => ({label: x.name, subHtml: `<b class="acx">${esc(x.expansion)}</b> <span class="acr ${x.rarity ? '' : 'q'}">${esc(x.rarity || (x.rarAll ? x.rarAll + ' ?' : 'rarità non indicata'))}</span> · ${esc(x.code)}${byCode.lang ? ' · lingua ' + byCode.lang : ''}`,
-          value: x.name, print: x, lang: byCode.lang, group: `Codice ${q.toUpperCase().trim()}`}));
+          value: x.name, print: x, lang: byCode.lang, group: `Codice ${q.toUpperCase().trim()}`, img: productImg(g, x.p)}));
         if (items.length){ cb(items); return; }   // nessun risultato: forse è un nome (es. "Number 39"), continua
       }
       // catalogo Cardmarket: una riga per ogni stampa
       const prints = q.length >= 2 ? cmSearchPrintings(g, q, 40) : [];
       const cmn = prints.filter(x => !seen.has(x.p.id) && !seen.has(keyOf({game: g, expansion: x.expansion, name: x.name, rarity: x.rarity})))
         .map(x => ({label: x.name, subHtml: `<b class="acx">${esc(x.expansion)}</b> <span class="acr ${x.rarity ? '' : 'q'}" title="${esc(x.rarAll || '')}">${esc(x.rarity || (x.rarAll ? (x.rarAll.split(' / ').length > 2 ? x.rarAll.split(' / ').length + ' rarità possibili' : x.rarAll + ' ?') : 'rarità non indicata'))}</span>` + [x.code, x.variant && !x.variant.includes(x.rarity || '~') ? x.variant : '', SHOW_MKT && mktPrice(x.p) != null ? 'mercato ' + eur(mktPrice(x.p)) : ''].filter(Boolean).map(t => ' · ' + esc(t)).join(''),
-          value: x.name, print: x, group: 'Catalogo Cardmarket · scrivi anche il set o il codice per restringere'}));
+          value: x.name, print: x, group: 'Catalogo Cardmarket · scrivi anche il set o il codice per restringere', img: productImg(g, x.p)}));
       if (cmn.length && cmn.every(x => x.print.fuzzy)) cmn.forEach(x => { x.group = 'Forse cercavi… (nome simile a quello scritto)'; });
       cb([...local, ...cmn]);
       if (g === 'Magic' && q.length >= 2){
@@ -2634,7 +2682,7 @@ function addCardForm(pre = {}){
         const its = await ygoItalian(q); if (curGame() !== g || fold(E('name').value) !== f2 || !its.length) return;
         const itItems = [];
         for (const x of its) for (const pr of cmPrintings(g, x.en).slice(0, 6)) itItems.push({label: cmLabel(pr.p, CM_GAMES[g]), subHtml: `<b class="acx">${esc(pr.expansion)}</b> <span class="acr ${pr.rarity ? '' : 'q'}">${esc(pr.rarity || pr.rarAll || 'rarità non indicata')}</span>${pr.code ? ' · ' + esc(pr.code) : ''}`,
-          value: cmLabel(pr.p, CM_GAMES[g]), print: {...pr, name: cmLabel(pr.p, CM_GAMES[g])}, group: `Nome italiano “${x.it}” → in inglese “${x.en}”`});
+          value: cmLabel(pr.p, CM_GAMES[g]), print: {...pr, name: cmLabel(pr.p, CM_GAMES[g])}, group: `Nome italiano “${x.it}” → in inglese “${x.en}”`, img: productImg(g, pr.p)});
         if (itItems.length) cb([...local, ...itItems.slice(0, 30), ...cmn]);
         return;
       }
@@ -2649,13 +2697,13 @@ function addCardForm(pre = {}){
         if (it.slot && x.image_url) st.image = x.image_url;
         if (it.print && curGame() === 'Yu-Gi-Oh!') remoteNames('Yu-Gi-Oh!', x.name).then(r => { const y = r.find(z => fold(z.value) === fold(x.name)); if (y){ st.sets = y.sets; if (!st.image) st.image = y.image || null;
           if (!E('rarity').value){ const s1 = (y.sets || []).filter(s => fold(s.expansion) === fold(x.expansion)); if (s1.length && new Set(s1.map(s => s.rarity)).size === 1) E('rarity').value = s1[0].rarity; } } }).catch(() => {});
-        hint();
+        hint(); queuePrev();
         setTimeout(() => (E('rarity').value ? E('qty') : E('rarity')).focus(), 50);
         return;
       }
       E('name').value = it.value;
       st.sets = it.sets || null;
-      if (it.mtg){ const nm = it.value; mtgPrints(nm).then(ps => { if (fold(E('name').value) !== fold(nm)) return; st.sets = ps; if (ps.length === 1){ E('expansion').value = ps[0].expansion; E('rarity').value = ps[0].rarity; st.image = ps[0].image; hint(); }
+      if (it.mtg){ const nm = it.value; mtgPrints(nm).then(ps => { if (fold(E('name').value) !== fold(nm)) return; st.sets = ps; if (ps.length === 1){ E('expansion').value = ps[0].expansion; E('rarity').value = ps[0].rarity; st.image = ps[0].image; hint(); queuePrev(); }
         else if (ps.length){ toast(`${nm}: ${ps.length} stampe, scegli l'espansione`); E('expansion').focus(); E('expansion').dispatchEvent(new Event('input')); } }); }
       if (!it.sets && !it.localName && curGame() === 'Yu-Gi-Oh!') remoteNames('Yu-Gi-Oh!', it.value).then(r => { const x = r.find(y => fold(y.value) === fold(it.value)); if (x && fold(E('name').value) === fold(it.value)){ st.sets = x.sets; if (!st.image) st.image = x.image || null; } }).catch(() => {});
       if (it.localName){
@@ -2665,7 +2713,7 @@ function addCardForm(pre = {}){
       }
       if (it.pick){ E('expansion').value = it.pick.expansion || ''; E('rarity').value = it.pick.rarity || ''; st.image = it.pick.image || null; }
       else if (st.sets && st.sets.length === 1){ E('expansion').value = st.sets[0].expansion; E('rarity').value = st.sets[0].rarity; st.image = st.sets[0].image || null; }
-      hint();
+      hint(); queuePrev();
       if (!E('expansion').value) setTimeout(() => E('expansion').focus(), 50); else E('qty').focus();
     });
     autocomplete(E('expansion'), async (q, cb) => {
@@ -2677,18 +2725,18 @@ function addCardForm(pre = {}){
           const rar = x.rarity || (ygo.get(fold(x.expansion)) && !String(ygo.get(fold(x.expansion))).includes(' / ') ? ygo.get(fold(x.expansion)) : '') || '';
           const rarTxt = rar ? `◆ ${rar}` : x.rarAll ? `◆ ${x.rarAll} (controlla su Cardmarket)` : 'rarità non indicata';
           out.push({label: x.expansion, sub: [rarTxt, x.code, x.variant && !x.variant.includes(rar || '~') ? x.variant : '', SHOW_MKT && mktPrice(x.p) != null ? 'mercato ' + eur(mktPrice(x.p)) : ''].filter(Boolean).join(' · '),
-            set: {expansion: x.expansion, rarity: rar, cm_id: x.p.id}, group: `Espansioni di questa carta su Cardmarket (${prints.length})`});
+            set: {expansion: x.expansion, rarity: rar, cm_id: x.p.id}, group: `Espansioni di questa carta su Cardmarket (${prints.length})`, img: productImg(g, x.p)});
         });
       }
       if (st.sets && (!prints.length || st.sets[0]?.code === 'nel tuo archivio')) st.sets.filter(s => !f2 || fold(`${s.expansion} ${s.rarity} ${s.code}`).includes(f2)).slice(0, 40)
-        .forEach(s => out.push({label: s.expansion, sub: `${s.rarity || '—'}${s.code ? ' · ' + s.code : ''}`, set: s, group: 'Stampe di questa carta'}));
+        .forEach(s => out.push({label: s.expansion, sub: `${s.rarity || '—'}${s.code ? ' · ' + s.code : ''}`, set: s, group: 'Stampe di questa carta', img: s.image || null}));
       const exps = [...new Set([...S.cards.values()].filter(c => c.game === g).map(c => c.expansion))].filter(e => e && (!f2 || fold(e).includes(f2))).sort().slice(0, 10);
       exps.forEach(e => out.push({label: e, value: e, group: 'Espansioni del tuo archivio'}));
       cb(out);
     }, it => {
       if (it.set){ E('expansion').value = it.set.expansion; E('rarity').value = it.set.rarity || E('rarity').value; if (it.set.image) st.image = it.set.image; st.cm_id = it.set.cm_id || null; }
       else { E('expansion').value = it.value; st.cm_id = null; }
-      hint(); E('rarity').focus();
+      hint(); queuePrev(); E('rarity').focus();
     });
     const setType = v => { $$('#ptype button', m).forEach(b => b.classList.toggle('on', b.dataset.v === v)); $('#p-single', m).hidden = v !== 'single'; $('#p-lot', m).hidden = v !== 'lot'; };
     $$('#ptype button', m).forEach(b => b.onclick = () => setType(b.dataset.v));
