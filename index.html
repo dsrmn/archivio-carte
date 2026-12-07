@@ -340,6 +340,7 @@ tr.whave td{background:rgba(61,255,154,.05)}
 .ac .it.hasimg{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:center}.ac .aci{width:34px;height:47px;border-radius:3px;background:rgba(255,255,255,.05);overflow:hidden;display:block}.ac .aci img{width:100%;height:100%;object-fit:cover;display:block}
 @media (max-width:760px){.acfwrap{grid-template-columns:1fr}.acfprev{position:static;order:-1;display:flex;gap:12px;align-items:center}.acfimg{width:96px;flex:none;padding:4px}.acfsrc{text-align:left}}
 a.stat{color:inherit;text-decoration:none;cursor:pointer}a.stat:hover{filter:brightness(1.15)}.stat.sel{box-shadow:inset 0 0 0 2px var(--neon)}
+.imgslot{position:relative}.imgauto{position:absolute;right:6px;bottom:6px;font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(0,0,0,.6);color:#cfc8ff}
 .ecats{display:flex;flex-direction:column;gap:8px}.ecat{display:grid;grid-template-columns:170px 1fr 90px;gap:10px;align-items:center}.ecat b{text-align:right}.ecat .pshare{width:100%;margin:0}
 @media (max-width:760px){.ecat{grid-template-columns:1fr auto;row-gap:4px}.ecat .pshare{display:block!important;grid-column:1/-1;grid-row:2}}
 .pdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:0}.pshare{display:inline-block;width:calc(100% - 42px);height:8px;border-radius:4px;background:var(--line2);vertical-align:middle;margin-right:6px;overflow:hidden}.pshare i{display:block;height:100%;border-radius:4px}.t .pq{width:22%}
@@ -845,7 +846,7 @@ let IX = null;
 const OC = new Map(), ESTC = new Map();
 function index(){
   const byCard = new Map(), byLot = new Map(), byOrder = new Map();
-  OC.clear(); ESTC.clear(); CM.match.clear(); CM.expLearn.clear();
+  OC.clear(); ESTC.clear(); CM.match.clear(); CM.sure.clear(); CM.expLearn.clear();
   for (const c of S.copies.values()){
     if (c.order_id) (byOrder.get(c.order_id) || byOrder.set(c.order_id, []).get(c.order_id)).push(c);
     (byCard.get(c.card_id) || byCard.set(c.card_id, []).get(c.card_id)).push(c);
@@ -1214,8 +1215,59 @@ async function storeImage(cardId, src, {manual = false} = {}){
   const pub = sb.storage.from('card-images').getPublicUrl(path).data.publicUrl + '?v=' + Date.now();
   return orig && !manual ? pub + '&src=' + encodeURIComponent(orig) : pub + '#m';
 }
-const thumbHtml = c => `<span class="thumb" data-thumb="${c.id}">${c.image_url ? `<img src="${esc(c.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer"><img class="big" src="${esc(c.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<i class="${gameCls(c.game)}">${esc(gameAbbr(c.game))}</i>`}</span>`;
-const bigImgHtml = c => c.image_url ? `<img src="${esc(c.image_url)}" alt="${esc(c.name)}" referrerpolicy="no-referrer">` : `<div class="ph"><div class="gicon ${gameCls(c.game)}" style="margin:0 auto">${esc(gameAbbr(c.game))}</div><b>${esc(c.name)}</b><small>${esc(c.rarity)}</small></div>`;
+const thumbHtml = c => { const u = imgUrlOf(c); return `<span class="thumb" data-thumb="${c.id}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.nextElementSibling&&this.nextElementSibling.remove();this.remove()"><img class="big" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<i class="${gameCls(c.game)}">${esc(gameAbbr(c.game))}</i>`}</span>`; };
+const bigImgHtml = c => imgUrlOf(c) ? `<img src="${esc(imgUrlOf(c))}" alt="${esc(c.name)}" referrerpolicy="no-referrer">${!c.image_url ? '<span class="imgauto" title="Immagine della stampa esatta trovata in automatico">auto</span>' : ''}` : `<div class="ph"><div class="gicon ${gameCls(c.game)}" style="margin:0 auto">${esc(gameAbbr(c.game))}</div><b>${esc(c.name)}</b><small>${esc(c.rarity)}</small></div>`;
+/* ===== immagine esatta mostrata in automatico (non salvata nel database) =====
+ * Solo quando la stampa è certa: prodotto Cardmarket scelto da te, oppure unico candidato per nome, espansione, lingua e rarità.
+ * L'immagine viene da CardTrader (stessa stampa, collegata al prodotto Cardmarket) o dal catalogo (Pokémon e One Piece per numero). */
+const EXIMG_KEY = 'cardarchive.exactimg', CTC_KEY = 'cardarchive.ctimg1';
+const exactOn = () => localStorage.getItem(EXIMG_KEY) !== 'off';
+const CTC = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(CTC_KEY) || '{}'))); } catch { return new Map(); } })();
+let ctcT = null;
+const saveCTC = () => { clearTimeout(ctcT); ctcT = setTimeout(() => { try { localStorage.setItem(CTC_KEY, JSON.stringify(Object.fromEntries([...CTC].slice(-15000)))); } catch { /* spazio pieno: pazienza */ } }, 1500); };
+function sureProduct(c){
+  if (!c || !CM_GAMES[c.game] || c.cm_id === -1 || c.cm_id === '-1') return null;
+  if (c.cm_id) return CM.byId.get(Number(c.cm_id)) || null;
+  if (!CM.sure.has(c.id)){ const r = cmMatch(c); if (r.status === 'loading') return null; CM.sure.set(c.id, r.status === 'ok' && !r.guessed ? r.p : null); }
+  return CM.sure.get(c.id);
+}
+function autoImg(c){
+  if (!c || !exactOn() || !IMG_GAMES.includes(c.game) || noImg().has(c.id)) return null;
+  const p = sureProduct(c); if (!p) return null;
+  return (CTX.get(p.id) || CTC.get(String(p.id)))?.i || productImg(c.game, p) || null;
+}
+const imgUrlOf = c => c?.image_url || autoImg(c);
+/** in background: chiede a CardTrader le espansioni delle carte mostrate, per avere l'immagine della stampa esatta
+ *  (e la rarità che serve a distinguere le versioni). Una espansione alla volta, solo quelle che servono. */
+const exQ = [], exTried = new Set(); let exRun = false;
+function queueExact(ids){
+  if (!exactOn() || !sb || !S.user) return;
+  for (const id of ids){
+    const c = S.cards.get(id); if (!c || c.image_url || !IMG_GAMES.includes(c.game) || noImg().has(c.id) || !CM.idx[CM_GAMES[c.game]]) continue;
+    const p = sureProduct(c), r = p ? null : cmMatch(c);
+    const cands = p ? [p] : r.status === 'ok' || r.status === 'ambiguous' ? (r.status === 'ok' ? r.cands.filter(x => x.exp === r.p.exp) : r.cands) : [];
+    const ix = CM.idx[CM_GAMES[c.game]];
+    for (const q of cands.slice(0, 12)){
+      if (CTX.has(q.id) || CTC.has(String(q.id))) continue;
+      if (p && c.game === 'Pokémon' && q.img) continue;   // Pokémon con numero: l'immagine del catalogo è già quella esatta
+      const e = ix.exp[q.exp]; if (!e) continue;
+      const k = c.game + '\u0001' + e; if (exTried.has(k)) continue; exTried.add(k); exQ.push({game: c.game, exp: e});
+    }
+  }
+  runExact();
+}
+async function runExact(){
+  if (exRun) return; exRun = true;
+  while (exQ.length && S.user){
+    const {game, exp} = exQ.shift(), d = await ctExpImages(game, exp);
+    if (d?.cards?.length){
+      let n = 0; for (const x of d.cards) for (const id of x.m || []) if (x.i || x.r){ CTC.set(String(id), {i: x.i || null, r: x.r || null}); n++; }
+      if (n){ saveCTC(); CM.sure.clear(); CM.match.clear(); [...S.cards.values()].filter(c => c.game === game).forEach(c => { if (!c.image_url && document.querySelector(`[data-thumb="${c.id}"],[data-cimg="${c.id}"]`)) refreshImg(c.id); }); }
+    }
+    await sleep(400);
+  }
+  exRun = false;
+}
 function refreshImg(id){
   const c = S.cards.get(id); if (!c) return;
   $$(`[data-thumb="${id}"]`).forEach(el => { el.outerHTML = thumbHtml(c); });
@@ -1240,6 +1292,7 @@ function needsImg(c){
 /** ricerca automatica delle immagini: spenta finché non la accendi tu dalla pagina Dati */
 const AUTOIMG_KEY = 'cardarchive.autoimg2';
 function queueImages(ids, force = false){
+  queueExact(ids);
   if (PV.on || (!force && localStorage.getItem(AUTOIMG_KEY) !== 'on')) return;
   ids.forEach(id => { const c = S.cards.get(id); const k = id + '|' + (exactImageUrl(c) || ''); if (!imgTried.has(k) && needsImg(c)){ imgTried.add(k); imgQ.push(id); } });
   runImgQ();
@@ -1291,7 +1344,7 @@ function imageForm(id){
 const CM_GAMES = {'Yu-Gi-Oh!': 3, 'Pokémon': 6, 'One Piece': 18};
 const CM_SLUG = {3: 'YuGiOh', 6: 'Pokemon', 18: 'OnePiece'};
 const CM_REPO = (() => { const m = location.hostname.match(/^([^.]+)\.github\.io$/i), r = location.pathname.split('/').filter(Boolean)[0]; return m && r && !/\.html$/.test(r) ? `${m[1]}/${r}` : 'dsrmn/archivio-carte'; })();
-const CM = {idx: {}, loading: {}, byId: new Map(), match: new Map(), expLearn: new Map(), err: {}};
+const CM = {idx: {}, loading: {}, byId: new Map(), match: new Map(), sure: new Map(), expLearn: new Map(), err: {}};
 const CM_COND = {1: 'MT', 2: 'NM', 3: 'EX', 4: 'GD', 5: 'LP', 6: 'PL', 7: 'PO'};
 const CM_LANG = {1: 'EN', 2: 'FR', 3: 'DE', 4: 'ES', 5: 'IT', 6: 'CN', 7: 'JP', 8: 'PT', 9: 'RU', 10: 'KR', 11: 'TW'};
 const cmQuotes = s => String(s ?? '').replace(/""/g, '"');
@@ -1351,7 +1404,7 @@ async function cmLoad(gid){
       } catch (e){ if (cache){ const r = await cache.match(url); if (r) txt = await r.text(); } if (!txt) throw e; }
     }
     cmIndexGame(gid, JSON.parse(txt));
-    CM.match.clear(); CM.expLearn.clear(); delete CM.err[gid];
+    CM.match.clear(); CM.sure.clear(); CM.expLearn.clear(); delete CM.err[gid];
     return CM.idx[gid];
   })().catch(e => { delete CM.loading[gid]; CM.err[gid] = e.message || String(e); throw e; });
   return CM.loading[gid];
@@ -1395,7 +1448,8 @@ function cmMatch(card){
     const f = langs.size === 1 && langs.has('JP') ? c.filter(jp) : c.filter(p => !jp(p));
     if (f.length) c = f;
   }
-  if (c.length > 1 && card.rarity){ const r = fold(card.rarity); const f = c.filter(p => p.rar && fold(p.rar) === r); if (f.length) c = f; else { const nf = c.filter(p => !p.rar); if (nf.length && nf.length < c.length) c = nf; } }
+  const rarOf = p => p.rar || CTX.get(p.id)?.r || CTC.get(String(p.id))?.r || '';   // rarità del catalogo o, se manca, quella di CardTrader
+  if (c.length > 1 && card.rarity){ const r = fold(card.rarity); const f = c.filter(p => rarOf(p) && fold(rarOf(p)) === r); if (f.length) c = f; else { const nf = c.filter(p => !rarOf(p)); if (nf.length && nf.length < c.length) c = nf; } }
   if (c.length === 1) return {status: 'ok', p: c[0], cands: all};
   if (new Set(c.map(p => p.exp)).size === 1){ const s = [...c].sort((a, b) => (mktPrice(a) ?? 1e9) - (mktPrice(b) ?? 1e9)); return {status: 'ok', p: s[0], cands: all, guessed: true}; }
   return {status: 'ambiguous', cands: c};
@@ -4356,7 +4410,8 @@ function pageData(app){
         <div class="panel"><h2>Prezzi Cardmarket</h2><p class="muted small" style="margin-top:-4px">Il listino viene aggiornato ogni notte da un'automazione sul tuo GitHub.</p>
           <div class="small" id="cmst">${cmStatusHtml()}</div><div class="filters" style="margin-top:8px"><button class="btn sm" id="cmre">↻ Ricarica listino</button></div></div>
         <div class="panel"><h2>Immagini delle carte</h2><p class="muted small" style="margin-top:-4px">Ogni carta prende l'immagine della sua stampa esatta (espansione e versione collegate a Cardmarket). Le foto caricate da te e le immagini scelte a mano non vengono mai sostituite. Qui puoi cercarle tutte in una volta. Per One Piece e altri giochi carica una foto dalla pagina della carta.</p>
-          <div class="filters"><button class="btn pri" data-act="pvOpen">👁 Anteprima immagini e rarità mancanti</button><a class="btn" href="#/analisi">🔍 Analisi CardTrader</a><button class="btn" id="imgall">🔎 Aggiorna immagini (stampa esatta)</button><label class="small"><input type="checkbox" id="imgauto" ${localStorage.getItem(AUTOIMG_KEY) === 'on' ? 'checked' : ''}> ricerca automatica</label></div><div id="imgprog" class="small muted" style="margin-top:8px"></div></div>
+          <div class="filters"><button class="btn pri" data-act="pvOpen">👁 Anteprima immagini e rarità mancanti</button><a class="btn" href="#/analisi">🔍 Analisi CardTrader</a><button class="btn" id="imgall">🔎 Aggiorna immagini (stampa esatta)</button><label class="small"><input type="checkbox" id="imgauto" ${localStorage.getItem(AUTOIMG_KEY) === 'on' ? 'checked' : ''}> ricerca automatica</label></div>
+          <label class="small" style="display:block;margin-top:10px"><input type="checkbox" id="imgexact" ${exactOn() ? 'checked' : ''}> <b>Mostra l'immagine della stampa esatta</b> quando è certa (non viene salvata: la vedi e basta)</label><div id="imgprog" class="small muted" style="margin-top:8px"></div></div>
         <div class="panel"><h2>Backup automatico</h2><p class="muted small" style="margin-top:-4px">Ogni lunedì un'automazione salva una copia cifrata di tutto l'archivio sul tuo GitHub (ultimi 6 mesi).</p>
           <a class="btn sm" href="https://github.com/${CM_REPO}/tree/backup" target="_blank" rel="noopener">Vedi i backup su GitHub ↗</a></div>
         <div class="panel"><h2>Ripristina backup</h2><label class="btn"><input type="file" id="jsf" accept=".json,.enc,.gz" hidden>Scegli file (.json o backup cifrato)</label>
@@ -4382,6 +4437,7 @@ function pageData(app){
   dz.addEventListener('drop', e => handle(e.dataTransfer.files[0]));
   $('#cmre').onclick = async () => { Object.values(CM_GAMES).forEach(g => { localStorage.removeItem('cardarchive.cm.' + g); delete CM.idx[g]; delete CM.loading[g]; delete CM.err[g]; }); CM.byId.clear(); $('#cmst').textContent = 'Caricamento…'; await cmAutoload(); const el = $('#cmst'); if (el) el.innerHTML = cmStatusHtml(); };
   $('#imgauto').onchange = e => localStorage.setItem(AUTOIMG_KEY, e.target.checked ? 'on' : 'off');
+  $('#imgexact').onchange = e => { localStorage.setItem(EXIMG_KEY, e.target.checked ? 'on' : 'off'); toast(e.target.checked ? 'Immagini esatte attive' : 'Immagini esatte spente'); };
   $('#imgall').onclick = () => {
     imgTried.clear(); localStorage.removeItem(NOIMG_KEY); const ids = [...S.cards.values()].filter(needsImg).map(c => c.id); queueImages(ids, true);
     const tot = ids.length; if (!tot){ $('#imgprog').textContent = 'Tutte le immagini sono già quelle della stampa esatta.'; return; }

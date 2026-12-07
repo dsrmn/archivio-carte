@@ -789,6 +789,30 @@ async def main():
             await ev("closeModal(); 1")
         await step("Lingua e rarità scritte nella ricerca", lingueRarita)
 
+        async def immaginiEsatte():
+            r = await ev("""(() => { CM_GAMES['Gioco Prova'] = 996; IMG_GAMES.push('Gioco Prova');
+              cmIndexGame(996, {game: 'Gioco Prova', cols: ['id', 'name', 'exp', 'trend', 'avg30', 'low', 'avg7', 'trendFoil', 'rar', 'code', 'img'], exp: {1: 'Pitch Black', 2: 'Altro Set'},
+                p: [[6001, 'Zarude [Overhead Throw]', 1, 1, null, null, null, null, 'Rare', 'PBL 56', ''], [6002, 'Zarude [Overhead Throw]', 1, 5, null, null, null, null, '', '', ''], [6003, 'Unica Carta', 2, null, null, null, null, null, '', '', '']]});
+              const mk = (id, o) => { const c = {id, game: 'Gioco Prova', name: 'Zarude', expansion: 'Pitch Black', rarity: '', image_url: null, ...o}; S.cards.set(id, c); return c; };
+              const amb = mk('ie1', {}), unica = mk('ie2', {name: 'Unica Carta', expansion: 'Altro Set'}), mia = mk('ie3', {image_url: 'https://mia/foto.jpg'}), ir = mk('ie4', {rarity: 'Illustration Rare'}), scelta = mk('ie5', {cm_id: 6001});
+              CM.sure.clear();
+              const out = {ambigua: autoImg(amb), unicaSenzaImg: autoImg(unica), mia: imgUrlOf(mia)};
+              CTC.set('6002', {i: 'https://ct/zarude-ir.jpg', r: 'Illustration Rare'}); CTC.set('6003', {i: 'https://ct/unica.jpg', r: 'Common'}); CTC.set('6001', {i: 'https://ct/zarude-56.jpg', r: 'Rare'}); CM.sure.clear();
+              out.irRisolta = autoImg(ir); out.ambiguaSenzaRarita = autoImg(amb); out.unica = autoImg(unica); out.scelta = autoImg(scelta);
+              setNoImg('ie2', true); out.noImg = autoImg(unica); setNoImg('ie2', false);
+              localStorage.setItem(EXIMG_KEY, 'off'); out.spento = autoImg(scelta); localStorage.removeItem(EXIMG_KEY);
+              out.html = thumbHtml(ir).includes('zarude-ir.jpg');
+              ['ie1','ie2','ie3','ie4','ie5'].forEach(id => S.cards.delete(id)); ['6001','6002','6003'].forEach(k => CTC.delete(k));
+              IMG_GAMES.splice(IMG_GAMES.indexOf('Gioco Prova'), 1); delete CM_GAMES['Gioco Prova']; delete CM.idx[996]; CM.sure.clear(); return out; })()""")
+            check("Versione incerta (due Zarude nella stessa espansione): nessuna immagine", r["ambigua"] is None and r["ambiguaSenzaRarita"] is None, r)
+            check("La rarità da CardTrader scioglie il dubbio: Illustration Rare → immagine giusta", r["irRisolta"] == "https://ct/zarude-ir.jpg", r)
+            check("Carta unica: immagine CardTrader della stampa", r["unicaSenzaImg"] is None and r["unica"] == "https://ct/unica.jpg", r)
+            check("Prodotto scelto a mano: sua immagine", r["scelta"] == "https://ct/zarude-56.jpg", r)
+            check("La tua foto ha sempre la precedenza", r["mia"] == "https://mia/foto.jpg", r)
+            check("‘Senza immagine’ e interruttore spento rispettati", r["noImg"] is None and r["spento"] is None, r)
+            check("La miniatura usa l'immagine esatta", r["html"], r)
+        await step("Immagini esatte automatiche", immaginiEsatte)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:
