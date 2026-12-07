@@ -1149,7 +1149,7 @@ function ctExpImages(game, expansion){
 async function ctEnrich(game, prints){
   if (!sb || !S.user || !IMG_GAMES.includes(game)) return false;
   const need = prints.filter(x => x.p && !CTX.has(x.p.id) && (!x.code || !x.rarity || !productImg(game, x.p)));
-  const exps = [...new Set(need.map(x => x.expansion).filter(e => e && !/^Altra espansione/.test(e)))].slice(0, 4);
+  const exps = [...new Set(need.map(x => x.expansion).filter(e => e && !/^Espansione senza nome/.test(e)))].slice(0, 4);
   if (!exps.length) return false;
   const before = CTX.size; await Promise.all(exps.map(e => ctExpImages(game, e)));
   return CTX.size > before;
@@ -1314,7 +1314,7 @@ function codeKey(s){
 function cmByCode(game, q){
   const gid = CM_GAMES[game], ix = CM.idx[gid], ck = codeKey(q); if (!ix || !ck) return null;
   const ps = ix.byCode.get(ck.key) || [];
-  return {lang: ck.lang, list: ps.map(p => ({p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Altra espansione (n. ${p.exp})`, rarity: p.rar, rarAll: p.rarAll, code: p.code,
+  return {lang: ck.lang, list: ps.map(p => ({p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Espansione senza nome (n. ${p.exp})`, rarity: p.rar, rarAll: p.rarAll, code: p.code,
     variant: (cmQuotes(p.name).match(/\(([^)]*)\)\s*$/) || [])[1] || '', name: cmLabel(p, gid)}))};
 }
 function cmIndexGame(gid, d){
@@ -1487,7 +1487,7 @@ const cmLabel = (p, gid) => clean(cmDisplayName(p.name, gid).replace(/\s*\((?:[A
 /** tutte le espansioni (stampe) Cardmarket di una carta, dal nome */
 function cmPrintings(game, name){
   const gid = CM_GAMES[game], ix = CM.idx[gid]; if (!ix || !clean(name)) return [];
-  const list = (ix.byName.get(cmBase(name)) || []).map(p => { const t = CTX.get(p.id); return {p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Altra espansione (n. ${p.exp})`, rarity: p.rar || t?.r || '', rarAll: p.rarAll, code: p.code || (t?.c ? 'n° ' + t.c : ''),
+  const list = (ix.byName.get(cmBase(name)) || []).map(p => { const t = CTX.get(p.id); return {p, named: !!ix.exp[p.exp], expansion: ix.exp[p.exp] || `Espansione senza nome (n. ${p.exp})`, rarity: p.rar || t?.r || '', rarAll: p.rarAll, code: p.code || (t?.c ? 'n° ' + t.c : ''),
     variant: (cmQuotes(p.name).match(/\(([^)]*)\)\s*$/) || [])[1] || ''}; })
     .sort((a, b) => (b.named - a.named) || a.expansion.localeCompare(b.expansion) || (mktPrice(a.p) ?? 0) - (mktPrice(b.p) ?? 0));
   const seen = {};
@@ -1496,6 +1496,24 @@ function cmPrintings(game, name){
   list.forEach(x => { if (seen[x.expansion + '|' + x.variant] > 1 && !x.code) x.variant = [x.variant, 'versione ' + x.n].filter(Boolean).join(' · '); });
   return list;
 }
+
+/* ===== lingua scritta nella ricerca ("zarude italiano") ===== */
+const LANG_WORDS = {italiano: 'IT', italiana: 'IT', ita: 'IT', inglese: 'EN', english: 'EN', eng: 'EN', giapponese: 'JP', japanese: 'JP', jap: 'JP', jpn: 'JP',
+  francese: 'FR', french: 'FR', tedesco: 'DE', german: 'DE', spagnolo: 'ES', spanish: 'ES', portoghese: 'PT', coreano: 'KR', korean: 'KR', cinese: 'CN', chinese: 'CN'};
+/** toglie dalla ricerca le parole che indicano la lingua e restituisce la lingua trovata */
+function splitLang(q){
+  let lang = null; const rest = String(q).split(/\s+/).filter(w => { const l = LANG_WORDS[fold(w)]; if (l){ lang = l; return false; } return true; });
+  return {q: rest.join(' '), lang};
+}
+/** parole che compaiono nelle rarità del catalogo (rare, illustration, secret…): se una stampa non ha la rarità non la escludono */
+const RARW = {};
+function rarWords(gid){
+  if (RARW[gid]) return RARW[gid]; const ix = CM.idx[gid], W = new Set(['rare', 'illustration', 'special', 'secret', 'ultra', 'holo', 'double', 'hyper', 'art', 'full', 'common', 'uncommon', 'promo']);
+  if (ix) for (const ps of ix.byName.values()) for (const p of ps) fold(p.rar || '').split(/[^a-z0-9]+/).forEach(w => w.length > 2 && W.add(w));
+  if (ix) RARW[gid] = W; return W;
+}
+/** sigle di rarità: IR, SIR, SAR, AR */
+const RAR_ALIAS = {ir: 'illustration rare', sir: 'special illustration rare', sar: 'special art rare'};
 
 /* ===== sigle delle espansioni (AGOV, MEW, OP09…) ===== */
 const ABBR = {};   // gid → {byAbbr: Map(sigla → Set(nomi espansione)), byExp: Map(nome espansione piegato → Set(sigle))}
@@ -1537,26 +1555,41 @@ const expKeyC = n => fold(n).replace(/\b(the|ocg|tcg|pokemon)\b/g, ' ').replace(
 
 /** stampe che corrispondono a "nome carta [parole di set, codice o rarità]" */
 function cmSearchPrintings(game, q, limit = 40){
-  const words0 = fold(cmQuotes(q)).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean), gid = CM_GAMES[game];
-  // "meg abomasnow": la sigla dell'espansione scritta prima del nome va spostata in fondo
-  const ab = words0.filter(w => isAbbr(gid, w)), moved = ab.length && ab.length < words0.length ? [...words0.filter(w => !ab.includes(w)), ...ab] : null;
-  for (const fuzzy of [false, true]) for (const ws of moved ? [words0, moved] : [words0]){ const r = cmSearchWords(game, ws, limit, fuzzy); if (r.length) return r; }
+  const words0 = fold(cmQuotes(q)).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean).flatMap(w => (RAR_ALIAS[w] || w).split(' ')), gid = CM_GAMES[game];
+  // "meg abomasnow" / "ascended heroes charmander": sigla o nome dell'espansione scritti prima della carta vanno spostati in fondo
+  const ab = words0.filter(w => isAbbr(gid, w)), tries = [words0];
+  if (ab.length && ab.length < words0.length) tries.push([...words0.filter(w => !ab.includes(w)), ...ab]);
+  const ix = CM.idx[gid];
+  if (ix && words0.length > 1){
+    const expF = ix.expF || (ix.expF = ' ' + Object.values(ix.exp).map(n => srchKey(n)).join(' | ') + ' ');
+    for (let i = words0.length - 1; i >= 1; i--) if (expF.includes(' ' + words0.slice(0, i).join(' ') + ' ')){ tries.push([...words0.slice(i), ...words0.slice(0, i)]); break; }
+  }
+  for (const fuzzy of [false, true]) for (const ws of tries){ const r = cmSearchWords(game, ws, limit, fuzzy); if (r.length) return r; }
   return [];
 }
 function cmSearchWords(game, words, limit, fuzzy){
+  if (!fuzzy){ const r = cmSearchWords2(game, words, limit, true); if (r.length) return r; }
+  return cmSearchWords2(game, words, limit, false, fuzzy);
+}
+function cmSearchWords2(game, words, limit, startsOnly, fuzzy){
   const gid = CM_GAMES[game];
   // una sigla conta solo come parola intera ("meg" non deve trovare "Megalo Cannon")
   const has = (t, w) => isAbbr(gid, w) ? ` ${t} `.includes(` ${w} `) : t.includes(w);
+  // una parola di rarità non esclude una stampa di cui il catalogo non sa la rarità (la si verifica poi con l'immagine)
+  const ok = (x, t, rest) => rest.every(w => has(t, w) || (!x.rarity && rarWords(gid).has(w)));
+  const sure = (x, t, rest) => rest.every(w => has(t, w));
   if (!fuzzy) for (let k = words.length; k >= 1; k--){
-    const rest = words.slice(k), names = cmNameSuggest(game, words.slice(0, k).join(' '), rest.length ? 8 : 4);
+    let names = cmNameSuggest(game, words.slice(0, k).join(' '), words.length > k ? 8 : 4); const rest = words.slice(k);
+    if (startsOnly) names = names.filter(n => srchKey(cmBase(n.label)).startsWith(srchKey(words.slice(0, k).join(' '))));
     if (!names.length) continue;
     const out = [];
     for (const n of names) for (const x of cmPrintings(game, n.label)){
       const t = fold(`${x.expansion} ${x.rarAll} ${x.rarity} ${x.code} ${x.variant} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' ');
-      if (rest.every(w => has(t, w))) out.push({...x, name: n.label});
+      if (ok(x, t, rest)) out.push({...x, name: n.label, unsure: !sure(x, t, rest)});
     }
     // prima le stampe dell'espansione indicata dalla sigla o dal nome, poi le ristampe che la citano solo nel codice
-    if (out.length && rest.length){ const inExp = x => rest.every(w => has(fold(`${x.expansion} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' '), w)); out.sort((a, b) => inExp(b) - inExp(a)); }
+    if (out.length && rest.length){ out.sort((a, b) => a.unsure - b.unsure); const inExp = x => rest.every(w => has(fold(`${x.expansion} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' '), w)); const hasAb = x => abbrsOf(gid, x.expansion) ? 1 : 0;
+      out.sort((a, b) => (a.unsure - b.unsure) || (inExp(b) - inExp(a)) || (a.unsure ? (hasAb(b) - hasAb(a)) || (b.p.id - a.p.id) : 0)); }
     if (out.length) return out.slice(0, limit);
   }
   // nessun nome trovato così com'è scritto: prova a tollerare gli errori di battitura
@@ -1565,7 +1598,7 @@ function cmSearchWords(game, words, limit, fuzzy){
     const out = [];
     for (const n of names) for (const x of cmPrintings(game, n.label)){
       const t = fold(`${x.expansion} ${x.rarAll} ${x.rarity} ${x.code} ${x.variant} ${abbrsOf(gid, x.expansion)}`).replace(/[^a-z0-9 ]/g, ' ');
-      if (rest.every(w => has(t, w))) out.push({...x, name: n.label, fuzzy: true});
+      if (ok(x, t, rest)) out.push({...x, name: n.label, fuzzy: true, unsure: !sure(x, t, rest)});
     }
     if (out.length) return out.slice(0, limit);
   }
@@ -2718,6 +2751,8 @@ function addCardForm(pre = {}){
     let run2 = null;
     loadAbbr(curGame()); E('game').addEventListener('change', () => loadAbbr(curGame()));
     autocomplete(E('name'), run2 = async (q, cb) => {
+      // "zarude italiano": la lingua va nel campo Lingua, non nella ricerca
+      const qIn = q, fIn = fold(qIn), sl = splitLang(q); q = sl.q; st.qLang = sl.lang;
       const f2 = fold(q), g = curGame(), words = f2.split(' ').filter(Boolean);
       const seen = new Set();
       // le tue carte: una riga per ogni slot (nome + espansione + rarità)
@@ -2741,14 +2776,14 @@ function addCardForm(pre = {}){
       if (cmn.length && cmn.every(x => x.print.fuzzy)) cmn.forEach(x => { x.group = 'Forse cercavi… (nome simile a quello scritto)'; });
       cb([...local, ...cmn]);
       // numero, rarità e immagine da CardTrader per le stampe che nel catalogo non li hanno: poi ridisegna
-      if (prints.length && await ctEnrich(g, prints) && fold(E('name').value) === f2) { st.enriched = true; return run2(q, cb); }
+      if (prints.length && await ctEnrich(g, prints) && fold(E('name').value) === fIn) { st.enriched = true; return run2(qIn, cb); }
       if (g === 'Magic' && q.length >= 2){
-        const ns = await mtgNames(q); if (curGame() !== g || fold(E('name').value) !== f2) return;
+        const ns = await mtgNames(q); if (curGame() !== g || fold(E('name').value) !== fIn) return;
         cb([...local, ...ns.filter(n => !local.some(l => fold(l.label) === fold(n))).map(n => ({label: n, sub: 'scegli il nome, poi l\'espansione', value: n, mtg: true, group: 'Database Magic (Scryfall)'}))]);
         return;
       }
       if (g === 'Yu-Gi-Oh!' && q.length >= 3 && !/\d/.test(q) && (!cmn.length || cmn.every(x => x.print.fuzzy)) && CM.idx[CM_GAMES[g]]){
-        const its = await ygoItalian(q); if (curGame() !== g || fold(E('name').value) !== f2 || !its.length) return;
+        const its = await ygoItalian(q); if (curGame() !== g || fold(E('name').value) !== fIn || !its.length) return;
         const itItems = [];
         for (const x of its) for (const pr of cmPrintings(g, x.en).slice(0, 6)) itItems.push({label: cmLabel(pr.p, CM_GAMES[g]), subHtml: `<b class="acx">${esc(pr.expansion)}</b> <span class="acr ${pr.rarity ? '' : 'q'}">${esc(pr.rarity || pr.rarAll || 'rarità non indicata')}</span>${pr.code ? ' · ' + esc(pr.code) : ''}`,
           value: cmLabel(pr.p, CM_GAMES[g]), print: {...pr, name: cmLabel(pr.p, CM_GAMES[g])}, group: `Nome italiano “${x.it}” → in inglese “${x.en}”`, img: productImg(g, pr.p)});
@@ -2759,6 +2794,7 @@ function addCardForm(pre = {}){
     }, it => {
       st.cm_id = null;
       if (it.lang && E('language').querySelector(`option[value="${it.lang}"]`)) E('language').value = it.lang;
+      else if (st.qLang && E('language').querySelector(`option[value="${st.qLang}"]`)) E('language').value = st.qLang;
       if (it.slot || it.print){   // stampa precisa: compila nome, espansione e rarità
         const x = it.slot || it.print;
         E('name').value = it.slot ? x.name : x.name; E('expansion').value = x.expansion || ''; E('rarity').value = (it.slot ? x.rarity : x.rarity) || '';

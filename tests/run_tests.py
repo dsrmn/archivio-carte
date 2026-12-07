@@ -766,6 +766,29 @@ async def main():
             check("Sigla da CardTrader/PokémonTCG (MEG) + rarità: trova la stampa giusta", r["meg"] == ["n° 165/132"], r["meg"])
         await step("Sigle delle espansioni e versioni", sigle)
 
+        async def lingueRarita():
+            r = await ev("""(() => { CM_GAMES['Gioco Prova'] = 997;
+              cmIndexGame(997, {game: 'Gioco Prova', cols: ['id', 'name', 'exp', 'trend', 'avg30', 'low', 'avg7', 'trendFoil', 'rar', 'code', 'img'], exp: {1: 'Pitch Black', 2: 'Abyss Eye', 3: 'Ascended Heroes'},
+                p: [[7001, 'Zarude [Overhead Throw | Shadowy Whip]', 1, null, null, null, null, null, 'Rare', 'PBL 56', ''], [7002, 'Zarude [Overhead Throw | Shadowy Whip]', 1, null, null, null, null, null, '', '', ''],
+                    [7003, 'Zarude [Overhead Throw | Shadowy Whip]', 2, null, null, null, null, null, '', '', ''], [7004, 'Charmander [Fire Claws]', 3, null, null, null, null, null, 'Common', 'ASC 20', ''],
+                    [7005, 'Live Code Card (Charizard ex Special Collection)', 3, null, null, null, null, null, '', '', ''], [7006, 'Charizard ex', 3, null, null, null, null, null, 'Special Illustration Rare', 'ASC 199', '']]});
+              const g = 'Gioco Prova';
+              const out = {lang: splitLang('zarude illustration rare italiano'), ir: cmSearchPrintings(g, 'zarude illustration rare').map(x => x.expansion + '|' + (x.rarity || '?')),
+                prima: cmSearchPrintings(g, 'ascended heroes charmander').map(x => x.name), sir: cmSearchPrintings(g, 'charizard ex special illustration rare').map(x => x.name), irAbbr: cmSearchPrintings(g, 'zarude ir').length};
+              delete CM_GAMES['Gioco Prova']; delete CM.idx[997]; delete ABBR[997]; delete RARW[997]; return out; })()""")
+            check("‘italiano’ diventa la lingua e sparisce dalla ricerca", r["lang"] == {"q": "zarude illustration rare", "lang": "IT"}, r["lang"])
+            check("‘illustration rare’ non esclude le stampe senza rarità nel catalogo, e non propone quelle con altra rarità", "Pitch Black|Rare" not in r["ir"] and "Pitch Black|?" in r["ir"], r["ir"])
+            check("Espansione scritta prima del nome (‘ascended heroes charmander’)", r["prima"] == ["Charmander"], r["prima"])
+            check("Prima le carte il cui nome inizia con quanto scritto (non ‘Live Code Card…’)", r["sir"][:1] == ["Charizard ex"], r["sir"])
+            check("‘ir’ vale come ‘illustration rare’", r["irAbbr"] >= 1, r)
+            await ev("addCardForm({game: 'Yu-Gi-Oh!'})"); await W(300)
+            await page.fill("#acf input[name=name]", "ash blossom maximum crisis italiano"); await W(900)
+            if await page.query_selector(".ac .it"):
+                await page.click(".ac .it >> nth=0"); await W(300)
+            check("Scegliendo il suggerimento la lingua scritta (‘italiano’) va nel campo Lingua", await page.input_value("#acf select[name=language]") == "IT", await page.input_value("#acf select[name=language]"))
+            await ev("closeModal(); 1")
+        await step("Lingua e rarità scritte nella ricerca", lingueRarita)
+
         async def backup():
             await go("#/dati")
             async with page.expect_download() as dl:

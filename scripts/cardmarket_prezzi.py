@@ -90,6 +90,8 @@ def version_no(n):
 
 
 YGO_IMG = {}   # nome carta -> id immagine ufficiale (YGOPRODeck)
+YGO_SET_NAMES = {}   # nome set piegato -> nome scritto bene
+PKM_SET_NAMES = {}
 
 
 def ygo_sets():
@@ -106,6 +108,7 @@ def ygo_sets():
         m = out.setdefault(fold(c["name"]), {})
         for st in c.get("card_sets") or []:
             m.setdefault(fold(st.get("set_name")), []).append((st.get("set_rarity") or "", st.get("set_code") or ""))
+            if st.get("set_name"): YGO_SET_NAMES[fold(st["set_name"])] = st["set_name"]
     print("YGOPRODeck:", len(out), "carte")
     return out
 
@@ -122,6 +125,7 @@ def pkm_sets():
     names = [n for n in z.namelist() if n.endswith(".json")]
     setfile = next((n for n in names if n.endswith("/sets/en.json")), None)
     sets = {x["id"]: x for x in json.loads(z.read(setfile))} if setfile else {}
+    for x in sets.values(): PKM_SET_NAMES[fold(x["name"])] = x["name"]
     out = {}
     for n in names:
         if "/cards/en/" not in n:
@@ -136,6 +140,45 @@ def pkm_sets():
         out[k].sort(key=lambda x: (int(re.sub(r"\D", "", x[0]) or 0), x[0]))
     print("Database Pokémon:", len(out), "gruppi carta/set")
     return out
+
+
+def name_missing(gid, rows, exp, ygo, pkm):
+    """espansioni senza prodotti sigillati (quindi senza nome): il nome si ricava dalle carte che contengono.
+    1) Pokémon: carte "<Set> Live Code Card"; 2) il set dei database pubblici che contiene quasi tutte le sue carte."""
+    by = collections.defaultdict(set)
+    for r in rows:
+        if str(r[2]) not in exp:
+            by[r[2]].add(r[1])
+    named = 0
+    # set → nomi delle carte, dai database pubblici
+    sets = collections.defaultdict(set)
+    if gid == 6:
+        for (sn, cn) in pkm: sets[sn].add(cn)
+    elif gid == 3:
+        for cn, m in ygo.items():
+            for sn in m: sets[sn].add(cn)
+    real = {}   # nome piegato → nome scritto bene
+    if gid == 6: real.update(PKM_SET_NAMES)
+    if gid == 3: real.update(YGO_SET_NAMES)
+    for eid, names in by.items():
+        name = ""
+        if gid == 6:
+            lc = [re.match(r"(.+?)\s+Live Code Card", n) for n in names]
+            lc = sorted({m.group(1).strip() for m in lc if m})
+            if len(lc) == 1: name = lc[0]
+        if not name and sets:
+            cards = {base_name(n) for n in names} - {""}
+            cards = {c for c in cards if "live code" not in c and not c.startswith("basic ")}
+            if len(cards) >= 3:
+                score = sorted(((len(cards & cs), sn) for sn, cs in sets.items() if cards & cs), reverse=True)
+                if score:
+                    best, sn = score[0]
+                    second = score[1][0] if len(score) > 1 else 0
+                    if best >= 3 and best / len(cards) >= 0.6 and best > second:
+                        name = real.get(sn, sn.title())
+        if name:
+            exp[str(eid)] = name; named += 1
+    return named
 
 
 def add_rarities(gid, rows, exp, ygo, pkm):
@@ -174,7 +217,9 @@ def add_rarities(gid, rows, exp, ygo, pkm):
             if prints and len(prints) == len(rs):
                 for r, p in zip(rs, prints):
                     r[8] = r[8] or p[1]; r[9] = p[2]; r[10] = p[3]
-            elif prints:
+            elif prints and len(rs) <= len(prints):
+                # più stampe che prodotti: la rarità è una di quelle (se Cardmarket ha più prodotti delle stampe note, le altre sono
+                # probabilmente rarità alte non ancora nel database: meglio lasciarle senza rarità che scriverne una sbagliata)
                 rars = list(dict.fromkeys(p[1] for p in prints if p[1]))
                 for r in rs:
                     if not r[8] and rars: r[8] = rars[0] if len(rars) == 1 else " / ".join(rars)
@@ -205,6 +250,8 @@ def main():
             g = pg.get(p["idProduct"], {})
             rows.append([p["idProduct"], p["name"], p.get("idExpansion"), r2(g.get("trend")), r2(g.get("avg30")),
                          r2(g.get("low")), r2(g.get("avg7")), r2(g.get("trend-foil"))])
+        n_named = name_missing(gid, rows, exp, ygo, pkm)
+        print(f"  espansioni senza prodotti sigillati a cui è stato dato un nome dalle carte: {n_named}")
         n_rar = add_rarities(gid, rows, exp, ygo, pkm)
         doc = {"game": gname, "idGame": gid, "createdAt": prices.get("createdAt") or singles.get("createdAt"),
                "exp": exp, "cols": ["id", "name", "exp", "trend", "avg30", "low", "avg7", "trendFoil", "rar", "code", "img"], "p": rows}
