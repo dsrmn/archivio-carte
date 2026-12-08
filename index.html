@@ -1146,6 +1146,23 @@ function ctExpImages(game, expansion){
     .then(({data, error}) => { if (error || data?.error) return null; (data?.cards || []).forEach(c => (c.m || []).forEach(id => CTX.set(Number(id), c))); return data; }).catch(() => null));
   return CTIMG.get(k);
 }
+/** catalogo CardTrader salvato su Supabase (tabella catalog): tutte le stampe con immagine, rarità e numero */
+const CATQ = new Map();
+function catSearch(game, q){
+  q = clean(q);
+  if (!sb || !S.user || S.mode !== 'supabase' || !IMG_GAMES.includes(game) || q.length < 2) return Promise.resolve([]);
+  const k = game + '\u0001' + fold(q);
+  if (!CATQ.has(k)){
+    const words = q.replace(/[%,()*."':\\]/g, ' ').split(/\s+/).filter(w => w.length > 0).slice(0, 5);
+    let qb = sb.from('catalog').select('ct_blueprint,name,version,expansion,rarity,number,image_url,cm_ids').eq('game', game).ilike('category', '%single%');   // solo carte singole, niente buste o box
+    // ogni parola deve stare nel nome, nell'espansione o nel numero (es. "nico robin op09")
+    for (const w of words) qb = qb.or(`name.ilike.%${w}%,expansion.ilike.%${w}%,number.ilike.%${w}%`);
+    CATQ.set(k, qb.order('name').limit(60).then(({data, error}) => error ? [] : (data || [])).catch(() => []));
+  }
+  return CATQ.get(k);
+}
+/** nome da salvare per una stampa del catalogo: la versione (es. Alternate Art) va tra parentesi, come nel listino */
+const catName = r => r.version && !fold(r.name).includes(fold(r.version)) ? `${r.name} (${r.version})` : r.name;
 /** completa (in background) numero, rarità e immagine delle stampe del catalogo che non li hanno; true se ha imparato qualcosa */
 async function ctEnrich(game, prints){
   if (!sb || !S.user || !IMG_GAMES.includes(game)) return false;
@@ -2787,7 +2804,7 @@ function addCardForm(pre = {}){
       $('.acfsrc', b).textContent = url ? src || '' : ''; };
     const updPrev = async () => {
       const my = ++prevReq, g = curGame(), nm = clean(E('name').value), ex = clean(E('expansion').value);
-      const p = st.cm_id ? CM.byId.get(Number(st.cm_id)) : null, u0 = p ? productImg(g, p) : st.image;
+      const p = st.cm_id ? CM.byId.get(Number(st.cm_id)) : null, u0 = st.catImg || (p ? productImg(g, p) : null) || st.image;
       if (u0){ setPrev(u0, p ? 'immagine dal catalogo' : ''); return; }
       if (!nm){ setPrev(null); return; }
       if (!ex || !IMG_GAMES.includes(g) || !sb){ setPrev(null, ex ? 'Nessuna immagine per questa stampa' : 'Scegli l\'espansione per vedere l\'immagine'); return; }
@@ -2800,7 +2817,7 @@ function addCardForm(pre = {}){
     ['name', 'expansion', 'rarity'].forEach(n => { E(n).addEventListener('change', queuePrev); E(n).addEventListener('input', queuePrev); });
     E('game').addEventListener('change', queuePrev);
     if (E('name').value) queuePrev();
-    ['name', 'expansion'].forEach(n => E(n).addEventListener('input', () => { st.cm_id = null; if (!base) st.image = null; }));
+    ['name', 'expansion'].forEach(n => E(n).addEventListener('input', () => { st.cm_id = null; st.catImg = null; if (!base) st.image = null; }));
     E('name').addEventListener('input', () => { st.expEnriched = false; });
     let run2 = null;
     loadAbbr(curGame()); E('game').addEventListener('change', () => loadAbbr(curGame()));
@@ -2828,7 +2845,14 @@ function addCardForm(pre = {}){
         .map(x => ({label: x.name, subHtml: `<b class="acx">${esc(x.expansion)}</b> <span class="acr ${x.rarity ? '' : 'q'}" title="${esc(x.rarAll || '')}">${esc(x.rarity || (x.rarAll ? (x.rarAll.split(' / ').length > 2 ? x.rarAll.split(' / ').length + ' rarità possibili' : x.rarAll + ' ?') : 'rarità non indicata'))}</span>` + [x.code, x.variant && !x.variant.includes(x.rarity || '~') ? x.variant : '', SHOW_MKT && mktPrice(x.p) != null ? 'mercato ' + eur(mktPrice(x.p)) : ''].filter(Boolean).map(t => ' · ' + esc(t)).join(''),
           value: x.name, print: x, group: 'Catalogo Cardmarket · scrivi anche il set o il codice per restringere', img: productImg(g, x.p)}));
       if (cmn.length && cmn.every(x => x.print.fuzzy)) cmn.forEach(x => { x.group = 'Forse cercavi… (nome simile a quello scritto)'; });
-      cb([...local, ...cmn]);
+      // catalogo CardTrader: ogni stampa con la sua immagine, prima del listino Cardmarket
+      const cat = await catSearch(g, q);
+      if (fold(E('name').value) !== fIn && fold(E('name').value) !== fold(qIn)) return;
+      const catIds = new Set(cat.flatMap(r => r.cm_ids || []).map(Number));
+      const catItems = cat.filter(r => !local.some(l => keyOf(l.slot) === keyOf({game: g, expansion: r.expansion, name: catName(r), rarity: r.rarity || ''})))
+        .map(r => ({label: catName(r), subHtml: `<b class="acx">${esc(r.expansion)}</b> <span class="acr ${r.rarity ? '' : 'q'}">${esc(r.rarity || 'rarità non indicata')}</span>${r.number ? ' · ' + esc(r.number) : ''}`,
+          value: catName(r), cat: r, group: 'Catalogo CardTrader · con immagine', img: r.image_url || null}));
+      cb([...local, ...catItems, ...cmn.filter(x => !catIds.has(Number(x.print.p.id)))]);
       // numero, rarità e immagine da CardTrader per le stampe che nel catalogo non li hanno: poi ridisegna
       if (prints.length && await ctEnrich(g, prints) && fold(E('name').value) === fIn) { st.enriched = true; return run2(qIn, cb); }
       if (g === 'Magic' && q.length >= 2){
@@ -2846,8 +2870,17 @@ function addCardForm(pre = {}){
       }
       if (q.length >= 3 && !CM.idx[CM_GAMES[g]]){ const rem = await remoteNames(g, q); cb([...local, ...rem.slice(0, 12)]); }
     }, it => {
-      st.cm_id = null;
+      st.cm_id = null; st.catImg = null;
       if (it.lang && E('language').querySelector(`option[value="${it.lang}"]`)) E('language').value = it.lang;
+      else if (it.cat && st.qLang && E('language').querySelector(`option[value="${st.qLang}"]`)) E('language').value = st.qLang;
+      if (it.cat){   // stampa dal catalogo CardTrader: nome, espansione, rarità e immagine in un colpo
+        const r = it.cat;
+        E('name').value = catName(r); E('expansion').value = r.expansion || ''; E('rarity').value = r.rarity || '';
+        st.cm_id = (r.cm_ids || [])[0] || null; st.image = r.image_url || null; st.catImg = r.image_url || null; st.sets = null;
+        hint(); queuePrev();
+        setTimeout(() => (E('rarity').value ? E('qty') : E('rarity')).focus(), 50);
+        return;
+      }
       else if (st.qLang && E('language').querySelector(`option[value="${st.qLang}"]`)) E('language').value = st.qLang;
       if (it.slot || it.print){   // stampa precisa: compila nome, espansione e rarità
         const x = it.slot || it.print;
