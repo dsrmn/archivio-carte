@@ -1162,7 +1162,7 @@ function catSearch(game, q){
   return CATQ.get(k);
 }
 /** nome da salvare per una stampa del catalogo: la versione (es. Alternate Art) va tra parentesi, come nel listino */
-const catName = r => r.version && !fold(r.name).includes(fold(r.version)) ? `${r.name} (${r.version})` : r.name;
+const catName = r => { const n = clean(r.name), v = clean(r.version || ''); return v && !fold(n).includes(fold(v)) ? `${n} (${v})` : n; };
 /** completa (in background) numero, rarità e immagine delle stampe del catalogo che non li hanno; true se ha imparato qualcosa */
 async function ctEnrich(game, prints){
   if (!sb || !S.user || !IMG_GAMES.includes(game)) return false;
