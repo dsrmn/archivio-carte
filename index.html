@@ -545,6 +545,24 @@ a.panel.banner.img{border-color:#2d5fa0;background:linear-gradient(90deg,rgba(80
 .stat.ctt.g{--c:var(--green)}.stat.ctt.w{--c:var(--yellow)}.stat.ctt.r{--c:var(--red)}
 .ctopts{display:flex;flex-direction:column;gap:8px;margin:6px 0 4px}.ctopts label{display:flex;gap:8px;align-items:center}
 .prog{height:10px;background:var(--inp);border-radius:5px;overflow:hidden}.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--neon),var(--blue))}
+
+/* migliorie grafiche (dicembre 2026) */
+.show-mi{display:none}@media (max-width:760px){.show-mi{display:inline}}
+.msub{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.3}.msub b{color:var(--text)}
+.shelfw{position:relative}
+.shelfw .shelf{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}
+.shelfw .shelf.at-end{-webkit-mask-image:none;mask-image:none}
+.shnav{position:absolute;top:70px;z-index:2;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:rgba(11,8,32,.88);color:var(--text);font-size:18px;line-height:1;cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.shnav:hover{border-color:var(--blue);color:var(--blue)}.shnav.l{left:-10px}.shnav.r{right:-10px}.shnav[hidden]{display:none}
+.game .gsaldo{display:flex;gap:6px;align-items:baseline}.game .gsaldo .muted{font-size:11.5px}
+.t th.srt{cursor:pointer;user-select:none;white-space:nowrap}.t th.srt:hover{color:var(--text)}.t th.srt.on::after{content:' ▲';font-size:10px}.t th.srt.on.desc::after{content:' ▼'}
+.exthumb{display:flex;align-items:center;gap:10px}
+.prints .gcard .m{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+@media (max-width:760px){
+  .shnav{display:none}
+  .games{grid-template-columns:1fr;gap:8px}.game{min-height:0;padding:10px 12px}
+  .pagehead.cardhead .btn{flex:1 1 calc(50% - 6px);justify-content:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 </style>
 </head>
 <body>
@@ -2294,6 +2312,31 @@ function lotTiles(k){
 }
 /* carta come tessera con immagine (Home e griglia) */
 const FOIL_RE = /secret|ultra|ultimate|starlight|ghost|collector|quarter|platinum|prismatic|illustration|special art|hyper|gold/i;
+/** scaffale orizzontale con frecce (da computer) e sfumatura sul bordo quando c'è altro da scorrere */
+const shelfHtml = inner => `<div class="shelfw"><button type="button" class="shnav l" data-shnav="-1" aria-label="Indietro" hidden>‹</button><div class="shelf">${inner}</div><button type="button" class="shnav r" data-shnav="1" aria-label="Avanti">›</button></div>`;
+function shelfInit(root = document){
+  $$('.shelfw', root).forEach(w => {
+    const sh = $('.shelf', w), l = $('.shnav.l', w), r = $('.shnav.r', w);
+    const upd = () => { const end = sh.scrollLeft + sh.clientWidth >= sh.scrollWidth - 4; l.hidden = sh.scrollLeft <= 4; r.hidden = end; sh.classList.toggle('at-end', end); };
+    sh.addEventListener('scroll', upd, {passive: true}); upd();
+    [l, r].forEach(b => b.onclick = e => { e.preventDefault(); sh.scrollBy({left: Number(b.dataset.shnav) * Math.max(240, sh.clientWidth - 140), behavior: 'smooth'}); });
+  });
+}
+/** intestazioni cliccabili per ordinare una tabella già disegnata (numeri, testo); ricorda l'ultima scelta */
+function sortableTable(tab, key){
+  if (!tab) return;
+  const ths = $$('th[data-s]', tab), tb = $('tbody', tab);
+  const apply = (i, dir) => {
+    const th = ths[i], col = [...th.parentNode.children].indexOf(th), num = th.dataset.s === 'n';
+    const rows = [...tb.rows].sort((a, b) => { const x = a.cells[col].dataset.v ?? a.cells[col].textContent, y = b.cells[col].dataset.v ?? b.cells[col].textContent;
+      return dir * (num ? (Number(x) || 0) - (Number(y) || 0) : String(x).localeCompare(String(y), 'it', {sensitivity: 'base'})); });
+    rows.forEach(r => tb.appendChild(r));
+    ths.forEach(t => t.classList.remove('on', 'desc')); th.classList.add('on'); if (dir < 0) th.classList.add('desc');
+    try { localStorage.setItem(key, JSON.stringify([i, dir])); } catch {}
+  };
+  ths.forEach((th, i) => { th.classList.add('srt'); th.title = 'Ordina'; th.onclick = () => apply(i, th.classList.contains('on') && !th.classList.contains('desc') ? -1 : th.dataset.s === 'n' && !th.classList.contains('on') ? -1 : 1); });
+  try { const [i, dir] = JSON.parse(localStorage.getItem(key) || 'null') || []; if (ths[i]) apply(i, dir); } catch {}
+}
 const gcardHtml = (c, {qty = null, sub = '', check = false} = {}) => `<a class="gcard ${FOIL_RE.test(c.rarity || '') ? 'foil' : ''} ${check && SEL.has(c.id) ? 'sel' : ''} ${PV.on && PV.changes.has(c.id) ? 'pvnew' : ''}" href="#/c/${c.id}" data-cimg="${c.id}">
   <div class="cimg"><div class="imgslot" style="width:100%;height:100%;display:grid;place-items:center">${bigImgHtml(c)}</div></div>
   ${qty != null ? `<span class="qty">×${qty}</span>` : ''}${check ? `<input type="checkbox" class="gck" data-ck="${c.id}" ${SEL.has(c.id) ? 'checked' : ''} title="Seleziona">` : ''}
@@ -2341,19 +2384,20 @@ function pageHome(app){
     ${contiTiles(conti())}
     ${(() => { const rc = recentCards(14); if (rc.length < 3) return '';
       return `<div class="panel"><div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><h2 style="margin:0">Ultime aggiunte</h2><a class="small" href="#/collezione?vista=griglia">Vedi tutte in griglia</a></div>
-        <div class="shelf">${rc.map(c => { const st = cardStats(c.id); return gcardHtml(c, {qty: st.avail, sub: esc(c.expansion || '')}); }).join('')}</div></div>`; })()}
+        ${shelfHtml(rc.map(c => { const st = cardStats(c.id); return gcardHtml(c, {qty: st.avail, sub: esc(c.expansion || '')}); }).join(''))}</div>`; })()}
     <div class="panel"><h2>Giochi</h2><div class="games">
       ${IX.games.map(g => { const gt = totals(g); const ex = new Set([...S.cards.values()].filter(c => c.game === g).map(c => c.expansion)).size;
-        return `<a class="game" href="#/g/${enc(g)}"><div class="gicon ${gameCls(g)}">${esc(gameAbbr(g))}</div><div><b>${esc(g)}</b><div class="small muted">${gt.avail} copie · ${ex} espansioni</div><div class="small">${signEur(gt.net - gt.spent)}</div></div></a>`; }).join('')}
+        return `<a class="game" href="#/g/${enc(g)}"><div class="gicon ${gameCls(g)}">${esc(gameAbbr(g))}</div><div><b>${esc(g)}</b><div class="small muted">${gt.avail} copie · ${ex} espansioni</div><div class="small gsaldo" title="Incassato netto meno il costo di carte e lotti di questo gioco">${signEur(gt.net - gt.spent)} <span class="muted">saldo</span></div></div></a>`; }).join('')}
     </div></div>
     <div class="panel flush"><div class="panel-h"><h2>Attività recente</h2></div>
-      ${ev.length ? `<div class="tw"><table class="t"><thead><tr><th>Data</th><th>Tipo</th><th>Carta</th><th class="hide-m">Espansione</th><th>Q.tà</th><th class="right">Prezzo</th></tr></thead><tbody>
-      ${ev.slice(0, 12).map(e => `<tr><td class="nowrap">${fdate(e.d)}</td><td>${e.kind === 'v' ? '<span class="b st-d">Vendita</span>' : '<span class="b buy">Acquisto</span>'}</td>
-        <td><a class="cname" href="#/c/${e.card.id}">${esc(e.card.name)}</a></td><td class="hide-m muted">${esc(e.card.expansion || '—')}</td><td>${e.c.qty}</td>
+      ${ev.length ? `<div class="tw"><table class="t acttab"><thead><tr><th>Data</th><th>Tipo</th><th class="tc hide-m"></th><th>Carta</th><th class="hide-m">Espansione</th><th>Q.tà</th><th class="right">Prezzo</th></tr></thead><tbody>
+      ${ev.slice(0, 12).map(e => `<tr><td class="nowrap">${fdate(e.d)}</td><td>${e.kind === 'v' ? '<span class="b st-d" title="Vendita"><span class="hide-m">Vendita</span><span class="show-mi">V</span></span>' : '<span class="b buy" title="Acquisto"><span class="hide-m">Acquisto</span><span class="show-mi">A</span></span>'}</td>
+        <td class="tc hide-m">${thumbHtml(e.card)}</td><td><a class="cname" href="#/c/${e.card.id}">${esc(e.card.name)}</a><div class="msub show-m">${esc(e.card.expansion || '—')}</div></td><td class="hide-m muted">${esc(e.card.expansion || '—')}</td><td>${e.c.qty}</td>
         <td class="right nowrap">${e.kind === 'v' ? eur(e.c.sell_price) : e.c.lot_id ? '<span class="b lotb">lotto</span>' : eur((e.c.buy_price || 0) * e.c.qty)}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="empty">Ancora nessuna carta. Inizia con <a href="#" data-act="addCard">Aggiungi carta</a> o <a href="#/dati">importa il tuo Excel</a>.</div>`}
     </div>`;
   queueImages(recentCards(14).map(c => c.id));
+  shelfInit(app);
 }
 
 /* ===================== GIOCO → ESPANSIONI ===================== */
@@ -2361,8 +2405,9 @@ function pageGame(app, game){
   const cards = [...S.cards.values()].filter(c => c.game === game);
   const ex = new Map();
   for (const c of cards){
-    const e = ex.get(c.expansion) || {name: c.expansion, cards: 0, avail: 0, sold: 0, earned: 0};
+    const e = ex.get(c.expansion) || {name: c.expansion, cards: 0, avail: 0, sold: 0, earned: 0, pic: null, picQ: -1};
     const st = cardStats(c.id); e.cards++; e.avail += st.avail; e.sold += st.sold; e.earned += st.earned; ex.set(c.expansion, e);
+    if (imgUrlOf(c) && st.avail > e.picQ){ e.pic = c; e.picQ = st.avail; }   // miniatura: la carta con più copie che ha un'immagine
   }
   const list = [...ex.values()].sort((a, b) => a.name.localeCompare(b.name, 'it'));
   app.innerHTML = `
@@ -2371,10 +2416,11 @@ function pageGame(app, game){
       <button class="btn pri" data-act="addCard" data-game="${esc(game)}">＋ Aggiungi carta</button></div>
     ${contiTiles(conti(game), game)}
     <div class="panel flush"><div class="panel-h"><h2>Espansioni</h2><div class="grow"></div><input class="inp" id="exf" placeholder="Filtra espansioni…" style="max-width:240px"></div>
-    ${list.length ? `<div class="tw"><table class="t" id="extab"><thead><tr><th>Espansione</th><th class="right">Carte</th><th class="right">Disponibili</th><th class="right">Vendute</th><th class="right hide-m">Incassato</th></tr></thead><tbody>
-      ${list.map(e => `<tr data-f="${esc(fold(e.name))}"><td><a class="cname" href="#/g/${enc(game)}/${enc(e.name)}">${esc(e.name || '(senza espansione)')}</a></td><td class="right">${e.cards}</td><td class="right">${e.avail}</td><td class="right">${e.sold}</td><td class="right hide-m">${eur(e.earned)}</td></tr>`).join('')}
+    ${list.length ? `<div class="tw"><table class="t" id="extab"><thead><tr><th class="tc"></th><th data-s="t">Espansione</th><th class="right" data-s="n">Carte</th><th class="right" data-s="n">Disponibili</th><th class="right" data-s="n">Vendute</th><th class="right hide-m" data-s="n">Incassato</th></tr></thead><tbody>
+      ${list.map(e => `<tr data-f="${esc(fold(e.name))}"><td class="tc">${e.pic ? thumbHtml(e.pic) : `<span class="thumb"><i class="${gameCls(game)}">${esc(gameAbbr(game))}</i></span>`}</td><td data-v="${esc(e.name)}"><a class="cname" href="#/g/${enc(game)}/${enc(e.name)}">${esc(e.name || '(senza espansione)')}</a></td><td class="right" data-v="${e.cards}">${e.cards}</td><td class="right" data-v="${e.avail}">${e.avail}</td><td class="right" data-v="${e.sold}">${e.sold}</td><td class="right hide-m" data-v="${e.earned}">${eur(e.earned)}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty">Nessuna carta di ${esc(game)} nell'archivio.</div>`}</div>`;
   const f = $('#exf'); f && f.addEventListener('input', () => { const v = fold(f.value); $$('#extab tbody tr').forEach(tr => tr.style.display = tr.dataset.f.includes(v) ? '' : 'none'); });
+  sortableTable($('#extab'), 'cardarchive.sort.exp');
 }
 
 /* ===== tabella carte riusabile ===== */
@@ -2382,7 +2428,7 @@ function cardRowsTable(cards, {showGame = false, showExp = true} = {}){
   if (!cards.length) return `<div class="empty">Nessuna carta trovata.</div>`;
   queueImages(cards.slice(0, 150).map(x => x.c.id));
   return `<div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th>${showExp ? '<th class="hide-m">Espansione</th>' : ''}<th>Rarità</th>${showGame ? '<th class="hide-m">Gioco</th>' : ''}<th class="hide-m">Condizioni</th><th class="right">Disp.</th><th class="right">Vend.</th><th class="right hide-m">Acq. medio</th><th class="right hide-m">Vend. medio</th>${SHOW_MKT ? '<th class="right">Mercato</th>' : ''}</tr></thead><tbody>
-  ${cards.map(({c, st}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td>${showExp ? `<td class="hide-m muted">${esc(c.expansion || '—')}</td>` : ''}<td>${rarB(c.rarity)}</td>
+  ${cards.map(({c, st}) => `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a><div class="msub show-m">${showExp ? esc(c.expansion || '—') + ' · ' : ''}<b>${st.avail}</b> disp. · ${st.sold} vend.</div></td>${showExp ? `<td class="hide-m muted">${esc(c.expansion || '—')}</td>` : ''}<td>${rarB(c.rarity)}</td>
     ${showGame ? `<td class="hide-m">${esc(c.game)}</td>` : ''}<td class="hide-m">${st.conds.map(condB).join(' ')} ${availLangs(c.id).map(l => langB(l, c.game)).join(' ')}</td><td class="right"><b>${st.avail}</b></td><td class="right">${st.sold}</td>
     <td class="right hide-m">${eur(st.avgBuy)}</td><td class="right hide-m">${eur(st.avgSell)}</td>${SHOW_MKT ? `<td class="right nowrap">${mktCell(c)}</td>` : ''}</tr>`).join('')}
   </tbody></table></div>`;
@@ -2608,12 +2654,12 @@ function drawColl(){
     drawSelBar(); return;
   }
   $('#ctab').innerHTML = !slice.length ? `<div class="empty">Nessuna carta trovata.</div>` : `<div class="tw"><table class="t"><thead><tr><th class="ck"><input type="checkbox" id="ckall" title="Seleziona tutta la pagina" ${slice.length && slice.every(x => SEL.has(x.c.id)) ? 'checked' : ''}></th><th class="tc"></th>
-    ${th('name', 'Carta')}${th('exp', 'Espansione', 'hide-m')}${th('rar', 'Rarità')}${F.game ? '' : th('game', 'Gioco', 'hide-m')}<th class="hide-m">Condizioni</th>
-    ${th('avail', 'Disp.', 'right')}${th('sold', 'Vend.', 'right')}${th('buy', 'Acq. medio', 'right hide-m')}${th('sell', 'Vend. medio', 'right hide-m')}${SHOW_MKT ? th('mkt', 'Mercato', 'right hide-m') : ''}${th('ask', 'In vendita a', 'right')}</tr></thead><tbody>
-    ${slice.map(({c, st, ask, askN}) => `<tr class="${SEL.has(c.id) ? 'sel' : ''}"><td class="ck"><input type="checkbox" data-ck="${c.id}" ${SEL.has(c.id) ? 'checked' : ''}></td><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a></td><td class="hide-m muted">${esc(c.expansion || '—')}</td><td>${rarB(c.rarity)}</td>
-      ${F.game ? '' : `<td class="hide-m nowrap">${esc(c.game)}</td>`}<td class="hide-m">${st.conds.map(condB).join(' ')} ${availLangs(c.id).map(l => langB(l, c.game)).join(' ')}</td><td class="right"><b>${st.avail}</b></td><td class="right">${st.sold}</td>
+    ${th('name', 'Carta')}${th('exp', 'Espansione', 'hide-m')}${th('rar', 'Rarità', 'hide-m')}${F.game ? '' : th('game', 'Gioco', 'hide-m')}<th class="hide-m">Condizioni</th>
+    ${th('avail', 'Disp.', 'right')}${th('sold', 'Vend.', 'right hide-m')}${th('buy', 'Acq. medio', 'right hide-m')}${th('sell', 'Vend. medio', 'right hide-m')}${SHOW_MKT ? th('mkt', 'Mercato', 'right hide-m') : ''}${th('ask', 'In vendita a', 'right hide-m')}</tr></thead><tbody>
+    ${slice.map(({c, st, ask, askN}) => `<tr class="${SEL.has(c.id) ? 'sel' : ''}"><td class="ck"><input type="checkbox" data-ck="${c.id}" ${SEL.has(c.id) ? 'checked' : ''}></td><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a><div class="msub show-m">${c.rarity ? rarB(c.rarity) + ' ' : ''}${esc(c.expansion || '—')}${ask != null ? ` · in vendita ${askN > 1 ? 'da ' : 'a '}<b>${eur(ask)}</b>` : ''}${vtListed(c.id) ? ' · <span class="b vt">Vinted</span>' : ''}</div></td><td class="hide-m muted">${esc(c.expansion || '—')}</td><td class="hide-m">${rarB(c.rarity)}</td>
+      ${F.game ? '' : `<td class="hide-m nowrap">${esc(c.game)}</td>`}<td class="hide-m">${st.conds.map(condB).join(' ')} ${availLangs(c.id).map(l => langB(l, c.game)).join(' ')}</td><td class="right"><b>${st.avail}</b></td><td class="right hide-m">${st.sold}</td>
       <td class="right hide-m">${eur(st.avgBuy)}</td><td class="right hide-m">${eur(st.avgSell)}</td>${SHOW_MKT ? `<td class="right nowrap hide-m">${mktCell(c)}</td>` : ''}
-      <td class="right nowrap">${vtListed(c.id) ? '<span class="b vt" title="Pubblicata su Vinted">Vinted</span> ' : ''}${ask != null ? `${askN > 1 ? '<span class="small muted">da</span> ' : ''}<b>${eur(ask)}</b>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+      <td class="right nowrap hide-m">${vtListed(c.id) ? '<span class="b vt" title="Pubblicata su Vinted">Vinted</span> ' : ''}${ask != null ? `${askN > 1 ? '<span class="small muted">da</span> ' : ''}<b>${eur(ask)}</b>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
     </tbody></table></div>
     ${pager}`;
   queueImages(slice.map(x => x.c.id));
@@ -2647,6 +2693,16 @@ function lineChart(series){
     <div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`;
 }
 const dpt = d => new Date(d + 'T12:00:00').getTime();
+/** le altre stampe della stessa carta che hai nell'archivio (stesso gioco e nome, altra espansione o rarità) */
+function otherPrintsPanel(c){
+  const bn = fold(baseName(c.name)); if (!bn) return '';
+  const list = [...S.cards.values()].filter(x => x.id !== c.id && x.game === c.game && fold(baseName(x.name)) === bn)
+    .map(x => ({x, st: cardStats(x.id)})).sort((a, b) => b.st.avail - a.st.avail || (a.x.expansion || '').localeCompare(b.x.expansion || '', 'it'));
+  if (!list.length) return '';
+  const tot = sum(list, y => y.st.avail);
+  return `<div class="panel prints"><div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px;flex-wrap:wrap"><h2 style="margin:0">Altre stampe nel tuo archivio</h2><span class="small muted">${list.length} ${list.length === 1 ? 'stampa' : 'stampe'} · ${tot} ${tot === 1 ? 'copia disponibile' : 'copie disponibili'}</span></div>
+    ${shelfHtml(list.map(({x, st}) => gcardHtml(x, {qty: st.avail, sub: esc(x.expansion || '—')})).join(''))}</div>`;
+}
 function pageCard(app, id){
   const c = S.cards.get(id);
   if (!c){ app.innerHTML = `<div class="panel empty">Carta non trovata (forse è stata unita o eliminata). <a href="#/collezione">Vai alla collezione</a></div>`; return; }
@@ -2662,7 +2718,7 @@ function pageCard(app, id){
   const attrs = x => `${condB(x.condition)} ${x.language ? `${langB(x.language, c.game)}` : ''} ${x.edition ? `<span class="small muted">${esc(x.edition)}</span>` : ''}`;
   app.innerHTML = `
     <div class="crumbs"><a href="#/">Home</a> › <a href="#/g/${enc(c.game)}">${esc(c.game)}</a> › <a href="#/g/${enc(c.game)}/${enc(c.expansion)}">${esc(c.expansion || '(senza espansione)')}</a> › <b>${esc(c.name)}</b></div>
-    <div class="pagehead"><div class="grow"><h1>${nameHtml(c.name)}</h1><div class="muted">${esc(c.expansion || '—')} ${rarB(c.rarity)}</div></div>
+    <div class="pagehead cardhead"><div class="grow"><h1>${nameHtml(c.name)}</h1><div class="muted">${esc(c.expansion || '—')} ${rarB(c.rarity)}</div></div>
       ${CM_GAMES[c.game] ? `<a class="btn cmlink" href="${esc(cmUrl(c, cmFor(c)))}" target="_blank" rel="noopener" title="${cmFor(c) ? 'Apri questa carta su Cardmarket' : 'Cerca su Cardmarket'}">${cmFor(c) ? 'Vedi su Cardmarket ↗' : 'Cerca su Cardmarket ↗'}</a>` : ''}
       <button class="btn" data-act="editCard" data-id="${c.id}">✎ Modifica</button>
       <button class="btn dan" data-act="delCard" data-id="${c.id}">Elimina</button>
@@ -2685,6 +2741,7 @@ function pageCard(app, id){
         <div class="chart" style="flex:2 1 340px"><h3 style="margin-bottom:6px">Andamento prezzi</h3>${chart}</div>
       </div>
     </div></div>
+    ${otherPrintsPanel(c)}
     ${cmPanel(c)}
     <div class="panel flush"><div class="panel-h"><h2>Copie disponibili</h2><span class="muted">${st.avail}</span></div>
       ${av.length ? `<div class="tw"><table class="t"><thead><tr><th>Q.tà</th><th>Condizione / lingua</th><th>Acquistata</th><th class="right">Costo</th><th class="right">In vendita a</th><th class="hide-m">Note</th><th></th></tr></thead><tbody>
@@ -2711,7 +2768,8 @@ function pageCard(app, id){
         </tbody></table></div>` : `<div class="empty">Nessun acquisto con data.</div>`}
       </div>
     </div>`;
-  queueImages([id]);
+  queueImages([id, ...[...S.cards.values()].filter(x => x.id !== id && x.game === c.game && fold(baseName(x.name)) === fold(baseName(c.name))).slice(0, 30).map(x => x.id)]);
+  shelfInit(app);
 }
 
 /* ===================== FORM: aggiungi carta ===================== */
@@ -3682,8 +3740,8 @@ function pageStats(app){
       <div class="panel" style="flex:1 1 340px"><h2>Quanto ci metti a vendere</h2><div class="small muted" style="margin:2px 0 10px">Dal giorno dell'acquisto a quello della vendita, per copia${s.held.length < s.qty ? ` (${s.qty - s.held.length} senza date)` : ''}.</div>
         ${s.buckets.map(b => `<div class="hrow"><span>${b.l}</span>${hbar(b.n, maxB)}<b>${b.n}</b><span class="small muted">${s.held.length ? pctTxt(b.n / s.held.length * 100) : ''}</span></div>`).join('')}
         ${s.availAge != null ? `<div class="small muted" style="margin-top:10px">Le carte ancora disponibili sono in magazzino da ${daysTxt(s.availAge)} in media.</div>` : ''}</div>
-      <div class="panel flush" style="flex:1 1 380px"><div class="panel-h"><h2>Carte vendute più spesso</h2></div><div class="tw"><table class="t"><thead><tr><th>Carta</th><th class="right">Vendute</th><th class="right">Incassato</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
-        ${topCards.map(g => { const c = S.cards.get(g.k); return `<tr><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a><div class="small muted">${esc(c.expansion || '')}</div></td><td class="right"><b>${g.qty}</b></td><td class="right">${eur(g.net)}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`; }).join('')}
+      <div class="panel flush" style="flex:1 1 380px"><div class="panel-h"><h2>Carte vendute più spesso</h2></div><div class="tw"><table class="t"><thead><tr><th class="tc"></th><th>Carta</th><th class="right">Vendute</th><th class="right">Incassato</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
+        ${topCards.map(g => { const c = S.cards.get(g.k); return `<tr><td class="tc">${thumbHtml(c)}</td><td><a class="cname" href="#/c/${c.id}">${nameHtml(c.name)}</a><div class="small muted">${esc(c.expansion || '')}</div></td><td class="right"><b>${g.qty}</b></td><td class="right">${eur(g.net)}</td><td class="right hide-m">${daysTxt(g.avgDays)}</td></tr>`; }).join('')}
       </tbody></table></div></div>
     </div>
     ${!SG && games.length > 1 ? `<div class="panel flush"><div class="panel-h"><h2>Per gioco</h2></div><div class="tw"><table class="t"><thead><tr><th>Gioco</th><th class="right">Vendute</th><th class="right hide-m">Lordo</th><th class="right">Incassato</th><th class="right">Margine singole</th><th class="right hide-m">Resa</th><th class="right hide-m">Tempo medio</th></tr></thead><tbody>
