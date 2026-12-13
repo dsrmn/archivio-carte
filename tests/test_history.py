@@ -25,9 +25,12 @@ with sync_playwright() as p:
         check(h == {'avail':3,'bought':6,'sold':4,'buys':2,'sales':3,'avgBuy':2,'avgSell':4.25,'income':17.3,'margin':6.5,'noCost':1}, f'{tag}: totals for all versions incl. deleted-card sale')
         ev("showCard(_a)"); pg.wait_for_timeout(200)
         t = pg.inner_text('.mwrap .hist')
-        for s in ['Storico della carta','tutte le 2 versioni','Comprate','Acquisti · 6 copie','Vendite · 4 copie','2,00 € cad.','Lotto: Lotto Fiera (50,00 € il lotto)','da Cardmarket','mario88 · Consegnato','sul lotto','costo ?','+6,50 €','commissioni e spedizione −1,50 €','netto 10,50 €']:
+        for s in ['Storico della carta','tutte le 2 versioni','Comprate','Acquisti · 6 copie','Vendite · 4 copie','Lotto Fiera (50,00 € il lotto)','da Cardmarket','mario88 · Consegnato','sul lotto','costo ?','+6,50 €','commissioni e spedizione −1,50 €','netto 10,50 €']:
             check(s.lower() in t.replace('\u00a0',' ').lower(), f'{tag}: shows "{s}"')
         check(pg.query_selector('.mwrap .hchart svg') is not None and len(pg.query_selector_all('.mwrap .hchart circle')) == 4, f'{tag}: price chart with 4 points')
+        paid = pg.eval_on_selector_all('.mwrap .hpaid .big', 'els => els.map(e => [e.textContent.replace(/\\u00a0/g, " "), parseFloat(getComputedStyle(e).fontSize)])')
+        print('   ', paid)
+        check(['2,00 €', 20.0] in [list(x) for x in paid] and any(x[0] == 'Lotto' for x in paid), f'{tag}: paid price big on the right')
         check(pg.query_selector('.mwrap .hrow.cur') is not None, f'{tag}: current version highlighted')
         pg.click('.mwrap .hrow[data-act=card]')
         check(ev("topModal()._cardId") == ev("_b"), f'{tag}: tap a purchase opens that version')

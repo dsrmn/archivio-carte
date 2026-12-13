@@ -302,6 +302,7 @@ input[type=email],input[type=password]{width:100%;background:var(--bg);border:1p
 .hk{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
 .hk .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.hk .v{font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hrow{grid-template-columns:minmax(0,1fr) auto !important}.hrow .st{margin-top:2px;white-space:normal;overflow:visible}.hrow.cur{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
+.hpaid{text-align:right;white-space:nowrap}.hpaid .big{font-size:20px;font-weight:800;line-height:1.1}
 .hchart{max-width:520px}.hchart svg{width:100%;height:auto;display:block}.hleg{display:flex;gap:14px;font-size:12px;color:var(--mut)}.hleg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 @media (max-width:820px){.hkv{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.hk{padding:6px 9px}.hk .l{font-size:10px}}
 /* ---- telefono: correzioni d'uso ---- */
@@ -1041,8 +1042,8 @@ function cardHistoryHtml(key, focusId){
     return `<div class="srow hrow ${c.id === focusId && many ? 'cur' : ''}" ${c.id !== focusId ? `data-act="card" data-id="${esc(c.id)}"` : ''}><div style="min-width:0">
       <div class="nm">${fmtD(b.date)} · ${b.qty}×</div>
       <div class="st"><span class="chips" style="display:inline-flex">${ver(c)}</span></div>
-      <div class="st">${l ? `📦 Lotto: ${esc(l.desc)} (${money(l.total)} il lotto)` : c.buy != null ? `${money(c.buy)} cad.${b.qty > 1 ? ' · ' + money(r2(c.buy * b.qty)) + ' in tutto' : ''}` : 'prezzo d’acquisto non indicato'}${c.buySrc && !(l && /^lott/i.test(c.buySrc)) ? ' · da ' + esc(c.buySrc) : ''}</div></div>
-      <div class="amt small">${b.left ? `<div class="pos">${b.left} disp.</div>` : ''}${b.sold ? `<div class="dim">${b.sold} vend.</div>` : ''}</div></div>`; };
+      <div class="st">${[l ? `📦 ${esc(l.desc)} (${money(l.total)} il lotto)` : '', c.buySrc && !(l && /^lott/i.test(c.buySrc)) ? 'da ' + esc(c.buySrc) : ''].filter(Boolean).join(' · ')}${(l || c.buySrc) && (b.left || b.sold) ? ' · ' : ''}${b.left ? `<span class="pos">${b.left} disp.</span>` : ''}${b.left && b.sold ? ' · ' : ''}${b.sold ? `<span class="dim">${b.sold} vend.</span>` : ''}</div></div>
+      <div class="amt hpaid">${l ? `<div class="big">Lotto</div><div class="small dim">quota nel lotto</div>` : c.buy != null ? `<div class="big">${money(c.buy)}</div><div class="small dim">${b.qty > 1 ? 'cad. · ' + money(r2(c.buy * b.qty)) + ' in tutto' : 'pagata'}</div>` : `<div class="big dim">—</div><div class="small dim">non indicato</div>`}</div></div>`; };
   const saleRow = x => { const c = x.cardId ? db.cards.find(y => y.id === x.cardId) : null, sn = c || x.snap, o = x.order ? orderById(x.order) : null;
     const extra = r2(x.fee + x.shipOut);
     return `<div class="srow hrow" data-act="saleEdit" data-id="${esc(x.id)}"><div style="min-width:0">
