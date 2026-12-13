@@ -3,7 +3,7 @@
 Ogni file stampa 'FAILS N' alla fine: il comando fallisce se un test fallisce o va in errore."""
 import os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
-SUITES = ['test_app.py', 'test_sales.py', 'test_lots.py', 'test_edge.py', 'test_sync.py', 'test_import_old.py', 'test_files.py', 'test_vetrina.py']
+SUITES = ['test_app.py', 'test_sales.py', 'test_lots.py', 'test_edge.py', 'test_sync.py', 'test_import_old.py', 'test_files.py', 'test_vetrina.py', 'test_stats.py']
 bad = []
 # logica della funzione Supabase ct-archivio (TypeScript, con tsx)
 import shutil

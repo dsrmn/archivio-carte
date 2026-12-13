@@ -106,7 +106,10 @@ textarea{resize:vertical;min-height:70px}
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .toolbar select{width:auto}
 .count{color:var(--mut)}
-.seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+.hrow{display:grid;grid-template-columns:96px minmax(0,1fr) 36px 40px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.mbar{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden;min-width:40px}.mbar i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:99px}
+.age{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;white-space:nowrap}
 .seg button{background:var(--bg);border:0;padding:6px 10px;color:var(--mut)}
 .seg button.on{background:var(--panel2);color:var(--tx)}
 .fbtn{display:none}
@@ -369,7 +372,7 @@ const ui = {
   store:{id:null, page:1, boxPage:1}, highlight:null,
   org:{game:'', coll:true, sale:true, unplaced:true, others:false, targets:null, keys:['game','set','code'], newPage:false},
   plan:null, done:new Set(), imgJob:false,
-  reg:{year: new Date().getFullYear(), month: 0, plat: '', list: 'sales', limit: 60, page: 'reg', ost: ''}
+  reg:{year: new Date().getFullYear(), month: 0, plat: '', list: 'sales', limit: 60, page: 'reg', ost: '', sg: '', stM: 6, stG: '', stSort: 'val'}
 };
 
 function emptyDb(){ return {v:2, cards:[], storages:[], sales:[], expenses:[], lots:[], orders:[], undo:null, settings:{sale:defaultSaleSettings()}}; }
@@ -671,6 +674,7 @@ function viewHome(){
   if(!db.storages.length) alerts += `<div class="alert">📚 <div class="spacer"><b>Nessun contenitore</b><div class="small mut">Crea un raccoglitore o una scatola per tenere traccia di dove sono le carte.</div></div><button class="btn sm" data-act="storeNew">Crea</button></div>`;
   const nShipH = db.orders.filter(o => o.status === 'da_spedire').length, nPayH = db.orders.filter(o => o.status === 'da_pagare').length;
   if(nShipH || nPayH) alerts += `<div class="alert warn">📦 <div class="spacer"><b>${nShipH ? plural(nShipH, 'ordine da spedire', 'ordini da spedire') : ''}${nShipH && nPayH ? ' · ' : ''}${nPayH ? plural(nPayH, 'ordine da pagare', 'ordini da pagare') : ''}</b><div class="small mut">Segnali come spediti quando li porti in posta.</div></div><button class="btn sm" data-act="goOrders">Apri</button></div>`;
+  { const st6 = staleList(6, ''); const q6 = st6.reduce((t, x) => t + x.c.qty, 0); if(q6) alerts += `<div class="alert">⏳ <div class="spacer"><b>${plural(q6, 'copia ferma', 'copie ferme')} da più di 6 mesi</b><div class="small mut">Valuta se ribassarle o venderle in blocco.</div></div><button class="btn sm" data-act="goStale">Giacenze</button></div>`; }
   if(V.newCount) alerts += `<div class="alert warn">🛍️ <div class="spacer"><b>${plural(V.newCount, 'nuova richiesta', 'nuove richieste')} dalla vetrina</b></div><button class="btn sm" data-act="goVetrina">Apri</button></div>`;
   if(noImg) alerts += `<div class="alert">🖼️ <div class="spacer"><b>${plural(noImg, 'carta senza immagine', 'carte senza immagine')}</b><div class="small mut">${sbSession ? 'Dal catalogo CardTrader, per espansione e rarità.' : 'Accedi al catalogo CardTrader (sezione Backup) per immagini esatte.'}</div></div><button class="btn sm" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>Trova</button></div>`;
   if(!alerts) alerts = `<div class="alert ok">✅ <div class="spacer"><b>Tutto in ordine</b><div class="small mut">Ogni carta ha il suo posto, nessun conflitto.</div></div></div>`;
@@ -1474,9 +1478,11 @@ function viewSales(){
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   const top = `<div class="row" style="margin-bottom:12px"><div><h1>Vendite e registri</h1><div class="mut">Ordini e spedizioni, incassi, costi e guadagni per mese, anno e piattaforma.</div></div><span class="spacer"></span>
     <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="lotNew">📦 Lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
-  <div class="seg" style="margin-bottom:14px"><button class="${R.page !== 'ord' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">📦 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button></div>`;
+  <div class="seg" style="margin-bottom:14px"><button class="${R.page !== 'ord' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">📦 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button><button class="${R.page === 'stat' ? 'on' : ''}" data-act="regPage" data-p="stat">📈 Statistiche</button><button class="${R.page === 'stale' ? 'on' : ''}" data-act="regPage" data-p="stale">⏳ Giacenze</button></div>`;
   if(R.page === 'ord') return top + viewOrders();
   if(R.page === 'vet') return top + viewVetrina();
+  if(R.page === 'stat') return top + viewStats();
+  if(R.page === 'stale') return top + viewStale();
   return top + `
   <div class="row">
     <select data-rg="year" style="width:auto">${years.map(y => `<option value="${y}" ${y === R.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
@@ -1751,6 +1757,90 @@ async function ctRun(action, apply){
   openModal(`<div class="mh"><h2>${action === 'collega' ? 'Collega le inserzioni CardTrader' : 'Vendite CardTrader'}</h2><button class="x" data-act="close">×</button></div>
   <div class="mb stack"><div>${esc(res.summary || '')}</div>${list ? `<div class="tbl"><table style="min-width:520px"><tr><th>Carta</th><th>Dettagli</th><th>Esito</th></tr>${list}</table></div>` : ''}<div class="small dim">Questa è un'anteprima: niente è stato cambiato.</div></div>
   <div class="mf"><button class="btn pri" data-act="ctApply" data-a="${action}" ${res.changes ? '' : 'disabled'}>${res.changes ? 'Applica (' + res.changes + ')' : 'Niente da applicare'}</button></div>`, {wide:true, lock:true});
+}
+
+/* ============ STATISTICHE E GIACENZE ============ */
+const DAY = 864e5;
+const dms = d => new Date(d + 'T00:00:00').getTime();
+const cardBuyDate = c => c ? (c.buyDate || (c.lot && lotById(c.lot) ? lotById(c.lot).date : '') || isoOf(c.added)) : '';
+const saleIncome = x => r2(x.unit * x.qty + x.shipIn - x.fee - x.shipOut);
+const daysTxt = d => d == null ? '—' : d < 1 ? 'meno di 1 giorno' : Math.round(d) + (Math.round(d) === 1 ? ' giorno' : ' giorni');
+const ageTxt = d => d >= 365 ? `${Math.floor(d / 365)} ${Math.floor(d / 365) === 1 ? 'anno' : 'anni'}${d % 365 >= 30 ? ' e ' + Math.floor(d % 365 / 30) + ' mesi' : ''}` : d >= 60 ? `${Math.floor(d / 30)} mesi` : `${d} giorni`;
+const pctTxt = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + Math.round(v) + '%';
+const median = a => { if(!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const hbar = (v, max) => `<div class="mbar"><i style="width:${max > 0 && v > 0 ? Math.max(2, v / max * 100) : 0}%"></i></div>`;
+const cardKey = o => [o.game, fold(o.set), fold(o.name), fold(o.rarity)].join('|');
+function avgSoldUnit(){ const m = new Map(); db.sales.forEach(x => { const k = cardKey(x.snap); const a = m.get(k) || {q:0, v:0}; a.q += x.qty; a.v += x.unit * x.qty; m.set(k, a); }); return m; }
+function estUnit(c, avg){ if(c.sell != null) return c.sell; const a = avg.get(cardKey(c)); return a && a.q ? a.v / a.q : null; }
+function salesStats(game){
+  const byId = new Map(db.cards.map(c => [c.id, c]));
+  const sold = db.sales.filter(x => !game || x.snap.game === game);
+  const held = []; const per = [];
+  for(const x of sold){ const bd = cardBuyDate(byId.get(x.cardId)); const d = bd ? Math.round((dms(x.date) - dms(bd)) / DAY) : null; per.push({x, d}); if(d != null && d >= 0) for(let i = 0; i < Math.min(x.qty, 500); i++) held.push(d); }
+  const singles = sold.filter(x => !x.lot && x.cost != null);
+  const sCost = singles.reduce((t, x) => t + x.cost * x.qty, 0), sNet = singles.reduce((t, x) => t + saleIncome(x), 0);
+  const group = keyFn => { const m = new Map(); for(const {x, d} of per){ const k = keyFn(x); const g = m.get(k) || {k, x, qty:0, gross:0, net:0, days:[], cost:0, net1:0}; g.qty += x.qty; g.gross += x.unit * x.qty; g.net += saleIncome(x); if(d != null && d >= 0) g.days.push(d); if(!x.lot && x.cost != null){ g.cost += x.cost * x.qty; g.net1 += saleIncome(x); } m.set(k, g); }
+    return [...m.values()].map(g => ({...g, avgDays: g.days.length ? g.days.reduce((t, v) => t + v, 0) / g.days.length : null, margin: g.cost ? g.net1 - g.cost : null, roi: g.cost ? (g.net1 - g.cost) / g.cost * 100 : null})); };
+  const buckets = [[30, 'Entro 1 mese'], [90, '1–3 mesi'], [180, '3–6 mesi'], [365, '6–12 mesi'], [Infinity, 'Oltre 1 anno']].map(([lim, l], i, arr) => ({l, n: held.filter(d => d <= lim && (i === 0 || d > arr[i - 1][0])).length}));
+  const avail = db.cards.filter(c => placeable(c) && (!game || c.game === game));
+  const ages = []; avail.forEach(c => { const bd = cardBuyDate(c); if(bd){ const a = (Date.now() - dms(bd)) / DAY; for(let i = 0; i < Math.min(c.qty, 500); i++) ages.push(a); } });
+  return {qty: sold.reduce((t, x) => t + x.qty, 0), net: sold.reduce((t, x) => t + saleIncome(x), 0), held, avgHeld: held.length ? held.reduce((t, v) => t + v, 0) / held.length : null, medHeld: median(held),
+    sCost, sNet, sQty: singles.reduce((t, x) => t + x.qty, 0), buckets, availAge: ages.length ? ages.reduce((t, v) => t + v, 0) / ages.length : null,
+    orders: new Set(sold.filter(x => x.order).map(x => x.order)).size,
+    byGame: group(x => x.snap.game), byExp: group(x => x.snap.game + '\u0001' + (x.snap.set || '(senza espansione)')), byCard: group(x => cardKey(x.snap)), byPlat: group(x => x.platform || '—')};
+}
+function lotTimeline(l){ const xs = db.sales.filter(x => x.lot === l.id).sort((a, b) => a.date.localeCompare(b.date)); let acc = 0; for(const x of xs){ acc += saleNet(x); if(acc >= l.total && l.total > 0) return x.date; } return null; }
+function viewStats(){
+  const R = ui.reg, G0 = R.sg; const s = salesStats(G0);
+  const games = [...new Set(db.sales.map(x => x.snap.game))];
+  const lots = G0 ? [] : db.lots.map(l => { const st = lotStats(l), be = lotTimeline(l); return {l, st, be, days: be ? Math.round((dms(be) - dms(l.date)) / DAY) : null, roi: l.total > 0 ? st.bal / l.total * 100 : null}; }).sort((a, b) => (b.roi ?? -1e9) - (a.roi ?? -1e9));
+  const maxB = Math.max(0, ...s.buckets.map(b => b.n));
+  const topExp = s.byExp.sort((a, b) => b.net - a.net).slice(0, 12), maxE = Math.max(0, ...topExp.map(x => x.net));
+  const topCards = s.byCard.sort((a, b) => b.qty - a.qty || b.net - a.net).slice(0, 10);
+  const gTab = s.byGame.sort((a, b) => b.net - a.net), pTab = s.byPlat.sort((a, b) => b.net - a.net);
+  const sel = `<select data-rs="sg" style="width:auto"><option value="">Tutti i giochi</option>${GAME_ORDER.filter(g => games.includes(g)).map(g => `<option value="${g}" ${G0 === g ? 'selected' : ''}>${GAMES[g].name}</option>`).join('')}</select>`;
+  if(!s.qty) return `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Statistiche di vendita</h2><span class="spacer"></span>${sel}</div><div class="empty">Ancora nessuna carta venduta: le statistiche compariranno con le prime vendite.</div>`;
+  return `<div class="row" style="margin-bottom:4px"><div><h2 style="margin:0">Statistiche di vendita</h2><div class="small mut">Quanto restano le carte in archivio, cosa rende di più e come vanno i lotti.</div></div><span class="spacer"></span>${sel}</div>
+  <div class="stats">
+    <div class="stat" style="--c:var(--ac)"><b>${s.qty}</b><span>Copie vendute · ${plural(s.orders, 'ordine', 'ordini')}</span></div>
+    <div class="stat" style="--c:var(--ok)"><b>${money(s.net)}</b><span>Incassato netto</span></div>
+    <div class="stat" style="--c:var(--ygo)"><b>${daysTxt(s.medHeld)}</b><span>Tempo tipico per vendere (media ${daysTxt(s.avgHeld)})</span></div>
+    <div class="stat" style="--c:var(--pkm)"><b class="${cls(s.sNet - s.sCost)}">${s.sQty ? moneyS((s.sNet - s.sCost) / s.sQty) : '—'}</b><span>Margine medio per copia (singole)</span></div>
+    <div class="stat" style="--c:var(--ac2)"><b>${s.sCost ? pctTxt((s.sNet - s.sCost) / s.sCost * 100) : '—'}</b><span>Resa delle singole sul prezzo pagato</span></div>
+  </div>
+  <div class="grid2">
+    <div class="panel"><h2>Quanto ci metti a vendere</h2><div class="small mut" style="margin-bottom:10px">Dal giorno d'acquisto a quello di vendita, per copia${s.held.length < s.qty ? ` (${s.qty - s.held.length} senza date)` : ''}.</div>
+      ${s.buckets.map(b => `<div class="hrow"><span>${b.l}</span>${hbar(b.n, maxB)}<b style="text-align:right">${b.n}</b><span class="small dim">${s.held.length ? Math.round(b.n / s.held.length * 100) + '%' : ''}</span></div>`).join('')}
+      ${s.availAge != null ? `<div class="small mut" style="margin-top:10px">Le carte ancora disponibili sono in archivio da ${daysTxt(s.availAge)} in media.</div>` : ''}</div>
+    <div class="panel"><h2>Carte vendute più spesso</h2><div class="list">${topCards.map(g => `<div class="srow" style="--g:${GAMES[g.x.snap.game].color};cursor:default">${art(g.x.snap)}<div style="min-width:0"><div class="nm">${esc(g.x.snap.name)}</div><div class="st">${esc([g.x.snap.set, g.x.snap.rarity].filter(Boolean).join(' · '))} · in media ${daysTxt(g.avgDays)}</div></div><div class="amt"><b>${g.qty}×</b><div class="small">${money(g.net)}</div></div></div>`).join('')}</div></div>
+  </div>
+  ${!G0 && gTab.length > 1 ? `<h2 style="margin:18px 0 8px">Per gioco</h2><div class="tbl"><table><tr><th>Gioco</th><th>Vendute</th><th>Lordo</th><th>Incassato</th><th>Margine singole</th><th>Resa</th><th>Tempo medio</th></tr>${gTab.map(g => `<tr><td><b style="color:${GAMES[g.k].color}">${GAMES[g.k].name}</b></td><td>${g.qty}</td><td>${money(g.gross)}</td><td>${money(g.net)}</td><td class="${cls(g.margin)}">${g.margin != null ? moneyS(g.margin) : '—'}</td><td>${pctTxt(g.roi)}</td><td>${daysTxt(g.avgDays)}</td></tr>`).join('')}</table></div>` : ''}
+  <h2 style="margin:18px 0 8px">Espansioni che rendono di più</h2>
+  <div class="tbl"><table><tr><th>Espansione</th><th style="width:22%"></th><th>Vendute</th><th>Incassato</th><th>Margine singole</th><th>Tempo medio</th></tr>${topExp.map(g => { const [gm, ex] = g.k.split('\u0001'); return `<tr><td>${esc(ex)}${G0 ? '' : `<div class="small dim">${GAMES[gm] ? GAMES[gm].name : ''}</div>`}</td><td>${hbar(g.net, maxE)}</td><td>${g.qty}</td><td><b>${money(g.net)}</b></td><td class="${cls(g.margin)}">${g.margin != null ? moneyS(g.margin) : '—'}</td><td>${daysTxt(g.avgDays)}</td></tr>`; }).join('')}</table></div>
+  ${pTab.length > 1 ? `<h2 style="margin:18px 0 8px">Per piattaforma</h2><div class="tbl"><table><tr><th>Piattaforma</th><th>Vendute</th><th>Lordo</th><th>Incassato</th><th>Costi</th><th>Tempo medio</th></tr>${pTab.map(g => `<tr><td><b>${esc(g.k)}</b></td><td>${g.qty}</td><td>${money(g.gross)}</td><td>${money(g.net)}</td><td>${g.gross ? Math.round((g.gross - g.net) / g.gross * 100) + '% del lordo' : '—'}</td><td>${daysTxt(g.avgDays)}</td></tr>`).join('')}</table></div><div class="small dim" style="margin-top:6px">“Costi” = commissioni e spedizioni pagate, rispetto al prezzo delle carte.</div>` : ''}
+  ${lots.length ? `<h2 style="margin:18px 0 8px">Lotti a confronto <span class="small mut">dal più redditizio</span></h2><div class="tbl"><table><tr><th>Lotto</th><th>Pagato</th><th>Incassato</th><th>Guadagno</th><th>Resa</th><th>Vendute</th><th>Rientrato in</th></tr>${lots.map(({l, st, be, days, roi}) => `<tr class="click" data-act="lotOpen" data-id="${esc(l.id)}"><td><b>${esc(l.desc)}</b><div class="small dim">${fmtD(l.date)}</div></td><td>${money(l.total)}</td><td>${money(st.net)}</td><td class="${cls(st.bal)}">${moneyS(st.bal)}</td><td><b>${pctTxt(roi)}</b></td><td>${st.sold}/${st.copies}</td><td>${be ? daysTxt(days) : `<span class="dim">non ancora (${st.pct ?? 0}%)</span>`}</td></tr>`).join('')}</table></div>` : ''}`;
+}
+function staleList(months, game){
+  const lim = new Date(); lim.setMonth(lim.getMonth() - months); const limS = isoOf(lim), now = Date.now(), avg = avgSoldUnit();
+  return db.cards.filter(c => placeable(c) && (!game || c.game === game)).map(c => ({c, bd: cardBuyDate(c)})).filter(x => x.bd && x.bd <= limS).map(x => {
+    const u = estUnit(x.c, avg); x.days = Math.floor((now - dms(x.bd)) / DAY); x.est = u != null ? r2(u * x.c.qty) : null; x.cost = x.c.lot || x.c.buy == null ? null : r2(x.c.buy * x.c.qty); x.val = x.est ?? x.cost ?? 0; return x; });
+}
+function viewStale(){
+  const R = ui.reg, months = R.stM || 6;
+  const list = staleList(months, R.stG).sort(R.stSort === 'age' ? (a, b) => b.days - a.days || b.val - a.val : (a, b) => b.val - a.val || b.days - a.days);
+  const capital = list.reduce((t, x) => t + (x.cost || 0), 0), est = list.reduce((t, x) => t + (x.est || 0), 0);
+  const noDate = db.cards.filter(c => placeable(c) && !c.buyDate && !c.lot).reduce((t, c) => t + c.qty, 0);
+  const games = GAME_ORDER.filter(g => db.cards.some(c => c.game === g && placeable(c)));
+  return `<div><h2 style="margin:0">Carte ferme da tempo</h2><div class="small mut">Copie disponibili acquistate da più di ${months} mesi: valuta se ribassarle o venderle in blocco.</div></div>
+  <div class="row" style="margin:12px 0"><span class="small mut">Ferme da più di</span><div class="seg">${[3, 6, 12, 24].map(v => `<button class="${months === v ? 'on' : ''}" data-act="stM" data-v="${v}">${v < 12 ? v + ' mesi' : v === 12 ? '1 anno' : '2 anni'}</button>`).join('')}</div>
+    <select data-rs="stG" style="width:auto"><option value="">Tutti i giochi</option>${games.map(g => `<option value="${g}" ${R.stG === g ? 'selected' : ''}>${GAMES[g].name}</option>`).join('')}</select>
+    <div class="seg"><button class="${R.stSort !== 'age' ? 'on' : ''}" data-act="stSort" data-v="val">Per valore</button><button class="${R.stSort === 'age' ? 'on' : ''}" data-act="stSort" data-v="age">Più vecchie</button></div></div>
+  <div class="stats" style="margin-top:0"><div class="stat" style="--c:var(--warn)"><b>${list.reduce((t, x) => t + x.c.qty, 0)}</b><span>Copie ferme · ${plural(list.length, 'voce', 'voci')}</span></div>
+    <div class="stat" style="--c:var(--ac2)"><b>${money(capital)}</b><span>Capitale fermo (quanto le hai pagate, singole)</span></div>
+    <div class="stat" style="--c:var(--ok)"><b>${est ? '≈ ' + money(est) : '—'}</b><span>Valore stimato (prezzo richiesto o tuo prezzo medio di vendita)</span></div></div>
+  ${list.length ? `<div class="list">${list.slice(0, 300).map(({c, bd, days, est: e, cost}) => `<div class="srow" style="--g:${GAMES[c.game].color};grid-template-columns:34px minmax(0,1fr) auto" data-act="card" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${c.qty > 1 ? c.qty + '× ' : ''}${esc(c.name)}</div><div class="st">${esc([c.set, c.rarity].filter(Boolean).join(' · '))} · ${c.cond} · ${c.lang} · dal ${fmtD(bd)}</div></div>
+      <div class="amt"><span class="age" style="background:${days >= 365 ? 'rgba(255,84,104,.18);color:var(--bad)' : days >= 180 ? 'rgba(255,197,61,.18);color:var(--warn)' : 'var(--panel2);color:var(--mut)'}">${ageTxt(days)}</span><div class="small">${c.lot ? '📦 lotto' : cost != null ? money(cost) : '—'}${e != null ? ' · ≈ ' + money(e) : ''}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${c.sell != null ? `<span class="small dim">in vendita a ${money(c.sell)}</span>` : ''}<button class="btn sm" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button></div></div></div>`).join('')}</div>${list.length > 300 ? '<div class="small dim" style="margin-top:8px">Mostrate le prime 300.</div>' : ''}` : `<div class="empty">Nessuna carta ferma da più di ${months} mesi. 👍</div>`}
+  ${noDate ? `<div class="small dim" style="margin-top:10px">${plural(noDate, 'copia non ha', 'copie non hanno')} data d'acquisto: per loro conta la data in cui le hai inserite.</div>` : ''}`;
 }
 
 /* ============ LOTTI ============ */
@@ -2889,6 +2979,9 @@ document.addEventListener('click', async e => {
     case 'findImgs': findAllImages(); break;
     case 'lotNew': lotForm(null); break;
     case 'regPage': ui.reg.page = el.dataset.p; ui.reg.limit = 60; if(el.dataset.p === 'vet') vLoad(); render(); break;
+    case 'stM': ui.reg.stM = +el.dataset.v; render(); break;
+    case 'stSort': ui.reg.stSort = el.dataset.v; render(); break;
+    case 'goStale': ui.reg.page = 'stale'; ui.reg.stM = 6; go('sales'); break;
     case 'goVetrina': ui.reg.page = 'vet'; go('sales'); break;
     case 'vCopy': { const i = $('#v_url'); try{ await navigator.clipboard.writeText(i.value); toast('Link copiato', 'ok'); }catch(err){ i.select(); toast('Seleziona e copia il link', 'warn'); } break; }
     case 'vSave': vSave(); break;
@@ -2968,6 +3061,7 @@ document.addEventListener('change', e => {
   if(t.matches('[data-sort]')){ ui.sort = t.value; save(); renderResults(); return; }
   if(t.id === 'bulkStatus'){ const v = t.value; if(!v || !ui.sel.size) { t.value = ''; return; } let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id)){ c.status = v; if(!placeable(c)) c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); n++; } }); save(); rerenderArch(); toast(`Stato aggiornato per ${plural(n, 'voce', 'voci')}.`, 'ok'); return; }
   if(t.id === 'gsort'){ G.sort = t.value; guestRender(); return; }
+  if(t.matches('[data-rs]')){ ui.reg[t.dataset.rs] = t.value; render(); return; }
   if(t.matches('[data-rg]')){ const k = t.dataset.rg; ui.reg[k] = k === 'plat' ? t.value : +t.value; ui.reg.limit = 60; render(); return; }
   if(t.id === 'x_order'){ sellOrderVis(); const w = topModal(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }

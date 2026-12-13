@@ -10,6 +10,7 @@
 - `test_import_old.py` – importazione dal vecchio archivio (dati inventati, con controllo dei conti)
 - `test_vetrina.py` – vetrina pubblica (carrello e richiesta), link e richieste lato proprietario, pannello CardTrader
 - `ct_archivio_logic_test.ts` – logica della funzione Supabase `ct-archivio` (collegamento inserzioni, ordini, annullamenti)
+- `test_stats.py` – Statistiche (tempi di vendita, margini, espansioni, piattaforme, lotti) e Giacenze (carte ferme, filtri, stima)
 - `test_files.py` – backup cifrati del workflow settimanale, Excel (tracker), CSV di Cardmarket (acquisto e vendita) e degli ordini CardTrader, ordini e spedizioni
 
 `fixtures/` contiene i file di prova (estratto del catalogo Cardmarket, un ordine Cardmarket e uno CardTrader, un tracker Excel); `xlsx.full.min.js` è la libreria Excel (SheetJS, licenza Apache 2.0) usata dai test al posto di quella scaricata da internet.
