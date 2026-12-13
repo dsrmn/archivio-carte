@@ -32,6 +32,7 @@ with sync_playwright() as p:
         check(pg.query_selector('.mwrap .detail .qbox') is not None and len(pg.query_selector_all('.mwrap')) == 1, f'{tag}: version opens card detail')
         pg.click('.mh [data-act=close]')
         pg.click('.cards .tile[data-act=grp]'); pg.click('[data-act=grpAdd]')
+        pg.wait_for_function("document.querySelector('#f_name') && document.querySelector('#f_name').value !== ''", timeout=3000)
         check(pg.input_value('#f_name') == 'Dark Magician' and pg.input_value('#f_set').startswith('Legend'), f'{tag}: add copies prefilled')
         pg.click('.mh [data-act=close]')
         # list mode
