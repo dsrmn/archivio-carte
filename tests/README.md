@@ -1,11 +1,14 @@
 # Controlli automatici
 
-`run_tests.py` apre `index.html` in Chromium (modalità senza account, dati nel browser) e prova:
-import Excel, CSV Cardmarket (anche come lotto) e CardTrader (+5%), aggiunta carte dai suggerimenti,
-doppio clic, vendite e annullamenti, prezzo richiesto, selezione multipla, modifica e unione carte,
-immagini, tutte le pagine (anche da telefono), coerenza dei conti, backup cifrato e ripristino.
+`run_tests.py` apre `index.html` (il nuovo DSR Archive) in Chromium, senza internet, e prova:
 
-Il catalogo Cardmarket è sostituito da `fixtures/cm_*.json` (un estratto del listino vero), così i test
-non dipendono da internet. Su GitHub girano da soli a ogni modifica (workflow "Controlli automatici").
+- `test_app.py` – aggiunta/modifica/eliminazione carte, ricerca nel catalogo CardTrader (simulato), filtri, contenitori, riordino, backup JSON/CSV, telefono e PC
+- `test_sales.py` – vendite, commissioni, registri mensili/annui, piattaforme, impostazioni
+- `test_lots.py` – lotti, inserimento rapido, bilancio del lotto
+- `test_edge.py` – casi limite, dati danneggiati, 5.000 carte
+- `test_sync.py` – sincronizzazione tra due dispositivi con un Supabase simulato (anche conflitti e offline)
+- `test_import_old.py` – importazione dal vecchio archivio (dati inventati, con controllo dei conti)
 
 In locale: `pip install playwright && python -m playwright install chromium && python tests/run_tests.py`
+
+`ct_immagini_test.ts` è il test della funzione Supabase `ct-immagini`.
