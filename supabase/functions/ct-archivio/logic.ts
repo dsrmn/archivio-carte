@@ -1,0 +1,130 @@
+// Logica pura di ct-archivio (senza rete né database), così si può provare anche fuori da Supabase.
+// Lavora sul documento JSON del nuovo DSR Archive (tabella "archivio": {cards, sales, orders, ...}).
+type Any = Record<string, any>;
+export type Item = { name: string; detail: string; result: string };
+export type Report = { changes: number; items: Item[]; summary: string };
+
+export const COND: Record<string, string> = { "mint": "NM", "near mint": "NM", "slightly played": "EX", "moderately played": "GD", "played": "LP", "heavily played": "PL", "poor": "PO" };
+export const SHIP: Record<string, string> = { paid: "da_spedire", hub_pending: "da_spedire", request_for_cancel: "da_spedire", sent: "spedito", arrived: "consegnato", done: "consegnato", lost: "perso" };
+export const fold = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const ctLang = (s: unknown) => { const x = String(s ?? "").trim().toLowerCase().slice(0, 2); return ({ ja: "JP", jp: "JP", ko: "KR", kr: "KR", zh: "CN", cn: "CN" } as Record<string, string>)[x] ?? x.toUpperCase(); };
+const baseLang = (l: unknown) => { const u = String(l ?? "").toUpperCase(); return u.startsWith("EN") ? "EN" : u; };
+const prop = (p: Any, re: RegExp) => { for (const [k, v] of Object.entries(p || {})) if (re.test(k) && v !== null && v !== "") return v; return undefined; };
+const truthy = (v: unknown) => v === true || v === "true" || v === 1 || v === "1";
+export const money = (x: any) => x == null ? 0 : typeof x === "number" ? x / 100 : Number(x.cents ?? 0) / 100;
+export const romeDate = (iso?: string | null) => new Date(iso || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const placeable = (c: Any) => c.status === "coll" || c.status === "sale";
+const uid = () => crypto.randomUUID();
+const snap = (c: Any) => ({ name: c.name, game: c.game, set: c.set || "", code: c.code || "", rarity: c.rarity || "", lang: c.lang || "EN", cond: c.cond || "NM", edition: c.edition || "", foil: !!c.foil, img: c.img || "" });
+
+/** collega le inserzioni CardTrader (products/export) alle carte dell'archivio con la stessa stampa (blueprint) */
+export function linkProducts(data: Any, products: Any[], apply: boolean): Report {
+  const cards: Any[] = Array.isArray(data.cards) ? data.cards : [];
+  const items: Item[] = []; let changes = 0;
+  const linked = new Set(cards.filter((c) => c.ctp).map((c) => Number(c.ctp)));
+  const taken = new Set<string>();
+  const fifo = (a: Any, b: Any) => String(a.buyDate || "9999").localeCompare(String(b.buyDate || "9999")) || (a.added || 0) - (b.added || 0);
+  const ids = new Set(products.map((p) => Number(p.id)));
+  for (const p of [...products].sort((a, b) => Number(a.blueprint_id) - Number(b.blueprint_id) || Number(a.id) - Number(b.id))) {
+    const name = String(p.name_en ?? p.name ?? p.blueprint_id);
+    if (linked.has(Number(p.id))) { items.push({ name, detail: `inserzione ${p.id}`, result: "già collegata" }); continue; }
+    const ph: Any = p.properties_hash ?? {};
+    const cond = COND[fold(prop(ph, /condition/i))];
+    const lg = prop(ph, /language/i) !== undefined ? ctLang(prop(ph, /language/i)) : undefined;
+    const fe = prop(ph, /first_edition/i);
+    const price = typeof p.price_cents === "number" ? p.price_cents : p.price_cents?.cents ?? p.price?.cents ?? null;
+    const detail = [`${p.quantity}×`, prop(ph, /condition/i), prop(ph, /language/i), fe === undefined ? null : truthy(fe) ? "1ª ed." : null, price != null ? (price / 100).toFixed(2).replace(".", ",") + " €" : null].filter(Boolean).join(" · ");
+    const same = cards.filter((c) => Number(c.ct) === Number(p.blueprint_id));
+    if (!same.length) { items.push({ name, detail, result: "carta non in archivio" }); continue; }
+    const cands = same.filter((c) => placeable(c) && !c.ctp && !taken.has(c.id));
+    if (!cands.length) { items.push({ name, detail, result: "nessuna copia libera in archivio" }); continue; }
+    const known = [cond, lg, fe].filter((x) => x !== undefined).length;
+    const scored = cands.map((c) => {
+      let s = 0;
+      if (cond && c.cond === cond) s++;
+      if (lg !== undefined && baseLang(c.lang) === baseLang(lg)) s++;
+      if (fe !== undefined && truthy(fe) === (c.edition === "1st")) s++;
+      return { c, s };
+    }).sort((a, b) => b.s - a.s || fifo(a.c, b.c));
+    const full = scored.filter((x) => x.s === known).map((x) => x.c);
+    if (!full.length) { items.push({ name, detail, result: "nessuna copia con condizione/lingua/edizione uguali" }); continue; }
+    const c = full[0]; taken.add(c.id); changes++;
+    const note = Number(p.quantity || 0) > Number(c.qty || 0) ? ` (su CardTrader ${p.quantity}, in archivio ${c.qty})` : "";
+    items.push({ name, detail, result: "da collegare" + note });
+    if (apply) { c.ctp = Number(p.id); c.status = "sale"; c.plat = "CardTrader"; if (price != null) c.sell = r2(price / 100); c.updated = Date.now(); }
+  }
+  for (const c of cards) if (c.ctp && !ids.has(Number(c.ctp))) items.push({ name: c.name, detail: `inserzione ${c.ctp}`, result: "non è più su CardTrader (venduta o tolta)" });
+  const n = (r: string) => items.filter((x) => x.result.startsWith(r)).length;
+  return { changes, items, summary: `${products.length} inserzioni lette: ${changes} da collegare, ${n("già collegata")} già collegate, ${n("carta non in archivio")} senza carta in archivio, ${items.length - changes - n("già collegata") - n("carta non in archivio")} da controllare.` };
+}
+
+function restoreSale(data: Any, sale: Any) {
+  const c = (data.cards as Any[]).find((x) => x.id === sale.cardId);
+  if (c) { if (c.status === "sold" || c.status === "wish") { c.status = "coll"; c.qty = sale.qty; } else c.qty = Math.min(9999, Number(c.qty || 0) + sale.qty); c.updated = Date.now(); }
+  else data.cards.push({ ...sale.snap, id: uid(), qty: sale.qty, buy: sale.cost ?? null, lot: sale.lot || "", status: "coll", loc: { s: null, p: null, sl: null }, added: Date.now(), updated: Date.now() });
+}
+
+/** registra nell'archivio gli ordini CardTrader (come venditore) pagati dopo `since` */
+export function applyOrders(data: Any, orders: Any[], since: number, apply: boolean): Report {
+  if (!Array.isArray(data.cards)) data.cards = [];
+  if (!Array.isArray(data.sales)) data.sales = [];
+  if (!Array.isArray(data.orders)) data.orders = [];
+  const items: Item[] = []; let changes = 0;
+  const byExt = new Map((data.orders as Any[]).filter((o) => o.ext).map((o) => [String(o.ext), o]));
+  const mine = orders.filter((o) => o.paid_at && new Date(o.paid_at).getTime() >= since).sort((a, b) => new Date(a.paid_at).getTime() - new Date(b.paid_at).getTime());
+  for (const o of mine) {
+    const ext = String(o.id), prev = byExt.get(ext), code = o.code ?? ext;
+    const cancelled = /^cancel+ed$/i.test(String(o.state ?? ""));
+    const status = SHIP[o.state] ?? "da_spedire";
+    const tracking = o.order_shipping_method?.tracking_code ?? "";
+    if (cancelled) {
+      if (prev) {
+        changes++; items.push({ name: `Ordine ${code}`, detail: "annullato su CardTrader", result: "carte rimesse in archivio, ordine tolto" });
+        if (apply) { const xs = (data.sales as Any[]).filter((x) => x.order === prev.id); xs.forEach((x) => restoreSale(data, x)); data.sales = (data.sales as Any[]).filter((x) => x.order !== prev.id); data.orders = (data.orders as Any[]).filter((x) => x.id !== prev.id); }
+      }
+      continue;
+    }
+    if (prev) {
+      const shipDate = o.sent_at ? romeDate(o.sent_at) : prev.shipDate || "";
+      if (prev.status !== status || (tracking && prev.tracking !== tracking) || (shipDate && prev.shipDate !== shipDate)) {
+        if (!["reso", "perso"].includes(prev.status) || status === "perso") {
+          changes++; items.push({ name: `Ordine ${code}`, detail: `${prev.status} → ${status}`, result: "stato aggiornato" });
+          if (apply) Object.assign(prev, { status, tracking: tracking || prev.tracking || "", shipDate });
+        }
+      }
+      continue;
+    }
+    // nuovo ordine
+    const id = uid(), date = romeDate(o.paid_at);
+    const notes = [`Ordine CardTrader ${code}`, o.via_cardtrader_zero ? "CT Zero" : ""].filter(Boolean);
+    const missing: string[] = []; const sales: Any[] = []; let first = true;
+    const left = new Map<string, number>();
+    for (const it of o.order_items ?? []) {
+      if (it.deleted_at) continue;
+      const n = Number(it.quantity || 1) * Number(it.bundle_size || 1), unit = money(it.seller_price);
+      const c = (data.cards as Any[]).find((x) => Number(x.ctp) === Number(it.product_id) && placeable(x) && (left.get(x.id) ?? Number(x.qty)) > 0);
+      if (!c) { missing.push(`${it.name ?? it.product_id} ×${n}`); items.push({ name: it.name ?? String(it.product_id), detail: `${n}× ${unit.toFixed(2).replace(".", ",")} €`, result: "inserzione non collegata a una carta" }); continue; }
+      const have = left.get(c.id) ?? Number(c.qty), q = Math.min(n, have);
+      left.set(c.id, have - q);
+      if (q < n) missing.push(`${it.name ?? it.product_id}: ${n - q} in più di quelle in archivio`);
+      sales.push({ c, q, unit, first });
+      items.push({ name: c.name, detail: `${q}× ${unit.toFixed(2).replace(".", ",")} € · ordine ${code}`, result: "vendita da registrare" });
+      first = false;
+    }
+    if (missing.length) notes.push(`Non trovate in archivio: ${missing.join(", ")}`);
+    changes++;
+    if (!apply) continue;
+    data.orders.push({ id, date, platform: "CardTrader", buyer: o.buyer?.username ?? "", status, tracking, shipDate: o.sent_at ? romeDate(o.sent_at) : "", notes: notes.join(" · ").slice(0, 1000), created: Date.now(), ext });
+    for (const s of sales) {
+      const c = s.c;
+      data.sales.push({ id: uid(), cardId: c.id, date, qty: s.q, unit: s.unit, platform: "CardTrader", shipIn: s.first ? money(o.order_shipping_method?.seller_price) : 0, shipOut: 0, fee: s.first ? money(o.seller_fee_amount) : 0,
+        cost: c.lot ? null : (c.buy ?? null), lot: c.lot || "", order: id, notes: "", created: Date.now(), snap: snap(c) });
+      if (s.q >= Number(c.qty)) { c.status = "sold"; c.qty = s.q; c.loc = { s: null, p: null, sl: null }; c.ctp = null; }
+      else c.qty = Number(c.qty) - s.q;
+      c.updated = Date.now();
+    }
+  }
+  const nNew = items.filter((x) => x.result === "vendita da registrare").length;
+  return { changes, items, summary: `${mine.length} ordini CardTrader letti: ${changes} cambiamenti (${nNew} carte vendute da registrare${items.some((x) => x.result.startsWith("inserzione non")) ? ", alcune inserzioni non sono collegate a una carta" : ""}).` };
+}

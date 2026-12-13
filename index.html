@@ -252,6 +252,11 @@ textarea{resize:vertical;min-height:70px}
 .ptab{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 10px}
 input[type=date]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;outline:none;color-scheme:dark}
 input[type=email],input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px;outline:none}
+.guest nav.tabs,.guest .sync,.guest .addbtn,.guest .search{display:none!important}
+.vhero{padding:26px 0 10px}.vhero h1{font-size:30px;margin:0 0 6px;text-shadow:0 0 30px rgba(255,62,165,.35)}
+.cartbtn{position:relative}.cartbtn b{position:absolute;top:-6px;right:-6px;background:var(--ac2);color:#fff;border-radius:99px;font-size:11px;padding:1px 6px}
+.reqrow{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.reqrow.new{border-color:var(--ac2);box-shadow:0 0 0 1px var(--ac2)}
 @media (max-width:900px){
   .steps{grid-template-columns:1fr}
   .arch{grid-template-columns:1fr}
@@ -374,7 +379,7 @@ function normOStat(v){ const k = String(v || '').trim().toLowerCase().replace(/\
 function normOrder(x){
   if(!x || typeof x !== 'object') return null;
   return {id: str(x.id, 60) || uid(), date: vDate(x.date) || today(), platform: str(x.platform, 40) || 'Altro', buyer: str(x.buyer, 120), status: normOStat(x.status) || 'consegnato',
-    tracking: str(x.tracking, 120), shipDate: vDate(x.shipDate), notes: str(x.notes, 1000), created: +x.created || Date.now()};
+    tracking: str(x.tracking, 120), shipDate: vDate(x.shipDate), notes: str(x.notes, 1000), created: +x.created || Date.now(), ext: str(x.ext, 40)};
 }
 function normLot(x){ if(!x || typeof x !== 'object') return null; const desc = str(x.desc, 200); if(!desc) return null; return {id: str(x.id, 60) || uid(), desc, date: vDate(x.date) || today(), total: num(x.total) ?? 0}; }
 function defaultSaleSettings(){ return {platforms:[
@@ -438,6 +443,7 @@ function normCard(c){
     buyDate: vDate(c.buyDate), buySrc: str(c.buySrc, 60), plat: str(c.plat, 40),
     ct: c.ct == null || c.ct === '' ? null : int(c.ct, 1, 1e12, null),
     cm: c.cm == null || c.cm === '' ? null : int(c.cm, 1, 1e12, null),
+    ctp: c.ctp == null || c.ctp === '' ? null : int(c.ctp, 1, 1e13, null),
     added: isFinite(+c.added) && +c.added > 0 ? +c.added : Date.now(),
     updated: isFinite(+c.updated) && +c.updated > 0 ? +c.updated : Date.now()
   };
@@ -665,6 +671,7 @@ function viewHome(){
   if(!db.storages.length) alerts += `<div class="alert">📚 <div class="spacer"><b>Nessun contenitore</b><div class="small mut">Crea un raccoglitore o una scatola per tenere traccia di dove sono le carte.</div></div><button class="btn sm" data-act="storeNew">Crea</button></div>`;
   const nShipH = db.orders.filter(o => o.status === 'da_spedire').length, nPayH = db.orders.filter(o => o.status === 'da_pagare').length;
   if(nShipH || nPayH) alerts += `<div class="alert warn">📦 <div class="spacer"><b>${nShipH ? plural(nShipH, 'ordine da spedire', 'ordini da spedire') : ''}${nShipH && nPayH ? ' · ' : ''}${nPayH ? plural(nPayH, 'ordine da pagare', 'ordini da pagare') : ''}</b><div class="small mut">Segnali come spediti quando li porti in posta.</div></div><button class="btn sm" data-act="goOrders">Apri</button></div>`;
+  if(V.newCount) alerts += `<div class="alert warn">🛍️ <div class="spacer"><b>${plural(V.newCount, 'nuova richiesta', 'nuove richieste')} dalla vetrina</b></div><button class="btn sm" data-act="goVetrina">Apri</button></div>`;
   if(noImg) alerts += `<div class="alert">🖼️ <div class="spacer"><b>${plural(noImg, 'carta senza immagine', 'carte senza immagine')}</b><div class="small mut">${sbSession ? 'Dal catalogo CardTrader, per espansione e rarità.' : 'Accedi al catalogo CardTrader (sezione Backup) per immagini esatte.'}</div></div><button class="btn sm" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>Trova</button></div>`;
   if(!alerts) alerts = `<div class="alert ok">✅ <div class="spacer"><b>Tutto in ordine</b><div class="small mut">Ogni carta ha il suo posto, nessun conflitto.</div></div></div>`;
   return `<h1>Panoramica</h1><div class="mut">Il tuo archivio a colpo d'occhio.</div>
@@ -838,7 +845,7 @@ function showCard(id){
         <div>Acquisto</div><div>${c.buyDate ? fmtD(c.buyDate) : '—'}${c.buySrc ? ' · ' + esc(c.buySrc) : ''}${c.lot && lotById(c.lot) ? ` · <a href="#" data-act="lotOpen" data-id="${esc(c.lot)}">📦 ${esc(lotById(c.lot).desc)}</a>` : ''}</div>
         <div>Prezzo richiesto</div><div>${money(c.sell)}${c.plat ? ' · su ' + esc(c.plat) : ''}</div>
         <div>Aggiunta il</div><div>${fmtDate(c.added)}</div>
-        ${c.ct ? `<div>CardTrader</div><div class="mono small">blueprint ${c.ct}${c.cm ? ' · Cardmarket ID ' + c.cm : ''}</div>` : ''}
+        ${c.ct || c.ctp ? `<div>CardTrader</div><div class="mono small">${c.ct ? 'blueprint ' + c.ct : ''}${c.cm ? ' · Cardmarket ID ' + c.cm : ''}${c.ctp ? ' · 🔗 inserzione ' + c.ctp : ''}</div>` : ''}
         ${c.notes ? `<div>Note</div><div style="white-space:pre-wrap">${esc(c.notes)}</div>` : ''}
       </div>
       ${cardSalesHtml(c)}
@@ -1467,8 +1474,9 @@ function viewSales(){
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   const top = `<div class="row" style="margin-bottom:12px"><div><h1>Vendite e registri</h1><div class="mut">Ordini e spedizioni, incassi, costi e guadagni per mese, anno e piattaforma.</div></div><span class="spacer"></span>
     <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="lotNew">📦 Lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
-  <div class="seg" style="margin-bottom:14px"><button class="${R.page !== 'ord' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">📦 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button></div>`;
+  <div class="seg" style="margin-bottom:14px"><button class="${R.page !== 'ord' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">📦 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button></div>`;
   if(R.page === 'ord') return top + viewOrders();
+  if(R.page === 'vet') return top + viewVetrina();
   return top + `
   <div class="row">
     <select data-rg="year" style="width:auto">${years.map(y => `<option value="${y}" ${y === R.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
@@ -1577,6 +1585,172 @@ async function orderDelete(id){
   else S.xs.forEach(x => { x.order = ''; });
   db.orders = db.orders.filter(x => x.id !== id);
   save(); closeAll(); render(); toast('Ordine eliminato', 'ok');
+}
+
+/* ============ VETRINA (link pubblico di sola lettura) ============ */
+const GUEST_RE = /^#\/vetrina\/([A-Za-z0-9_-]{24,})/;
+const G = {token:'', rows:null, info:null, err:'', q:'', game:'', sort:'name', want:new Map(), limit:120};
+const waNumber = v => { let d = String(v || '').replace(/[^\d+]/g, '').replace(/^\+/, '').replace(/^00/, ''); if(/^3\d{8,9}$/.test(d)) d = '39' + d; return d.length >= 8 ? d : ''; };
+const tgUser = v => { const u = String(v || '').trim().replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@/, ''); return /^[A-Za-z0-9_]{4,32}$/.test(u) ? u : ''; };
+async function anonRpc(fn, body){ return fetchJson(`${SB_URL}/rest/v1/rpc/${fn}`, {method:'POST', headers:{apikey:SB_KEY, 'Content-Type':'application/json'}, body:JSON.stringify(body)}, 30000); }
+const cartKey = () => 'dsrArchive.cart.' + G.token.slice(0, 12);
+function cartSave(){ try{ localStorage.setItem(cartKey(), JSON.stringify([...G.want.entries()])); }catch(e){} }
+function cartLoad(){ try{ const a = JSON.parse(localStorage.getItem(cartKey()) || '[]'); G.want = new Map(Array.isArray(a) ? a.filter(x => Array.isArray(x) && x.length === 2) : []); }catch(e){ G.want = new Map(); } }
+const cartItems = () => [...G.want.entries()].map(([id, q]) => ({r: (G.rows || []).find(x => x.card_id === id), q})).filter(x => x.r);
+const cartQty = () => [...G.want.values()].reduce((t, v) => t + v, 0);
+const gGame = g => GAMES[g] ? g : 'other';
+async function guestBoot(){
+  document.body.classList.add('guest');
+  G.token = location.hash.match(GUEST_RE)[1];
+  $('.logo').removeAttribute('data-act');
+  $('.hbar').insertAdjacentHTML('beforeend', '<button class="btn cartbtn" id="gcart" data-act="gCart">🛒 Carrello <b id="gcartn" class="hidden"></b></button>');
+  cartLoad(); guestRender();
+  try{
+    const [st, inf] = await Promise.all([anonRpc('guest_stock2', {p_token:G.token}), anonRpc('guest_info', {p_token:G.token}).catch(() => ({ok:false}))]);
+    if(!st.ok || !Array.isArray(st.data)) throw new Error(st.status === 404 ? 'La vetrina non è ancora attiva.' : 'Impossibile leggere le carte (HTTP ' + st.status + ').');
+    G.rows = st.data.map(r => ({...r, qty: +r.qty || 1, game: gGame(r.game)}));
+    G.info = inf.ok && Array.isArray(inf.data) && inf.data[0] || null;
+    if(!G.info && !G.rows.length) G.err = 'Questo link della vetrina non è più attivo.';
+    const ids = new Map(G.rows.map(r => [r.card_id, r.qty]));
+    [...G.want.entries()].forEach(([id, q]) => { if(!ids.has(id)) G.want.delete(id); else if(q > ids.get(id)) G.want.set(id, ids.get(id)); }); cartSave();
+  }catch(e){ G.err = (e && e.name === 'AbortError') || /fetch/i.test(e && e.message || '') ? 'Impossibile raggiungere l\'archivio: riprova tra poco.' : (e && e.message) || 'Errore'; }
+  guestRender();
+}
+function guestList(){
+  const terms = fold(G.q).split(/\s+/).filter(Boolean);
+  const S = {name:(a, b) => cmpStr(a.name, b.name), exp:(a, b) => cmpStr(a.expansion, b.expansion) || cmpStr(a.name, b.name), rar:(a, b) => cmpStr(a.rarity, b.rarity) || cmpStr(a.name, b.name), qty:(a, b) => b.qty - a.qty || cmpStr(a.name, b.name)};
+  return (G.rows || []).filter(r => (!G.game || r.game === G.game) && (!terms.length || terms.every(t => fold([r.name, r.expansion, r.rarity].join(' ')).includes(t)))).sort(S[G.sort] || S.name);
+}
+function guestRender(){
+  const n = G.want.size, b = $('#gcartn'); if(b){ b.textContent = n; b.classList.toggle('hidden', !n); }
+  const rows = G.rows || [], wa = waNumber(G.info && G.info.whatsapp), tg = tgUser(G.info && G.info.telegram);
+  const games = [...new Set(rows.map(r => r.game))];
+  const list = guestList(), tot = rows.reduce((t, r) => t + r.qty, 0);
+  const card = r => ({name:r.name, game:r.game, img:r.image_url || '', foil:!!r.foil});
+  $('#view').innerHTML = `<section class="vhero"><h1>${esc(G.info && G.info.title || 'Carte disponibili')}</h1>
+    <p class="mut">${G.err ? '' : G.rows ? `${plural(rows.length, 'carta', 'carte')} e ${plural(tot, 'copia', 'copie')} disponibili. Scegli quelle che ti interessano e mandami la richiesta.` : 'Caricamento delle carte…'}</p>
+    ${wa || tg ? `<div class="row">${wa ? `<a class="btn sm" style="border-color:#25d366;color:#25d366" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${tg ? `<a class="btn sm" style="border-color:#2aabee;color:#2aabee" href="https://t.me/${tg}" target="_blank" rel="noopener">Telegram</a>` : ''}</div>` : ''}</section>
+  ${G.err ? `<div class="empty">${esc(G.err)}</div>` : !G.rows ? '<div class="empty">Caricamento…</div>' : `
+    <div class="toolbar"><input type="search" id="gq" placeholder="Cerca per nome, espansione o rarità…" value="${esc(G.q)}" style="max-width:420px">
+      ${games.length > 1 ? `<div class="gchips"><button class="gchip ${!G.game ? 'on' : ''}" data-act="gGame" data-val="">Tutti</button>${games.map(g => `<button class="gchip ${G.game === g ? 'on' : ''}" style="--g:${GAMES[g].color}" data-act="gGame" data-val="${g}">${GAMES[g].name}</button>`).join('')}</div>` : ''}
+      <span class="spacer"></span><select id="gsort" style="width:auto">${[['name', 'Nome A‑Z'], ['exp', 'Espansione'], ['rar', 'Rarità'], ['qty', 'Più copie']].map(([k, l]) => `<option value="${k}" ${G.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="count small" style="margin-bottom:10px">${plural(list.length, 'carta', 'carte')}</div>
+    <div class="cards">${list.slice(0, G.limit).map(r => { const q = G.want.get(r.card_id); return `<div class="tile" style="--g:${GAMES[r.game].color};cursor:default">${art(card(r), `<span class="gtag">${GAMES[r.game].short}</span>${r.qty > 1 ? `<span class="qty">×${r.qty}</span>` : ''}`)}
+      <div class="bd"><div class="nm">${esc(r.name)}</div><div class="st">${esc([r.expansion, r.rarity].filter(Boolean).join(' · '))}</div>
+      <div class="chips">${String(r.conditions || '').split(',').filter(Boolean).map(c => `<span class="chip cond c-${esc(c)}">${esc(c)}</span>`).join('')}${String(r.languages || '').split(',').filter(Boolean).map(l => `<span class="chip">${esc(l)}</span>`).join('')}${r.foil ? '<span class="chip foil">FOIL</span>' : ''}</div>
+      ${r.locations ? `<div class="lc">📍 ${esc(r.locations)}</div>` : ''}
+      <button class="btn sm ${q ? 'pri' : ''}" style="margin-top:6px" data-act="${q ? 'gCart' : 'gWant'}" data-id="${esc(r.card_id)}">${q ? '✓ Nel carrello' + (q > 1 ? ' · ' + q : '') : 'Aggiungi al carrello'}</button></div></div>`; }).join('')}</div>
+    ${list.length > G.limit ? `<div class="more"><button class="btn" data-act="gMore">Mostra altre (${list.length - G.limit})</button></div>` : ''}`}`;
+}
+function guestMessage(name, note, contact){
+  const items = cartItems();
+  return `Ciao! Sono ${name}${contact ? ' (' + contact + ')' : ''}. ${G.info && G.info.title ? 'Dalla vetrina “' + G.info.title + '”' : 'Dalla tua vetrina'} vorrei:\n` + items.map(({r, q}) => `• ${q}× ${r.name}${r.expansion || r.rarity ? ' — ' + [r.expansion, r.rarity].filter(Boolean).join(' · ') : ''}`).join('\n') + `\nTotale: ${plural(items.length, 'carta', 'carte')}, ${plural(cartQty(), 'copia', 'copie')}.` + (note ? `\nNote: ${note}` : '') + '\nSono ancora disponibili? Grazie!';
+}
+function guestCart(){
+  const items = cartItems(), wa = waNumber(G.info && G.info.whatsapp), tg = tgUser(G.info && G.info.telegram);
+  let nm = '', ct = ''; try{ nm = localStorage.getItem('dsrArchive.guestName') || ''; ct = localStorage.getItem('dsrArchive.guestContact') || ''; }catch(e){}
+  const w = openModal(`<div class="mh"><h2>🛒 Il tuo carrello</h2><button class="x" data-act="close">×</button></div>
+  <div class="mb stack">${!items.length ? '<div class="empty">Il carrello è vuoto. Premi “Aggiungi al carrello” sulle carte che ti interessano.</div>' : `
+    <div class="list">${items.map(({r, q}) => `<div class="srow" style="--g:${GAMES[r.game].color};cursor:default;grid-template-columns:34px minmax(0,1fr) auto">${art({name:r.name, game:r.game, img:r.image_url || ''})}<div style="min-width:0"><div class="nm">${esc(r.name)}</div><div class="st">${esc([r.expansion, r.rarity].filter(Boolean).join(' · '))} · ${r.qty} disponibili</div></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap"><div class="qbox"><button data-act="gQty" data-id="${esc(r.card_id)}" data-d="-1">−</button><b>${q}</b><button data-act="gQty" data-id="${esc(r.card_id)}" data-d="1">＋</button></div><button class="btn sm icon danger" data-act="gRm" data-id="${esc(r.card_id)}" title="Togli">✕</button></div></div>`).join('')}</div>
+    <div class="small"><b>Totale: ${plural(items.length, 'carta', 'carte')} · ${plural(cartQty(), 'copia', 'copie')}</b></div>
+    <form class="form" onsubmit="return false"><div class="f"><label class="req">Il tuo nome</label><input type="text" id="g_nm" maxlength="60" autocomplete="name" value="${esc(nm)}"></div>
+      <div class="f"><label class="req">Come ti ricontatto</label><input type="text" id="g_ct" maxlength="80" placeholder="@telegram, telefono o email" value="${esc(ct)}"></div>
+      <div class="f6"><label>Note</label><textarea id="g_note" maxlength="300" placeholder="es. spedizione in Italia, ritiro a mano…"></textarea></div></form>
+    <div class="small" id="g_err" style="color:var(--bad)"></div>
+    <div class="row hidden" id="g_fall"><span class="small mut">Se l'invio non funziona, manda tu la richiesta:</span>${wa ? '<button class="btn sm" data-act="gSend" data-via="wa">WhatsApp</button>' : ''}${tg ? '<button class="btn sm" data-act="gSend" data-via="tg">Telegram</button>' : ''}<button class="btn sm" data-act="gSend" data-via="copy">Copia il messaggio</button></div>`}
+  </div><div class="mf">${items.length ? '<button class="btn" data-act="gClear">Svuota</button><span class="spacer"></span><button class="btn pri" data-act="gSend" data-via="api" id="g_send">Invia richiesta</button>' : '<button class="btn pri" data-act="close">Torna alle carte</button>'}</div>`, {wide:true});
+  w._guest = true;
+}
+async function guestSend(via){
+  const nm = str($('#g_nm').value, 60), ct = str($('#g_ct').value, 80), note = str($('#g_note').value, 300), err = $('#g_err');
+  if(!nm || !ct){ err.textContent = !nm ? 'Scrivi il tuo nome per inviare la richiesta.' : 'Scrivi come posso ricontattarti.'; return; }
+  try{ localStorage.setItem('dsrArchive.guestName', nm); localStorage.setItem('dsrArchive.guestContact', ct); }catch(e){}
+  const msg = guestMessage(nm, note, ct);
+  if(via === 'api'){
+    const b = $('#g_send'); b.disabled = true; b.textContent = 'Invio…';
+    try{
+      const r = await fetchJson(`${SB_URL}/functions/v1/vetrina-richiesta`, {method:'POST', headers:{apikey:SB_KEY, 'Content-Type':'application/json'}, body: JSON.stringify({token:G.token, name:nm, contact:ct, note, site: location.origin + location.pathname, items: cartItems().map(({r, q}) => ({card_id:r.card_id, qty:q}))})}, 30000);
+      if(!r.ok || !r.data || !r.data.ok) throw new Error(r.data && r.data.error || 'invio non riuscito');
+      G.want.clear(); cartSave(); closeModal(); guestRender();
+      openModal(`<div class="mh"><h2>✓ Richiesta inviata!</h2></div><div class="mb">Ti ricontatterò al più presto su <b>${esc(ct)}</b> per confermare disponibilità, prezzo e spedizione.</div><div class="mf"><button class="btn pri" data-act="close">Torna alla vetrina</button></div>`);
+    }catch(e){ err.textContent = 'Invio non riuscito: ' + (e.message || 'riprova tra poco') + '.'; $('#g_fall').classList.remove('hidden'); b.disabled = false; b.textContent = 'Riprova'; }
+    return;
+  }
+  const wa = waNumber(G.info && G.info.whatsapp), tg = tgUser(G.info && G.info.telegram);
+  const copy = async () => { try{ await navigator.clipboard.writeText(msg); return true; }catch(e){ return false; } };
+  if(via === 'wa') window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+  else if(via === 'tg'){ await copy(); toast('Richiesta copiata: incollala nella chat che si apre'); window.open(`https://t.me/${tg}`, '_blank', 'noopener'); }
+  else toast(await copy() ? 'Richiesta copiata: incollala dove vuoi' : 'Impossibile copiare', '');
+}
+
+/* ---- lato proprietario: link della vetrina e richieste ---- */
+const V = {link:null, loaded:false, err:'', reqs:null, newCount:0};
+const newToken = () => { const b = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const vetrinaUrl = t => location.origin + location.pathname + '#/vetrina/' + t;
+async function vLoad(){
+  if(!sbSession) return;
+  try{
+    const [l, r] = await Promise.all([sbRest('share_links?select=token,title,whatsapp,telegram,show_location,only_sale,created_at&order=created_at.desc&limit=1'), sbRest('vetrina_requests?select=*&order=created_at.desc&limit=300')]);
+    V.link = l.ok && Array.isArray(l.data) ? l.data[0] || null : null; V.reqs = r.ok && Array.isArray(r.data) ? r.data : []; V.err = l.ok ? '' : 'HTTP ' + l.status;
+    V.newCount = V.reqs.filter(x => x.status === 'nuova').length; V.loaded = true;
+  }catch(e){ V.err = (e && e.message) || 'errore'; V.loaded = true; }
+  if(!modals.length && (ui.view === 'sales' || ui.view === 'home')) render();
+}
+function viewVetrina(){
+  if(!sbSession) return `<div class="empty">La vetrina usa l'archivio nel cloud: <a href="#" data-act="sbLoginOpen">accedi</a> per crearla.</div>`;
+  if(!V.loaded){ vLoad(); return '<div class="empty">Caricamento…</div>'; }
+  const L = V.link;
+  const reqs = (V.reqs || []).map(x => `<div class="reqrow ${x.status === 'nuova' ? 'new' : ''}"><div class="row"><b>${esc(x.name)}</b><span class="mut small">${esc(x.contact)}</span><span class="spacer"></span><span class="small dim">${fmtD(String(x.created_at).slice(0, 10))} ${String(x.created_at).slice(11, 16)}</span>${x.status === 'nuova' ? '<span class="chip" style="color:var(--ac2);border-color:var(--ac2)">NUOVA</span>' : '<span class="chip">GESTITA</span>'}</div>
+    <div class="small" style="margin:6px 0">${(x.items || []).map(i => `• <b>${i.qty}×</b> ${esc(i.name)} <span class="dim">${esc([i.expansion, i.rarity].filter(Boolean).join(' · '))}</span>`).join('<br>')}</div>${x.note ? `<div class="small mut">📝 ${esc(x.note)}</div>` : ''}
+    <div class="row" style="margin-top:8px">${x.status === 'nuova' ? `<button class="btn sm pri" data-act="vReq" data-id="${esc(x.id)}" data-s="gestita">✓ Gestita</button>` : `<button class="btn sm" data-act="vReq" data-id="${esc(x.id)}" data-s="nuova">Segna come nuova</button>`}<button class="btn sm danger" data-act="vReqDel" data-id="${esc(x.id)}">Elimina</button></div></div>`).join('');
+  return `<div class="grid2"><div class="panel stack"><h2>🛍️ Link della vetrina</h2>
+    ${L ? `<div class="small mut">Chi apre il link vede le tue carte disponibili (nome, espansione, rarità, quantità, condizione, lingua e immagine), senza prezzi e senza poter modificare nulla. Può metterle nel carrello e mandarti la richiesta.</div>
+      <div class="row" style="flex-wrap:nowrap"><input type="text" id="v_url" readonly value="${esc(vetrinaUrl(L.token))}"><button class="btn pri" data-act="vCopy">Copia</button><a class="btn" href="${esc(vetrinaUrl(L.token))}" target="_blank" rel="noopener">Apri ↗</a></div>
+      <form class="form" onsubmit="return false"><div class="f6"><label>Nome della vetrina</label><input type="text" id="v_title" maxlength="80" value="${esc(L.title || '')}" placeholder="es. Le carte di DSR"></div>
+        <div class="f m3"><label>WhatsApp (numero)</label><input type="text" inputmode="tel" id="v_wa" value="${esc(L.whatsapp || '')}" placeholder="333 1234567"></div><div class="f m3"><label>Telegram (username)</label><input type="text" id="v_tg" value="${esc(L.telegram || '')}" placeholder="@utente"></div>
+        <div class="f6"><label class="check" style="padding-top:0"><input type="checkbox" id="v_sale" ${L.only_sale ? 'checked' : ''}> mostra solo le carte “In vendita”</label><label class="check" style="padding-top:6px"><input type="checkbox" id="v_loc" ${L.show_location ? 'checked' : ''}> mostra anche dove sono (utile se il link lo usi solo tu)</label></div></form>
+      <div class="row"><button class="btn pri" data-act="vSave">Salva</button><span class="spacer"></span><button class="btn" data-act="vNew">Crea un link nuovo</button><button class="btn danger" data-act="vOff">Disattiva</button></div>`
+    : `<div class="small mut">Crea un link per far vedere le tue carte disponibili a chi vuoi, senza accesso: possono metterle nel carrello e mandarti la richiesta (ti arriva anche su Telegram, se configurato).</div><div><button class="btn pri" data-act="vNew">Crea il link</button></div>`}
+    ${V.err ? `<div class="small" style="color:var(--warn)">${esc(V.err)}</div>` : ''}</div>
+    <div class="panel"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Richieste ricevute</h2><span class="spacer"></span><button class="btn sm" data-act="vReload">↻</button></div>${reqs || '<div class="mut">Nessuna richiesta per ora.</div>'}</div></div>`;
+}
+async function vSave(){
+  const t = V.link && V.link.token; if(!t) return;
+  const v = {title: str($('#v_title').value, 80) || null, whatsapp: str($('#v_wa').value, 40) || null, telegram: str($('#v_tg').value, 40) || null, show_location: $('#v_loc').checked, only_sale: $('#v_sale').checked};
+  if(v.whatsapp && !waNumber(v.whatsapp)){ toast('Numero WhatsApp non valido.', 'bad'); return; }
+  if(v.telegram && !tgUser(v.telegram)){ toast('Username Telegram non valido.', 'bad'); return; }
+  const r = await sbRest('share_links?token=eq.' + encodeURIComponent(t), {method:'PATCH', body:JSON.stringify(v)});
+  if(!r.ok){ toast('Impossibile salvare (HTTP ' + r.status + ').', 'bad'); return; }
+  Object.assign(V.link, v); toast('Vetrina aggiornata', 'ok');
+}
+async function vNew(){
+  const old = V.link;
+  if(old && !(await confirmBox('Creare un link nuovo? Quello attuale smetterà di funzionare.', 'Crea'))) return;
+  const keep = old ? {title:old.title, whatsapp:old.whatsapp, telegram:old.telegram, show_location:old.show_location, only_sale:old.only_sale} : {};
+  if(old){ const d = await sbRest('share_links?token=neq.', {method:'DELETE'}); if(!d.ok){ toast('Errore (HTTP ' + d.status + ').', 'bad'); return; } }
+  const r = await sbRest('share_links', {method:'POST', headers:{Prefer:'return=representation'}, body:JSON.stringify({token:newToken(), user_id:sync.uid, ...keep})});
+  if(!r.ok){ toast('Impossibile creare il link (HTTP ' + r.status + ').', 'bad'); return; }
+  V.link = Array.isArray(r.data) ? r.data[0] : null; render(); toast(old ? 'Nuovo link creato: il vecchio non funziona più' : 'Link creato', 'ok');
+}
+
+/* ============ CARDTRADER: inserzioni collegate e vendite automatiche ============ */
+async function ctCall(action, extra={}){
+  const tok = await sbToken(); if(!tok){ sbLoginForm(); throw new Error('accedi prima'); }
+  if(sync.dirty) await syncPush();
+  const r = await fetchJson(`${SB_URL}/functions/v1/ct-archivio`, {method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json'}, body:JSON.stringify({action, ...extra})}, 150000);
+  if(!r.ok || !r.data || r.data.error) throw new Error(r.data && r.data.error || 'HTTP ' + r.status);
+  return r.data;
+}
+async function ctRun(action, apply){
+  const w = openModal(`<div class="mh"><h2>CardTrader</h2></div><div class="mb mut">${action === 'collega' ? 'Leggo le tue inserzioni su CardTrader…' : 'Controllo gli ordini su CardTrader…'}</div>`, {lock:true});
+  let res; try{ res = await ctCall(action, {dry: !apply}); }catch(e){ if(modals.includes(w)) closeModal(); toast('CardTrader: ' + e.message, 'bad', 7000); return; }
+  if(modals.includes(w)) closeModal();
+  if(apply){ await syncPull(false); toast(res.summary || 'Fatto', 'ok', 6000); return; }
+  const list = (res.items || []).slice(0, 200).map(x => `<tr><td>${esc(x.name || '')}</td><td>${esc(x.detail || '')}</td><td>${esc(x.result || '')}</td></tr>`).join('');
+  openModal(`<div class="mh"><h2>${action === 'collega' ? 'Collega le inserzioni CardTrader' : 'Vendite CardTrader'}</h2><button class="x" data-act="close">×</button></div>
+  <div class="mb stack"><div>${esc(res.summary || '')}</div>${list ? `<div class="tbl"><table style="min-width:520px"><tr><th>Carta</th><th>Dettagli</th><th>Esito</th></tr>${list}</table></div>` : ''}<div class="small dim">Questa è un'anteprima: niente è stato cambiato.</div></div>
+  <div class="mf"><button class="btn pri" data-act="ctApply" data-a="${action}" ${res.changes ? '' : 'disabled'}>${res.changes ? 'Applica (' + res.changes + ')' : 'Niente da applicare'}</button></div>`, {wide:true, lock:true});
 }
 
 /* ============ LOTTI ============ */
@@ -1954,7 +2128,7 @@ async function sbLoginGo(){
   const email = $('#sb_email').value.trim(), pw = $('#sb_pw').value, btn = $('#sb_go'), msg = $('#sb_msg');
   if(!email || !pw){ msg.textContent = 'Inserisci email e password.'; return; }
   btn.disabled = true; btn.textContent = 'Accesso…'; msg.textContent = '';
-  try{ await sbLogin(email, pw); closeModal(); toast('Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart(); }
+  try{ await sbLogin(email, pw); closeModal(); toast('Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart().then(() => vLoad()); }
   catch(e){ if($('#sb_msg')){ msg.textContent = (e && e.name === 'AbortError') ? 'Il server non risponde.' : /invalid/i.test(e.message || '') ? 'Email o password non corrette.' : 'Accesso non riuscito: ' + (e.message || 'errore di rete'); } }
   finally{ const b = $('#sb_go'); if(b){ b.disabled = false; b.textContent = 'Accedi'; } }
 }
@@ -2027,9 +2201,9 @@ function convertOld(raw){
     if(cp.status !== 'disponibile') continue;
     const k = kcards.get(cp.card_id); if(!k){ orphan++; continue; }
     const listed = cp.listed_on ? plat(cp.listed_on) : '';
-    const key = baseKey(cp) + '|' + listed + '|' + (cp.ask_price ?? '') + '|' + (cp.location || '');
+    const key = baseKey(cp) + '|' + listed + '|' + (cp.ask_price ?? '') + '|' + (cp.location || '') + '|' + (cp.ct_product_id || '');
     let g = groups.get(key);
-    if(!g){ g = mkCard(k, cp, {status: listed || n(cp.ask_price) != null ? 'sale' : 'coll', plat: listed, sell: n(cp.ask_price)}); groups.set(key, g); if(!byBase.has(baseKey(cp))) byBase.set(baseKey(cp), g); }
+    if(!g){ g = mkCard(k, cp, {status: listed || n(cp.ask_price) != null ? 'sale' : 'coll', plat: listed, sell: n(cp.ask_price), ctp: cp.ct_product_id || null}); groups.set(key, g); if(!byBase.has(baseKey(cp))) byBase.set(baseKey(cp), g); }
     g.qty += qtyOf(cp);
     if(cp.buy_date && (!g.buyDate || cp.buy_date < g.buyDate)) g.buyDate = cp.buy_date;
     if(cp.notes) g.notes.push(cp.notes);
@@ -2057,7 +2231,7 @@ function convertOld(raw){
   const expenses = arr('expenses').map(e => { const t = (e.category || '') + ' ' + (e.description || ''); const m = EXPMAP.find(x => x[0].test(t)); return {id: e.id, date: e.date, amount: e.amount, cat: m ? m[1] : 'Altro', desc: [e.category, e.description].filter(Boolean).join(' – ')}; });
   ordersNoCopies.forEach(o => expenses.push({date: o.sell_date, amount: Math.max(0, (n(o.fee) || 0) + (n(o.shipping_cost) || 0) - (n(o.shipping_charged) || 0)), cat:'Commissioni e abbonamenti', desc:`Ordine ${o.platform || ''} senza carte collegate (${fmtD(o.sell_date)})`}));
   arr('wants').forEach(wt => { const name = str(wt.name); if(!name) return; cards.push({game: GM[String(wt.game || '').toLowerCase()] || 'other', name, set: wt.expansion || '', lang: LANGS.includes(String(wt.language || '').toUpperCase()) ? String(wt.language).toUpperCase() : 'EN', cond: COND_KEYS.includes(wt.min_condition) ? wt.min_condition : 'NM', qty: wt.qty || 1, status:'wish', notes: [wt.max_price != null ? 'Prezzo massimo: ' + wt.max_price + ' €' : '', wt.notes].filter(Boolean).join('\n')}); });
-  const ordersOut = arr('orders').filter(o => orderUsed.has(o.id)).map(o => { const pl = plat(o.platform); return {id:o.id, date:o.sell_date || (o.created_at || '').slice(0, 10), platform:pl, buyer:o.buyer || '', status: normOStat(o.ship_status) || (pl === 'Di persona' ? 'consegnato' : 'consegnato'), tracking:o.tracking || '', shipDate:o.shipped_date || '', notes:o.notes || '', created: Date.parse(o.created_at) || Date.now()}; });
+  const ordersOut = arr('orders').filter(o => orderUsed.has(o.id)).map(o => { const pl = plat(o.platform); return {id:o.id, date:o.sell_date || (o.created_at || '').slice(0, 10), platform:pl, buyer:o.buyer || '', status: normOStat(o.ship_status) || (pl === 'Di persona' ? 'consegnato' : 'consegnato'), tracking:o.tracking || '', shipDate:o.shipped_date || '', notes:o.notes || '', ext: o.external_id || '', created: Date.parse(o.created_at) || Date.now()}; });
   const data = normDb({cards, lots, sales, expenses, orders: ordersOut});
   // riconciliazione: totali del vecchio archivio vs convertiti
   const known = copies.filter(cp => kcards.has(cp.card_id));
@@ -2451,7 +2625,7 @@ function cmGo(){
 const CSV_COLS = [['game','Gioco'],['name','Nome'],['set','Espansione'],['code','Numero'],['rarity','Rarità'],['lang','Lingua'],['cond','Condizione'],['edition','Edizione'],['foil','Foil'],['qty','Quantità'],['status','Stato'],['buy','Prezzo acquisto'],['sell','Prezzo vendita'],['store','Contenitore'],['page','Pagina'],['slot','Tasca'],['img','Immagine'],['notes','Note'],['ct','CardTrader ID'],['cm','Cardmarket ID'],['buyDate','Data acquisto'],['buySrc','Comprata da'],['plat','In vendita su']];
 function viewData(){
   let size = 0; try{ size = new Blob([JSON.stringify(db)]).size; }catch(e){}
-  return `<h1>Backup e dati</h1><div class="mut" style="margin-bottom:14px">I dati restano in questo browser. Esporta un backup ogni tanto: è l'unico modo per spostarli su un altro dispositivo.</div>
+  return `<h1>Backup e dati</h1><div class="mut" style="margin-bottom:14px">${sbSession ? 'L\'archivio è salvato nel cloud e sincronizzato su tutti i tuoi dispositivi; ogni lunedì GitHub ne fa anche un backup cifrato. Puoi comunque esportarne una copia quando vuoi.' : 'Senza accesso i dati restano solo in questo browser: accedi per sincronizzarli, oppure esporta un backup ogni tanto.'}</div>
   <div class="grid2">
     <div class="panel stack"><h2>Esporta</h2>
       <div class="row"><button class="btn pri" data-act="expJson">⬇ Backup completo (JSON)</button><button class="btn" data-act="expCsv">⬇ Tabella carte (CSV per Excel)</button></div>
@@ -2469,6 +2643,10 @@ function viewData(){
       <div class="row">${sbSession ? `<span>✅ Collegato${sbSession.email ? ' come <b>' + esc(sbSession.email) + '</b>' : ''}</span><span class="spacer"></span><button class="btn sm" data-act="sbLogout">Esci</button>` : `<span class="mut">Non collegato</span><span class="spacer"></span><button class="btn pri sm" data-act="sbLoginOpen">Accedi</button>`}</div>
       <div><button class="btn" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>🖼️ Trova immagini mancanti</button></div>
       <div class="small dim">Per le carte senza espansione o con più stampe possibili non indovino: le scegli tu con “Cerca online”.</div></div>
+    <div class="panel stack"><h2>CardTrader</h2>
+      <div class="small mut">Collega le tue inserzioni CardTrader alle carte dell'archivio (stessa stampa, condizione e lingua): poi le vendite fatte su CardTrader si possono registrare da sole, con ordine, commissioni e spedizione. Prima di cambiare qualcosa ti mostro l'anteprima.</div>
+      <div class="small">${db.cards.filter(c => c.ctp).length} carte collegate a un'inserzione · controllo automatico ogni 15 minuti: <b>spento</b> (si accende su richiesta)</div>
+      <div class="row"><button class="btn" data-act="ctRun" data-a="collega" ${sbSession ? '' : 'disabled'}>🔗 Collega le inserzioni</button><button class="btn" data-act="ctRun" data-a="vendite" ${sbSession ? '' : 'disabled'}>⟳ Controlla le vendite ora</button></div></div>
     <div class="panel stack"><h2>Dal vecchio DSR Archive</h2>
       <div class="small mut">Scarica un backup completo del vecchio archivio (Supabase: carte, copie, ordini, lotti, spese) e lo converte in questo. Serve l'accesso con lo stesso account. Prima di caricare ti mostro il controllo dei conti.</div>
       <div class="row"><button class="btn pri" data-act="oldFetch">⬇ Scarica backup e importa</button></div>
@@ -2710,7 +2888,25 @@ document.addEventListener('click', async e => {
     case 'pasteGo': { const t = $('#pasteIn').value; if(!t.trim()){ toast('Incolla prima il testo.', 'warn'); break; } closeModal(); importData(t, el.dataset.m); break; }
     case 'findImgs': findAllImages(); break;
     case 'lotNew': lotForm(null); break;
-    case 'regPage': ui.reg.page = el.dataset.p; ui.reg.limit = 60; render(); break;
+    case 'regPage': ui.reg.page = el.dataset.p; ui.reg.limit = 60; if(el.dataset.p === 'vet') vLoad(); render(); break;
+    case 'goVetrina': ui.reg.page = 'vet'; go('sales'); break;
+    case 'vCopy': { const i = $('#v_url'); try{ await navigator.clipboard.writeText(i.value); toast('Link copiato', 'ok'); }catch(err){ i.select(); toast('Seleziona e copia il link', 'warn'); } break; }
+    case 'vSave': vSave(); break;
+    case 'vNew': vNew(); break;
+    case 'vOff': if(await confirmBox('Disattivare il link? Chi lo ha non vedrà più le carte.', 'Disattiva', true)){ const d = await sbRest('share_links?token=neq.', {method:'DELETE'}); if(d.ok){ V.link = null; render(); toast('Link disattivato', 'ok'); } else toast('Errore (HTTP ' + d.status + ')', 'bad'); } break;
+    case 'vReload': V.loaded = false; render(); break;
+    case 'vReq': { const r = await sbRest('vetrina_requests?id=eq.' + encodeURIComponent(id), {method:'PATCH', body:JSON.stringify({status: el.dataset.s, handled_at: el.dataset.s === 'gestita' ? new Date().toISOString() : null})}); if(r.ok){ const x = (V.reqs || []).find(y => y.id === id); if(x) x.status = el.dataset.s; V.newCount = (V.reqs || []).filter(y => y.status === 'nuova').length; render(); } else toast('Errore (HTTP ' + r.status + ')', 'bad'); break; }
+    case 'vReqDel': if(await confirmBox('Eliminare questa richiesta?', 'Elimina', true)){ const r = await sbRest('vetrina_requests?id=eq.' + encodeURIComponent(id), {method:'DELETE'}); if(r.ok){ V.reqs = (V.reqs || []).filter(y => y.id !== id); V.newCount = V.reqs.filter(y => y.status === 'nuova').length; render(); } else toast('Errore (HTTP ' + r.status + ')', 'bad'); } break;
+    case 'ctRun': ctRun(el.dataset.a, false); break;
+    case 'ctApply': closeModal(); ctRun(el.dataset.a, true); break;
+    case 'gWant': { const r = (G.rows || []).find(x => x.card_id === id); if(r){ G.want.set(id, 1); cartSave(); guestRender(); } break; }
+    case 'gCart': guestCart(); break;
+    case 'gQty': { const r = (G.rows || []).find(x => x.card_id === id); if(!r) break; G.want.set(id, Math.max(1, Math.min(r.qty, (G.want.get(id) || 1) + (+el.dataset.d)))); cartSave(); closeModal(); guestRender(); guestCart(); break; }
+    case 'gRm': G.want.delete(id); cartSave(); closeModal(); guestRender(); guestCart(); break;
+    case 'gClear': G.want.clear(); cartSave(); closeModal(); guestRender(); break;
+    case 'gSend': guestSend(el.dataset.via); break;
+    case 'gGame': G.game = el.dataset.val; guestRender(); break;
+    case 'gMore': G.limit += 120; guestRender(); break;
     case 'goOrders': ui.reg.page = 'ord'; ui.reg.ost = 'da_spedire'; go('sales'); break;
     case 'ordFilter': ui.reg.ost = el.dataset.s; ui.reg.limit = 60; render(); break;
     case 'ordOpen': e.preventDefault(); e.stopPropagation(); if(modals.length) closeAll(); orderView(id); break;
@@ -2754,7 +2950,7 @@ document.addEventListener('click', async e => {
     case 'expSalesCsv': { const R = ui.reg; const prefix = R.month ? `${R.year}-${pad2(R.month)}` : String(R.year); download(`dsr-vendite-${prefix}${R.plat ? '-' + R.plat.replace(/[^\w]+/g, '') : ''}.csv`, salesCsv(prefix, R.plat), 'text/csv;charset=utf-8'); break; }
     case 'sbLoginOpen': e.preventDefault(); sbLoginForm(); break;
     case 'sbLoginGo': sbLoginGo(); break;
-    case 'sbLogout': if(await confirmBox('Uscire dall\'account su questo dispositivo? I dati restano qui, ma non verranno più sincronizzati finché non accedi di nuovo.' + (sync.dirty ? '<br><b style="color:var(--warn)">Attenzione: ci sono modifiche non ancora salvate nel cloud.</b>' : ''), 'Esci')){ sbLogout(); sync.uid = ''; sync.version = 0; sync.dirty = false; syncSaveMeta(); setSync('off'); render(); toast('Uscito', 'ok'); } break;
+    case 'sbLogout': if(await confirmBox('Uscire dall\'account su questo dispositivo? I dati restano qui, ma non verranno più sincronizzati finché non accedi di nuovo.' + (sync.dirty ? '<br><b style="color:var(--warn)">Attenzione: ci sono modifiche non ancora salvate nel cloud.</b>' : ''), 'Esci')){ sbLogout(); sync.uid = ''; sync.version = 0; sync.dirty = false; syncSaveMeta(); setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; render(); toast('Uscito', 'ok'); } break;
     case 'syncNow': if(sync.dirty) syncPush(); else syncPull(false); break;
     case 'sample': {
       if(db.cards.length && !(await confirmBox('Aggiungere i dati di esempio a quelli che hai già?', 'Aggiungi'))) break;
@@ -2771,6 +2967,7 @@ document.addEventListener('change', e => {
   if(t.matches('[data-f]')){ ui.f[t.dataset.f] = t.value; ui.limit = 60; const open = ui.filtersOpen; rerenderArch(); if(open){ const f = $('#filters'); if(f) f.classList.add('open'); } return; }
   if(t.matches('[data-sort]')){ ui.sort = t.value; save(); renderResults(); return; }
   if(t.id === 'bulkStatus'){ const v = t.value; if(!v || !ui.sel.size) { t.value = ''; return; } let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id)){ c.status = v; if(!placeable(c)) c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); n++; } }); save(); rerenderArch(); toast(`Stato aggiornato per ${plural(n, 'voce', 'voci')}.`, 'ok'); return; }
+  if(t.id === 'gsort'){ G.sort = t.value; guestRender(); return; }
   if(t.matches('[data-rg]')){ const k = t.dataset.rg; ui.reg[k] = k === 'plat' ? t.value : +t.value; ui.reg.limit = 60; render(); return; }
   if(t.id === 'x_order'){ sellOrderVis(); const w = topModal(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
@@ -2799,6 +2996,7 @@ document.addEventListener('input', e => {
   if(t.id && t.id.startsWith('x_')){ const w = topModal(); if(t.id === 'x_fee' && w && w._sell) w._sell.feeManual = true; if((t.id === 'x_qty' || t.id === 'x_unit') && w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_buy' || t.id === 'f_sell'){ sellHint(); return; }
   if(t.id === 'pl_pct' || t.id === 'pl_ship'){ planTot(); return; }
+  if(t.id === 'gq'){ clearTimeout(qTimer); qTimer = setTimeout(() => { G.q = t.value; const pos = t.selectionStart; guestRender(); const n = $('#gq'); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(e){} } }, 200); return; }
   if(t.id === 'b_text'){ const r = bulkParse(t.value); $('#b_prev').innerHTML = r.length ? `Verranno aggiunte <b>${plural(r.length, 'voce', 'voci')}</b> (${r.reduce((a, x) => a + x.qty, 0)} copie)` + (r.some(x => !x.set) ? ' · <span class="dim">senza espansione l\'immagine non si cerca in automatico</span>' : '') : ''; return; }
   if(t.id === 'f_rfilter'){ const terms = t.value.toLowerCase().split(/\s+/).filter(Boolean); $$('#f_results .res').forEach(r => r.classList.toggle('hidden', !terms.every(x => r.dataset.hay.includes(x)))); return; }
   if(t.id === 'unq'){ const q = t.value.toLowerCase().trim(); $$('#unlist [data-hay]').forEach(r => r.classList.toggle('hidden', !!q && !r.dataset.hay.includes(q))); return; }
@@ -2815,12 +3013,18 @@ window.addEventListener('storage', e => { if(e.key === KEY && !modals.length){ l
 window.addEventListener('error', ev => { if(ev.target && ev.target.tagName === 'IMG') return; toast('Errore imprevisto: ' + (ev.message || '') + '. I dati salvati non sono stati toccati.', 'bad', 6000); });
 window.addEventListener('unhandledrejection', ev => { toast('Errore imprevisto: ' + ((ev.reason && ev.reason.message) || '') , 'bad', 6000); });
 /* ============ AVVIO ============ */
+if(GUEST_RE.test(location.hash)){
+  guestBoot();
+  window.addEventListener('hashchange', () => location.reload());
+} else {
 sbLoad();
 syncLoadMeta();
 load();
 render();
 renderSyncBadge();
-syncStart();
+syncStart().then(() => vLoad());
+window.addEventListener('hashchange', () => { if(GUEST_RE.test(location.hash)) location.reload(); });
+}
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

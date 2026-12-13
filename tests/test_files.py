@@ -16,7 +16,8 @@ def router(r):
         return r.fulfill(status=404, body='404')
     if 'cdn.jsdelivr.net/npm/xlsx' in u:
         return r.fulfill(status=200, content_type='application/javascript', body=open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'xlsx.full.min.js')).read())
-    if cloud.handle(r) is None: r.abort()
+    if '/auth/v1/token' in u or '/rest/v1/archivio' in u: return cloud.handle(r)
+    r.abort()
 tmp = tempfile.mkdtemp()
 def enc(obj, name, pw='segreta'):
     gz = os.path.join(tmp, name + '.json.gz'); open(gz, 'wb').write(gzip.compress(json.dumps(obj).encode()))
