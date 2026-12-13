@@ -47,6 +47,8 @@ with sync_playwright() as p:
     check(ev("db.cards.some(c=>c.status==='sale' && c.plat==='CardTrader')"), 'listed copies kept as for sale')
     check(ev("db.sales.some(x=>x.platform==='Di persona')"), 'IRL -> Di persona')
     check(ev("aggregate('','').missing")==0, 'no missing cost except lots')
+    used_o={c['order_id'] for c in known if c['status']=='venduto' and c['order_id']}
+    check(ev("db.orders.length")==len(used_o) and ev("db.sales.filter(x=>x.order).length")==sum(1 for c in known if c['status']=='venduto' and c['order_id']), 'orders imported and linked to sales')
     print('errors', errs); print('FAILS', len(fails), fails)
     b.close()
 os.unlink(f.name)
