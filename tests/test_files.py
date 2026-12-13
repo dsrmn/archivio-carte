@@ -63,12 +63,8 @@ with sync_playwright() as p:
     pick(pg, gz); pg.wait_for_function("db.cards.length===17")
     check(True, 'gzip json backup')
     # ---------- 3. Excel tracker
-    import openpyxl
-    wb = openpyxl.load_workbook(os.path.join(FX,'tracker_prova.xlsx'), data_only=True)
-    ws = wb['Yu-Gi-Oh!']; hdr=[c.value for c in ws[1]]; rows=[[c.value for c in r] for r in ws.iter_rows(min_row=2) if r[0].value]
-    q = hdr.index('Quantità'); stt = hdr.index('Stato')
-    exp_av = sum(int(r[q] or 1) for r in rows if not str(r[stt] or '').lower().startswith('vend'))
-    exp_sold = sum(int(r[q] or 1) for r in rows if str(r[stt] or '').lower().startswith('vend'))
+    # valori attesi letti una volta da fixtures/tracker_prova.xlsx (foglio Yu-Gi-Oh!): copie disponibili e vendute
+    exp_av, exp_sold = 6, 2
     ev("db=emptyDb(); save(); render()")
     pick(pg, os.path.join(FX,'tracker_prova.xlsx'))
     pg.wait_for_selector('[data-act=planGo]')
