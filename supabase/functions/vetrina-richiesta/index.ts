@@ -1,4 +1,5 @@
 // Vetrina DSR Archive: riceve la richiesta del carrello, la salva e la manda su Telegram.
+// Le carte disponibili si leggono dal nuovo archivio (funzione guest_stock2 sulla tabella "archivio").
 // Segreti (pannello Supabase → Edge Functions → Secrets): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -35,7 +36,7 @@ Deno.serve(async (req) => {
   if ((count ?? 0) >= MAX_PER_HOUR) return json({ error: "Troppe richieste in poco tempo: riprova più tardi." }, 429);
 
   // solo carte davvero disponibili, con quantità limitate alle copie presenti
-  const { data: stock, error: se } = await db.rpc("guest_stock", { p_token: token });
+  const { data: stock, error: se } = await db.rpc("guest_stock2", { p_token: token });
   if (se) return json({ error: "Impossibile leggere le carte disponibili." }, 500);
   const byId = new Map((stock ?? []).map((r: Record<string, unknown>) => [String(r.card_id), r]));
   const lines: { card_id: string; name: string; expansion: string; rarity: string; qty: number }[] = [];
@@ -61,7 +62,7 @@ Deno.serve(async (req) => {
       ...lines.map((l) => `• <b>${l.qty}×</b> ${html(l.name)}${l.expansion || l.rarity ? " — " + html([l.expansion, l.rarity].filter(Boolean).join(" · ")) : ""}`),
       "", `Totale: ${lines.length} ${lines.length === 1 ? "carta" : "carte"}, ${total} ${total === 1 ? "copia" : "copie"}`,
       ...(note ? [`📝 ${html(note)}`] : []),
-      ...(site ? ["", `<a href="${html(site)}#/richieste">Apri le richieste nell'archivio</a>`] : []),
+      ...(site ? ["", `<a href="${html(site)}">Apri l'archivio (Vendite → Vetrina)</a>`] : []),
     ].join("\n");
     try {
       const r = await fetch(`https://api.telegram.org/bot${bot}/sendMessage`, {
