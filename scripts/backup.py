@@ -41,6 +41,11 @@ for t in ("cards", "lots", "orders", "copies", "expenses", "wants"):
             data[t] = []
         else:
             raise
+# nuovo DSR Archive: tutto l'archivio di ogni utente sta in un'unica riga della tabella "archivio"
+try:
+    data["archivio"] = fetch("archivio", "user_id")
+except Exception:
+    data["archivio"] = []
 try:
     s = fetch("settings", "user_id")
     data["settings"] = s[0]["data"] if s else None
@@ -49,6 +54,8 @@ except Exception:
 
 with open(out, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False)
+nuovo = sum(len(((r.get("data") or {}).get("cards") or [])) for r in data["archivio"])
+print(f"Nuovo archivio: {nuovo} voci")
 print(f"Backup: {len(data['cards'])} carte, {len(data['copies'])} righe di copie, {len(data['lots'])} lotti, {len(data['orders'])} vendite")
-if not data["cards"] and not data["copies"]:
+if not data["cards"] and not data["copies"] and not data["archivio"]:
     sys.exit("Il backup è vuoto: controlla che SUPABASE_SERVICE_KEY sia la chiave service_role")
