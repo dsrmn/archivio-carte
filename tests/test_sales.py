@@ -13,7 +13,7 @@ def run(vp, tag):
     pg.on('console', lambda m: errs.append(f'{tag} console {m.text}') if m.type=='error' and 'Failed to load' not in m.text else None)
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('file:') else r.abort())
     pg.goto(APP)
-    pg.click('text=Carica dati di esempio')
+    pg.click('text=Carica dati di esempio'); pg.evaluate('ui.group=false; saveLocal()')
     ev = pg.evaluate
     # register totals consistency
     pg.click('#tabs button[data-v=sales]')
