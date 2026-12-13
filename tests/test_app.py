@@ -64,7 +64,7 @@ def run(viewport, tag):
         page.goto(URL)
         check('vuoto' in page.inner_text('#view'), f'{tag}: empty state')
         page.screenshot(path=f'{SHOTS}/{tag}_0_empty.png')
-        page.click('text=Carica dati di esempio')
+        page.click('text=Carica dati di esempio'); page.evaluate('ui.group=false; saveLocal()')
         d = ls(page)
         check(d and len(d['cards']) == 17 and len(d['sales']) == 4 and len(d['storages']) == 3, f'{tag}: sample loaded')
         txt = page.inner_text('#view')

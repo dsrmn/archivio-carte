@@ -10,7 +10,7 @@ def run(vp, tag):
     b=p.chromium.launch(); pg=b.new_context(viewport=vp,is_mobile=vp['width']<500,has_touch=vp['width']<500).new_page()
     pg.on('pageerror', lambda e: errs.append(f'{tag} {e}'))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('file:') else r.abort())
-    pg.set_default_timeout(8000); pg.goto(APP); ev=pg.evaluate
+    pg.set_default_timeout(8000); pg.goto(APP); ev=pg.evaluate; ev('ui.group=false')
     pg.click('#tabs button[data-v=sales]')
     pg.click('[data-act=lotNew]')
     pg.click('[data-act=lotSave]'); check(len(pg.query_selector_all('.mwrap'))==1, f'{tag}: lot needs desc')

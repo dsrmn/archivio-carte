@@ -367,7 +367,7 @@ let storageOk = true, saveWarned = false;
 const ui = {
   view:'home',
   f:{q:'', game:'', status:'', set:'', rarity:'', lang:'', cond:'', foil:'', ed:'', loc:'', plat:'', lot:''},
-  sort:'added_desc', mode:'grid', limit:60,
+  sort:'added_desc', mode:'grid', limit:60, group:true, grpKeys:new Map(),
   selMode:false, sel:new Set(), filtersOpen:false,
   store:{id:null, page:1, boxPage:1}, highlight:null,
   org:{game:'', coll:true, sale:true, unplaced:true, others:false, targets:null, keys:['game','set','code'], newPage:false},
@@ -499,7 +499,7 @@ function normDb(d){
   out.sales.forEach(x => { if(x.order && !oIds.has(x.order)) x.order = ''; });
   if(d.undo && typeof d.undo === 'object' && d.undo.locs && typeof d.undo.locs === 'object') out.undo = {at: +d.undo.at || Date.now(), locs: d.undo.locs};
   if(d.settings && typeof d.settings === 'object'){
-    out.settings = {sort: str(d.settings.sort, 30), mode: d.settings.mode === 'list' ? 'list' : 'grid', sale: normSaleSettings(d.settings.sale)};
+    out.settings = {sort: str(d.settings.sort, 30), mode: d.settings.mode === 'list' ? 'list' : 'grid', group: d.settings.group !== false, sale: normSaleSettings(d.settings.sale)};
     if(d.settings.org && typeof d.settings.org === 'object') out.settings.org = d.settings.org;
   }
   return out;
@@ -514,6 +514,7 @@ function load(){
 function applySettings(){
   if(db.settings.sort && SORTS[db.settings.sort]) ui.sort = db.settings.sort;
   if(db.settings.mode) ui.mode = db.settings.mode;
+  if(typeof db.settings.group === 'boolean') ui.group = db.settings.group;
   const o = db.settings.org;
   if(o){
     if(o.game === '' || GAMES[o.game]) ui.org.game = o.game;
@@ -524,7 +525,7 @@ function applySettings(){
 }
 function save(){ saveLocal(); markDirty(); }
 function saveLocal(){
-  db.settings.sort = ui.sort; db.settings.mode = ui.mode;
+  db.settings.sort = ui.sort; db.settings.mode = ui.mode; db.settings.group = ui.group;
   const o = ui.org; db.settings.org = {game:o.game, coll:o.coll, sale:o.sale, unplaced:o.unplaced, others:o.others, newPage:o.newPage, keys:o.keys, targets:o.targets};
   try{ localStorage.setItem(KEY, JSON.stringify(db)); storageOk = true; }
   catch(e){
@@ -752,6 +753,7 @@ function viewArch(){
       <span class="count" id="count"></span><span class="spacer"></span>
       <select data-sort>${opts(Object.entries(SORTS).map(([k, v]) => [k, v.label]), ui.sort)}</select>
       <div class="seg"><button class="${ui.mode === 'grid' ? 'on' : ''}" data-act="mode" data-val="grid" title="Griglia">▦</button><button class="${ui.mode === 'list' ? 'on' : ''}" data-act="mode" data-val="list" title="Lista">☰</button></div>
+      <button class="btn sm ${ui.group ? 'pri' : ''}" data-act="grpToggle" title="Copie della stessa carta e espansione in un'unica casella">${ui.group ? '▣ Raggruppate' : '▢ Una per versione'}</button>
       <button class="btn sm ${ui.selMode ? 'pri' : ''}" data-act="selMode">${ui.selMode ? 'Fine' : 'Seleziona'}</button>
     </div>
     <div id="results"></div>
@@ -779,15 +781,24 @@ function renderResults(){
   const box = $('#results'); if(!box) return;
   const list = filtered();
   const tot = list.reduce((a, c) => a + c.qty, 0);
-  const cnt = $('#count'); if(cnt) cnt.textContent = `${plural(list.length, 'voce', 'voci')} · ${plural(tot, 'copia', 'copie')}`;
+  const groups = ui.group ? groupCards(list) : null;
+  const cnt = $('#count'); if(cnt) cnt.textContent = groups ? `${plural(groups.length, 'carta', 'carte')} · ${plural(list.length, 'voce', 'voci')} · ${plural(tot, 'copia', 'copie')}` : `${plural(list.length, 'voce', 'voci')} · ${plural(tot, 'copia', 'copie')}`;
   if(!list.length){
     box.innerHTML = db.cards.length ? `<div class="empty">Nessuna carta corrisponde ai filtri.<div style="margin-top:12px"><button class="btn" data-act="clearAll">Azzera ricerca e filtri</button></div></div>`
       : `<div class="empty">Ancora nessuna carta.<div style="margin-top:12px"><button class="btn pri" data-act="add">＋ Aggiungi carta</button></div></div>`;
     return;
   }
-  const shown = list.slice(0, ui.limit);
-  let h = ui.mode === 'grid' ? `<div class="cards">${shown.map(tile).join('')}</div>` : `<div class="list">${shown.map(lrow).join('')}</div>`;
-  if(list.length > ui.limit) h += `<div class="more"><button class="btn" data-act="moreRes">Mostra altre (${list.length - ui.limit})</button></div>`;
+  let h;
+  if(groups){
+    ui.grpKeys = new Map(groups.map(g => [g.key, g.items.map(c => c.id)]));
+    const shownG = groups.slice(0, ui.limit);
+    h = ui.mode === 'grid' ? `<div class="cards">${shownG.map(g => g.items.length > 1 ? gtile(g) : tile(g.items[0])).join('')}</div>` : `<div class="list">${shownG.map(g => g.items.length > 1 ? grow(g) : lrow(g.items[0])).join('')}</div>`;
+    if(groups.length > ui.limit) h += `<div class="more"><button class="btn" data-act="moreRes">Mostra altre (${groups.length - ui.limit})</button></div>`;
+  } else {
+    const shown = list.slice(0, ui.limit);
+    h = ui.mode === 'grid' ? `<div class="cards">${shown.map(tile).join('')}</div>` : `<div class="list">${shown.map(lrow).join('')}</div>`;
+    if(list.length > ui.limit) h += `<div class="more"><button class="btn" data-act="moreRes">Mostra altre (${list.length - ui.limit})</button></div>`;
+  }
   if(ui.selMode){
     const n = ui.sel.size;
     h += `<div class="selbar"><b>${n} selezionate</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
@@ -796,6 +807,64 @@ function renderResults(){
       <button class="btn sm danger" data-act="bulkDel" ${n ? '' : 'disabled'}>Elimina</button></div>`;
   }
   box.innerHTML = h;
+}
+
+/* ---- stessa carta della stessa espansione (e rarità) in un'unica casella ---- */
+const grpKey = c => [c.game, fold(c.set), fold(c.name), fold(c.rarity)].join('|');
+function groupCards(list){
+  const m = new Map(), out = [];
+  for(const c of list){ const k = grpKey(c); let g = m.get(k); if(!g){ g = {key:k, items:[]}; m.set(k, g); out.push(g); } g.items.push(c); }
+  if(ui.sort === 'qty_desc') out.sort((a, b) => b.items.reduce((t, c) => t + c.qty, 0) - a.items.reduce((t, c) => t + c.qty, 0));
+  return out;
+}
+function grpInfo(items){
+  const qty = items.reduce((t, c) => t + c.qty, 0);
+  const rep0 = items.find(c => c.img) || items[0];
+  const conds = COND_KEYS.filter(k => items.some(c => c.cond === k));
+  const langs = LANGS.filter(l => items.some(c => c.lang === l));
+  const locs = new Set(items.filter(validLoc).map(c => c.loc.s + ':' + (c.loc.p || '') + ':' + c.loc.sl));
+  const unplaced = items.filter(c => placeable(c) && !validLoc(c)).length;
+  const prices = items.map(c => c.sell).filter(v => v != null);
+  return {qty, rep0, conds, langs, locs, unplaced, foil: items.some(c => c.foil), ed1: items.some(c => c.edition === '1st'), sale: items.filter(c => c.status === 'sale').length,
+    priceTxt: prices.length ? (Math.min(...prices) === Math.max(...prices) ? money(prices[0]) : `${money(Math.min(...prices))}–${money(Math.max(...prices))}`) : ''};
+}
+function grpChips(i){
+  return `<div class="chips">${i.conds.map(k => `<span class="chip cond c-${k}">${k}</span>`).join('')}${i.langs.map(l => `<span class="chip">${l}</span>`).join('')}${i.ed1 ? '<span class="chip ed1">1ª ED</span>' : ''}${i.foil ? '<span class="chip foil">FOIL</span>' : ''}${i.sale ? `<span class="chip s-sale">IN VENDITA${i.sale > 1 ? ' ×' + i.sale : ''}</span>` : ''}</div>`;
+}
+function grpLoc(i){ return i.locs.size ? `📍 ${i.locs.size === 1 ? '1 posto' : i.locs.size + ' posti'}${i.unplaced ? ` · ⚠ ${i.unplaced} senza posto` : ''}` : (i.unplaced ? '⚠ Senza posto' : ''); }
+function gtile(g){
+  const c = g.items[0], gm = GAMES[c.game], i = grpInfo(g.items);
+  const sel = ui.selMode && g.items.every(x => ui.sel.has(x.id));
+  return `<div class="tile ${sel ? 'sel' : ''}" style="--g:${gm.color}" data-act="grp" data-k="${esc(g.key)}">
+    ${ui.selMode ? `<div class="ck">${sel ? '✓' : ''}</div>` : ''}
+    ${art(i.rep0, `<span class="gtag">${gm.short}</span><span class="qty">×${i.qty}</span>`)}
+    <div class="bd"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div>${grpChips(i)}
+    <div class="small" style="color:var(--ac)">${g.items.length} versioni${i.priceTxt ? ' · ' + i.priceTxt : ''}</div>
+    ${grpLoc(i) ? `<div class="lc ${i.unplaced && !i.locs.size ? 'none' : ''}">${grpLoc(i)}</div>` : ''}</div></div>`;
+}
+function grow(g){
+  const c = g.items[0], i = grpInfo(g.items);
+  return `<div class="lrow ${ui.selMode && g.items.every(x => ui.sel.has(x.id)) ? 'sel' : ''}" style="--g:${GAMES[c.game].color}" data-act="grp" data-k="${esc(g.key)}">
+    ${art(i.rep0)}<div style="min-width:0"><div class="nm">${esc(c.name)} <span class="small" style="color:var(--ac)">· ${g.items.length} versioni</span></div><div class="st">${setLine(c)}</div></div>
+    <div class="hide-m" style="min-width:0">${grpChips(i)}<div class="lc">${grpLoc(i)}</div></div><div class="hide-m mut small">${i.priceTxt}</div><div><b>×${i.qty}</b></div></div>`;
+}
+function grpView(key){
+  const items = db.cards.filter(c => grpKey(c) === key);
+  if(!items.length) return;
+  const own = items.filter(placeable).sort(multiCmp(['cond', 'lang'])), other = items.filter(c => !placeable(c));
+  const c = items[0], gm = GAMES[c.game], i = grpInfo(own.length ? own : items);
+  const row = x => `<div class="srow" style="--g:${gm.color};grid-template-columns:minmax(0,1fr) auto" data-act="card" data-id="${esc(x.id)}"><div style="min-width:0"><div class="nm">${x.qty}× ${chips(x).replace('<div class="chips">', '<span class="chips" style="display:inline-flex">').replace(/<\/div>$/, '</span>')}</div>
+    <div class="st">${esc(locLabel(x) || STATUS[x.status])}${x.lot && lotById(x.lot) ? ' · 📦 ' + esc(lotById(x.lot).desc) : x.buy != null ? ' · pagata ' + money(x.buy) : ''}${x.buyDate ? ' · ' + fmtD(x.buyDate) : ''}</div></div>
+    <div class="amt">${x.sell != null ? money(x.sell) + (x.plat ? `<div class="small dim">${esc(x.plat)}</div>` : '') : ''}</div></div>`;
+  const w = openModal(`<div class="mh"><span class="chip" style="color:${gm.color};border-color:${gm.color}">${gm.short}</span><h2>${esc(c.name)}</h2><button class="x" data-act="close">×</button></div>
+  <div class="mb"><div class="detail" style="--g:${gm.color}"><div>${art(i.rep0)}</div><div class="stack">
+    <div><div class="mut">${setLine(c)}</div><div style="margin-top:6px"><b style="font-size:20px">${plural(i.qty, 'copia', 'copie')}</b> <span class="mut">in ${plural(own.length, 'versione', 'versioni')}</span></div></div>
+    <div><h3>Le tue copie</h3><div class="list">${own.map(row).join('') || '<div class="mut small">Nessuna copia posseduta.</div>'}</div></div>
+    ${other.length ? `<div><h3>Vendute e wishlist</h3><div class="list">${other.map(row).join('')}</div></div>` : ''}
+    <div class="row"><a class="btn" href="${esc(cmUrl(c))}" target="_blank" rel="noopener noreferrer">Apri su Cardmarket ↗</a></div>
+  </div></div></div>
+  <div class="mf"><span class="small mut" style="margin-right:auto">Tocca una versione per vederla, modificarla o venderla.</span><button class="btn pri" data-act="grpAdd" data-id="${esc((own[0] || c).id)}">＋ Aggiungi copie</button></div>`, {wide:true});
+  w._grpKey = key;
 }
 
 /* ============ MODALI ============ */
@@ -2917,6 +2986,12 @@ document.addEventListener('click', async e => {
     case 'clearAll': ui.f = {q:'', game:'', status:'', set:'', rarity:'', lang:'', cond:'', foil:'', ed:'', loc:'', plat:'', lot:''}; $('#q').value = ''; rerenderArch(); break;
     case 'toggleF': ui.filtersOpen = !ui.filtersOpen; { const f = $('#filters'); if(f) f.classList.toggle('open', ui.filtersOpen); } break;
     case 'mode': ui.mode = el.dataset.val; save(); rerenderArch(); break;
+    case 'grpToggle': ui.group = !ui.group; ui.limit = 60; saveLocal(); rerenderArch(); break;
+    case 'grp': { const ids = ui.grpKeys.get(el.dataset.k) || [];
+      if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); renderResults(); }
+      else { if(modals.length) closeModal(); grpView(el.dataset.k); }
+      break; }
+    case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); setTimeout(() => { const n = $('#f_name'); if(n){ n.value = c.name; formPreview(); } }, 0); break; }
     case 'moreRes': ui.limit += 60; renderResults(); break;
     case 'selMode': ui.selMode = !ui.selMode; ui.sel.clear(); rerenderArch(); break;
     case 'selAll': filtered().forEach(c => ui.sel.add(c.id)); renderResults(); break;
