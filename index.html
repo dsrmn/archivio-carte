@@ -631,7 +631,8 @@ function conflicts(){
   db.storages.forEach(s => occupancy(s.id).forEach((list, i) => { if(list.length > 1) out.push({s, i, list}); }));
   return out;
 }
-function dupKey(c){ return [c.game, c.name.toLowerCase(), c.set.toLowerCase(), c.code.toLowerCase(), c.rarity.toLowerCase(), c.lang, c.cond, c.edition, c.foil ? 1 : 0, c.status].join('|'); }
+/* doppie = stessa carta E stesso acquisto (prezzo, lotto, data, fonte): copie comprate in momenti o a prezzi diversi restano separate, così lo storico acquisti resta esatto */
+function dupKey(c){ return [c.game, c.name.toLowerCase(), c.set.toLowerCase(), c.code.toLowerCase(), c.rarity.toLowerCase(), c.lang, c.cond, c.edition, c.foil ? 1 : 0, c.status, c.lot || '', c.buy ?? '', c.buyDate || '', (c.buySrc || '').toLowerCase()].join('|'); }
 function duplicates(){
   const m = new Map(); db.cards.forEach(c => { const k = dupKey(c); if(!m.has(k)) m.set(k, []); m.get(k).push(c); });
   return Array.from(m.values()).filter(g => g.length > 1);
@@ -1596,6 +1597,7 @@ function mergeGroup(g){
   if(keep.buy == null){ const w = g.find(c => c.buy != null); if(w) keep.buy = w.buy; }
   keep.updated = Date.now();
   const ids = new Set(others.map(c => c.id));
+  db.sales.forEach(x => { if(x.cardId && ids.has(x.cardId)) x.cardId = keep.id; });
   db.cards = db.cards.filter(c => !ids.has(c.id));
   return others.length;
 }
@@ -3047,8 +3049,8 @@ function sampleData(){
   const cards = [
     C('ygo','Blue-Eyes White Dragon','Legend of Blue Eyes White Dragon','LOB-001','Ultra Rare',{edition:'unl', cond:'EX', buy:45, loc:{s:b1,p:1,sl:2}}),
     C('ygo','Dark Magician','Legend of Blue Eyes White Dragon','LOB-005','Ultra Rare',{edition:'unl', cond:'GD', buy:30, loc:{s:b1,p:1,sl:1}}),
-    C('ygo','Ash Blossom & Joyous Spring','Maximum Crisis','MACR-EN036','Secret Rare',{edition:'1st', qty:3, buy:12, foil:true}),
-    C('ygo','Ash Blossom & Joyous Spring','Maximum Crisis','MACR-EN036','Secret Rare',{edition:'1st', buy:12, foil:true}),
+    C('ygo','Ash Blossom & Joyous Spring','Maximum Crisis','MACR-EN036','Secret Rare',{edition:'1st', qty:3, buy:12, foil:true, buyDate:daysAgo(20)}),
+    C('ygo','Ash Blossom & Joyous Spring','Maximum Crisis','MACR-EN036','Secret Rare',{edition:'1st', buy:12, foil:true, buyDate:daysAgo(20)}),
     C('ygo','Pot of Greed','Legend of Blue Eyes White Dragon','LOB-119','Rare',{lang:'IT', edition:'unl', loc:{s:b1,p:1,sl:3}}),
     C('ygo','Raigeki','Legend of Blue Eyes White Dragon','LOB-053','Super Rare',{edition:'unl', status:'sale', sell:8, loc:{s:b1,p:1,sl:3}}),
     C('pkm','Charizard ex','Obsidian Flames','125/197','Double Rare',{lang:'IT', buy:6, loc:{s:b2,p:1,sl:1}}),
@@ -3062,7 +3064,7 @@ function sampleData(){
     C('ygo','Accesscode Talker','Eternity Code','ETCO-EN046','Ultra Rare',{edition:'1st', buy:9, status:'sold', buySrc:'Cardmarket'}),
     C('pkm','Pikachu ex','Surging Sparks','057/191','Double Rare',{buy:3, status:'sold', buySrc:'Bustine aperte'}),
     C('ygo','Nibiru, the Primal Being','Toon Chaos','TOCH-EN033','Ultra Rare',{edition:'1st', buy:4, status:'sold', buySrc:'CardTrader'})
-  ].map((c, i) => normCard({...c, id:uid(), added: now - (17 - i) * 3600e3, buyDate: c.buy != null ? daysAgo(40 + i * 9) : ''}));
+  ].map((c, i) => normCard({...c, id:uid(), added: now - (17 - i) * 3600e3, buyDate: c.buyDate || (c.buy != null ? daysAgo(40 + i * 9) : '')}));
   const by = n => cards.find(c => c.name === n);
   const S = (n, days, qty, unit, platform, o = {}) => { const c = by(n); return normSale({cardId:c.id, date:daysAgo(days), qty, unit, platform, fee: feeFor(platform, qty, unit), shipOut: platform === 'Cardmarket' ? 1.2 : 0, cost:c.buy, snap:snapOf(c), ...o}); };
   const sales = [
