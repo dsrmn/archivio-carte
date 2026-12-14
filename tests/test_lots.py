@@ -25,7 +25,7 @@ def run(vp, tag):
     check(len(cs)==3 and all(c['lot']==ev('db.lots[0].id') and c['lang']=='IT' and c['buy'] is None for c in cs), f'{tag}: bulk cards in lot')
     dm=[c for c in cs if c['name']=='Dark Magician'][0]; be=[c for c in cs if c['name'].startswith('Blue')][0]; pog=[c for c in cs if c['name']=='Pot of Greed'][0]
     check(dm['qty']==3 and be['qty']==2 and be['set'].startswith('Legend') and pog['code']=='LOB-119' and pog['rarity']=='Rare', f'{tag}: bulk parse fields')
-    check('×3' in pg.inner_text('.mwrap'), f'{tag}: lot view refreshed with cards')
+    check('Dark Magician' in pg.inner_text('#view') and pg.query_selector('.lotqty') is not None and len(pg.query_selector_all('.mwrap')) == 0, f'{tag}: lot page refreshed with cards')
     # add single card to lot via form
     pg.click('[data-act=lotAddCard]')
     check(pg.input_value('#f_lot')==ev('db.lots[0].id') and pg.is_disabled('#f_buy'), f'{tag}: form preset lot, buy disabled')
@@ -56,8 +56,8 @@ def run(vp, tag):
     check(pg.inner_text('#count').startswith('4 voci'), f'{tag}: archive lot filter {pg.inner_text("#count")}')
     ev("ui.f.lot=''; render()")
     # delete lot
-    pg.click('#tabs button[data-v=sales]'); pg.click('[data-act=regList][data-l=lots]')
-    pg.click('.srow:has-text("Lotto due")'); pg.click('[data-act=lotEdit]'); pg.click('[data-act=lotDel]'); pg.click('[data-r="1"]')
+    pg.click('#tabs button[data-v=sales]'); pg.click('[data-act=regPage][data-p=reg]'); pg.click('[data-act=regList][data-l=lots]')
+    pg.click('.srow:has-text("Lotto due")'); pg.click('[data-act=lotEdit]'); pg.click('.mwrap [data-act=lotDel]'); pg.click('[data-r="1"]')
     check(ev("db.lots.length")==1 and ev("db.cards.find(c=>c.name==='Mirror Force').lot")=='', f'{tag}: lot deleted, card unlinked')
     # backup roundtrip keeps lots
     js = ev("backupJson()"); ev("db=emptyDb(); save()"); ev(f"importData({__import__('json').dumps(js)}, 'replace'); 0"); pg.click('[data-r="1"]'); pg.wait_for_timeout(100)
