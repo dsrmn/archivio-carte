@@ -253,8 +253,8 @@ def run(viewport, tag):
             l = c['loc']
             if l['s'] and c['status'] in ('coll', 'sale'):
                 k = (l['s'], l.get('p'), l['sl'])
-                occ.setdefault(k, []).append(c['name'])
-        check(all(len(v) == 1 for v in occ.values()), f'{tag}: no conflicts after reorder')
+                occ.setdefault(k, []).append((c['name'], c['set'], c['rarity']))
+        check(all(len(set(v)) == 1 for v in occ.values()), f'{tag}: no conflicts after reorder (one card per pocket)')
         n = page.evaluate("db.cards.filter(c=>placeable(c)&&!validLoc(c)).length")
         check(n == 0, f'{tag}: all placed after reorder ({n})')
         order_ok = page.evaluate("""(()=>{const cmp=multiCmp(['game','set','code']); for(const s of db.storages){ const placed=db.cards.filter(c=>placeable(c)&&validLoc(c)&&c.loc.s===s.id).sort(SORTS.loc.fn); for(let i=1;i<placed.length;i++){ if(cmp(placed[i-1],placed[i])>0) return placed[i-1].name+' > '+placed[i].name } } return 'ok'})()""")
