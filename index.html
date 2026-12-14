@@ -1466,7 +1466,7 @@ function viewStoreDetail(s){
     body = `<div class="pager"><button class="btn" data-act="pg" data-d="-1" ${page <= 1 ? 'disabled' : ''}>◀</button><span>Pagina</span><input type="number" id="pgIn" min="1" max="${s.pages}" value="${page}"><span class="mut">di ${s.pages}</span><button class="btn" data-act="pg" data-d="1" ${page >= s.pages ? 'disabled' : ''}>▶</button></div>
       ${ui.lastMove && ui.lastMove.s === s.id ? `<div class="row" style="justify-content:center;margin-bottom:8px"><button class="btn sm" data-act="moveUndo">↶ Annulla spostamento</button><span class="small mut">${esc(ui.lastMove.label)}</span></div>` : ''}
       <div class="binder" id="dbinder" data-s="${esc(s.id)}" style="grid-template-columns:repeat(${cols(s)},minmax(0,1fr))">${cells}</div>
-      <div class="center small mut" style="text-align:center;margin-top:10px">${usedPage}/${s.perPage} tasche occupate su questa pagina · tocca una tasca vuota per inserire una carta · ${matchMedia('(pointer:coarse)').matches ? 'tieni premuta una carta e trascinala' : 'trascina una carta'} per spostarla</div>`;
+      <div class="center small mut" style="text-align:center;margin-top:10px">${usedPage}/${s.perPage} tasche occupate su questa pagina · tocca una tasca vuota per inserire una carta · ${matchMedia('(pointer:coarse)').matches ? 'tieni premuta una carta e trascinala' : 'trascina una carta'} per spostarne una copia</div>`;
   } else {
     const entries = Array.from(occ.entries()).sort((a, b) => a[0] - b[0]);
     const per = 60, pages = Math.max(1, Math.ceil(entries.length / per));
@@ -1577,34 +1577,45 @@ function dragEnd(x, y, cancel){
   if(t && s && +t.dataset.i !== from) moveSlot(s, from, +t.dataset.i);
   return true;
 }
-/* sposta la carta della tasca "from" nella tasca "to": tasca vuota o con la stessa carta (fino a POCKET_MAX copie), altrimenti scambia le due tasche */
+/* trascinare sposta UNA copia della carta della tasca "from" nella tasca "to":
+   tasca vuota o con la stessa carta (fino a POCKET_MAX copie); su un'altra carta scambia le tasche solo se nella tasca di partenza c'era una copia sola */
 function moveSlot(s, from, to){
   const occ = occupancy(s.id), src = occ.get(from) || [], dst = occ.get(to) || [];
   if(!src.length) return;
   const k = grpKey(src[0]), mov = src.filter(x => grpKey(x) === k), fromLoc = indexToLoc(s, from), toLoc = indexToLoc(s, to);
-  const snap = {}, created = [], keep = x => { if(!snap[x.id]) snap[x.id] = {loc:{...x.loc}, qty:x.qty}; };
+  const srcQty = mov.reduce((t, x) => t + x.qty, 0);
+  const snap = {}, created = [], removed = [], keep = x => { if(!snap[x.id]) snap[x.id] = {loc:{...x.loc}, qty:x.qty}; };
   let label;
   if(!dst.length || dst.every(x => grpKey(x) === k)){
-    let moved = 0, left = 0;
-    for(const x of mov){
-      const room = pocketRoom(s, toLoc, x.id); keep(x);
-      if(room <= 0){ left += x.qty; continue; }
-      if(x.qty > room){ const r = splitCard(x, room); r.loc = {...fromLoc}; created.push(r.id); left += r.qty; }
-      x.loc = {...toLoc}; x.updated = Date.now(); moved += x.qty;
+    if(pocketRoom(s, toLoc) <= 0){ toast(`Quella tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); return; }
+    // copia da spostare: preferisco un acquisto che c'è già nella tasca d'arrivo, così si uniscono
+    const pk = x => dupKey({...x, loc:{...toLoc}});
+    const x = mov.find(m => dst.some(d => dupKey(d) === pk(m))) || mov[mov.length - 1];
+    let one;
+    keep(x);
+    if(x.qty > 1){ one = splitCard(x, x.qty - 1); one.qty = 1; created.push(one.id); }
+    else one = x;
+    one.loc = {...toLoc}; one.updated = Date.now();
+    const twin = dst.find(d => d.id !== one.id && dupKey(d) === dupKey(one));
+    if(twin){
+      keep(twin); twin.qty += 1; twin.updated = Date.now();
+      if(created.includes(one.id)) created.splice(created.indexOf(one.id), 1); else removed.push({...one, loc:{...fromLoc}, qty:1});
+      db.cards = db.cards.filter(c => c !== one);
     }
-    if(!moved){ toast(`Quella tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); return; }
-    label = `${mov[0].name} → ${locText(toLoc)}${left ? ` (${moved} copie; ${left} restano in ${locText(fromLoc)})` : ''}`;
+    label = `1 copia di ${x.name} → ${locText(toLoc)}${srcQty > 1 ? ` (ne restano ${srcQty - 1} in ${locText(fromLoc)})` : ''}`;
   } else {
+    if(srcQty > 1){ toast(`In ${locText(toLoc)} c'è già ${dst[0].name}: in una tasca può stare una sola carta. Sposta prima le copie in più, una alla volta.`, 'bad', 5000); return; }
     dst.forEach(x => { keep(x); x.loc = {...fromLoc}; x.updated = Date.now(); });
     mov.forEach(x => { keep(x); x.loc = {...toLoc}; x.updated = Date.now(); });
     label = `${mov[0].name} ⇄ ${dst[0].name}`;
   }
-  ui.lastMove = {s:s.id, snap, created, label};
+  ui.lastMove = {s:s.id, snap, created, removed, label};
   save(); render(); toast(label, 'ok', 3500);
 }
 function moveUndo(){
   const m = ui.lastMove; if(!m) return;
   if(m.created.length){ const g = new Set(m.created); db.cards = db.cards.filter(x => !g.has(x.id)); }
+  (m.removed || []).forEach(x => { if(!db.cards.some(c => c.id === x.id)) db.cards.push(normCard(x)); });
   Object.entries(m.snap).forEach(([id, v]) => { const c = db.cards.find(x => x.id === id); if(c){ c.loc = {...v.loc}; c.qty = v.qty; c.updated = Date.now(); } });
   ui.lastMove = null; save(); render(); toast('Spostamento annullato', 'ok');
 }
