@@ -38,21 +38,22 @@ with sync_playwright() as p:
         # first free slot suggests twin pocket
         ev("formCard(null, {game:'ygo', set:'Raging Battle', rarity:'Common'})"); pg.wait_for_timeout(150)
         pg.fill('#f_name', 'Blackwing - Kalut the Moon Shadow'); ev("$('#f_store').value=''"); pg.click('[data-act=fFree]'); pg.wait_for_timeout(100)
-        check(pg.input_value('#f_store') == ev("_B") and pg.input_value('#f_page') == '1' and pg.input_value('#f_slot') == '1', f'{tag}: first free slot = Kalut pocket')
+        check(pg.input_value('#f_store') == ev("_B") and pg.input_value('#f_page') == '1' and pg.input_value('#f_slot') == '3', f'{tag}: Kalut pocket full, first free = nearest empty pocket')
         pg.fill('#f_qty', '2') if pg.query_selector('#f_qty') else None
         pg.click('[data-act=fSave]'); pg.wait_for_timeout(250)
-        check('già occupato' not in (pg.inner_text('body')) and ev("db.cards.filter(c=>c.name.startsWith('Blackwing') && c.loc.sl===1 && c.loc.p===1).length") == 4, f'{tag}: saved into same pocket without warning')
+        check('già occupato' not in (pg.inner_text('body')) and ev("db.cards.filter(c=>c.name.startsWith('Blackwing') && c.loc.sl===3 && c.loc.p===1).length") == 1, f'{tag}: saved next to the others without warning')
         ev("while(modals.length) closeModal()")
         # fixConf moves only the other card
         ev("ui.view='org'; render()"); pg.wait_for_timeout(150)
         pg.click('[data-act=fixConf]'); pg.wait_for_timeout(150)
-        check(ev("conflicts().length") == 0 and ev("db.cards.filter(c=>c.name.startsWith('Blackwing') && c.loc.p===1 && c.loc.sl===1).length") == 4, f'{tag}: resolve keeps Kalut together')
+        check(ev("conflicts().length") == 0 and ev("db.cards.filter(c=>c.name.startsWith('Blackwing') && c.loc.p===1 && c.loc.sl===1).length") == 3, f'{tag}: resolve keeps Kalut together')
         # Riordina keeps copies together
         ev("db.cards.forEach(c=>c.loc={s:null,p:null,sl:null}); ui.org.targets=[_B]; ui.org.coll=true; ui.org.sale=true; ui.org.unplaced=true; ui.plan=computePlan('full'); applyPlan()")
-        locs = ev("[...new Set(db.cards.filter(c=>c.name.startsWith('Blackwing')).map(c=>c.loc.s+':'+c.loc.p+':'+c.loc.sl))]")
+        per = ev("(()=>{ const m={}; db.cards.filter(c=>c.name.startsWith('Blackwing')).forEach(c=>{ const k=c.loc.p+':'+c.loc.sl; m[k]=(m[k]||0)+c.qty; }); return m; })()")
+        idx = sorted((int(k.split(':')[0])-1)*9+int(k.split(':')[1]) for k in per)
         pots = ev("[...new Set(db.cards.filter(c=>c.name==='Pot of Greed').map(c=>c.loc.p+':'+c.loc.sl))]")
-        used = ev("occupancy(_B).size")
-        check(len(locs) == 1 and 'null' not in locs[0] and len(pots) == 1 and used == 4 and ev("conflicts().length") == 0, f'{tag}: Riordina puts each card in one pocket ({locs}, {pots}, used {used})')
+        check('null:null' not in per and max(per.values()) <= 3 and sum(per.values()) == ev("db.cards.filter(c=>c.name.startsWith('Blackwing')).reduce((t,c)=>t+c.qty,0)") and idx == list(range(idx[0], idx[0]+len(idx))), f'{tag}: Riordina: Kalut max 3 per pocket, in a row ({per})')
+        check(len(pots) == 1 and ev("conflicts().length") == 0 and ev("overfull().length") == 0, f'{tag}: Riordina: other cards one pocket, no conflicts or overfull')
         ctx.close()
     b.close()
 print('errors', errs); print('FAILS', len(fails), fails)

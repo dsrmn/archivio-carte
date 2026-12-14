@@ -560,7 +560,7 @@ function normDb(d){
   const oIds = new Set();
   (Array.isArray(d.orders) ? d.orders : []).forEach(x => { const n = normOrder(x); if(n && !oIds.has(n.id)){ oIds.add(n.id); out.orders.push(n); } });
   out.sales.forEach(x => { if(x.order && !oIds.has(x.order)) x.order = ''; });
-  if(d.undo && typeof d.undo === 'object' && d.undo.locs && typeof d.undo.locs === 'object') out.undo = {at: +d.undo.at || Date.now(), locs: d.undo.locs};
+  if(d.undo && typeof d.undo === 'object' && d.undo.locs && typeof d.undo.locs === 'object') out.undo = {at: +d.undo.at || Date.now(), locs: d.undo.locs, qty: d.undo.qty && typeof d.undo.qty === 'object' ? d.undo.qty : {}, created: Array.isArray(d.undo.created) ? d.undo.created.filter(x => typeof x === 'string') : []};
   if(d.settings && typeof d.settings === 'object'){
     out.settings = {sort: str(d.settings.sort, 30), mode: d.settings.mode === 'list' ? 'list' : 'grid', group: d.settings.group !== false, sale: normSaleSettings(d.settings.sale)};
     if(d.settings.org && typeof d.settings.org === 'object') out.settings.org = d.settings.org;
@@ -623,11 +623,43 @@ function firstFree(s, exceptId, taken){
   for(let i = 0; i < cap; i++) if(!occ.has(i) && !(taken && taken.has(s.id + ':' + i))) return i;
   return -1;
 }
-/* più copie della stessa carta (stessa espansione e rarità) possono stare nella stessa tasca: non è un conflitto */
+/* più copie della stessa carta (stessa espansione e rarità) possono stare nella stessa tasca: non è un conflitto.
+   Nei raccoglitori una tasca tiene al massimo POCKET_MAX copie; nelle scatole nessun limite. */
+const POCKET_MAX = 3;
+function pocketUsed(s, loc, exceptId){ if(!s || !loc || !loc.s) return 0; const i = slotIndex(s, loc); return db.cards.reduce((t, x) => t + (x.id !== exceptId && placeable(x) && validLoc(x) && x.loc.s === s.id && slotIndex(s, x.loc) === i ? x.qty : 0), 0); }
+function pocketRoom(s, loc, exceptId){ return !s || s.type !== 'binder' ? Infinity : Math.max(0, POCKET_MAX - pocketUsed(s, loc, exceptId)); }
+function splitCard(c, keepQty){
+  const rest = normCard({...c, id: uid(), qty: c.qty - keepQty, loc:{s:null, p:null, sl:null}, updated: Date.now()});
+  c.qty = keepQty; c.updated = Date.now();
+  db.cards.splice(db.cards.indexOf(c) + 1, 0, rest);
+  return rest;
+}
+/* mette una voce in un posto rispettando il limite della tasca: se non ci stanno tutte le copie, le altre restano in una voce gemella senza posto */
+function placeCard(c, loc){
+  const s = storeById(loc.s), room = pocketRoom(s, loc, c.id);
+  if(room <= 0) return {placed:0, rest:null, full:true};
+  const rest = c.qty > room ? splitCard(c, room) : null;
+  c.loc = {s:loc.s, p: s && s.type === 'binder' ? loc.p : null, sl:loc.sl}; c.updated = Date.now();
+  return {placed:c.qty, rest};
+}
+/* posto proposto per una carta che hai già: la tasca delle altre copie se c'è ancora spazio, altrimenti la prima tasca libera lì vicino */
 function sameCardLoc(c, exceptId, stores){
   const k = grpKey(c), ok = stores ? new Set(stores.map(s => s.id)) : null;
-  const x = db.cards.find(y => y.id !== exceptId && y.id !== c.id && placeable(y) && validLoc(y) && grpKey(y) === k && (!ok || ok.has(y.loc.s)));
-  return x ? {...x.loc} : null;
+  const twins = db.cards.filter(y => y.id !== exceptId && y.id !== c.id && placeable(y) && validLoc(y) && grpKey(y) === k && (!ok || ok.has(y.loc.s)));
+  for(const y of twins){ const st = storeById(y.loc.s); if(pocketRoom(st, y.loc, exceptId) > 0) return {...y.loc}; }
+  for(const y of twins){
+    const st = storeById(y.loc.s), occ = occupancy(st.id, exceptId), cap = capacity(st), from = slotIndex(st, y.loc);
+    for(let i = from + 1; i < cap; i++){
+      const list = occ.get(i), l = indexToLoc(st, i);
+      if(!list || (list.every(x => grpKey(x) === k) && pocketRoom(st, l, exceptId) > 0)) return l;
+    }
+  }
+  return null;
+}
+function overfull(){
+  const out = [];
+  db.storages.filter(s => s.type === 'binder').forEach(s => occupancy(s.id).forEach((list, i) => { const q = list.reduce((t, x) => t + x.qty, 0); if(q > POCKET_MAX) out.push({s, i, list, q}); }));
+  return out;
 }
 function slotParts(list){
   const k = grpKey(list[0]), same = list.filter(x => grpKey(x) === k);
@@ -645,7 +677,7 @@ function conflicts(){
   return out;
 }
 /* doppie = stessa carta E stesso acquisto (prezzo, lotto, data, fonte): copie comprate in momenti o a prezzi diversi restano separate, così lo storico acquisti resta esatto */
-function dupKey(c){ return [c.game, c.name.toLowerCase(), c.set.toLowerCase(), c.code.toLowerCase(), c.rarity.toLowerCase(), c.lang, c.cond, c.edition, c.foil ? 1 : 0, c.status, c.lot || '', c.buy ?? '', c.buyDate || '', (c.buySrc || '').toLowerCase()].join('|'); }
+function dupKey(c){ return [c.game, c.name.toLowerCase(), c.set.toLowerCase(), c.code.toLowerCase(), c.rarity.toLowerCase(), c.lang, c.cond, c.edition, c.foil ? 1 : 0, c.status, c.lot || '', c.buy ?? '', c.buyDate || '', (c.buySrc || '').toLowerCase(), validLoc(c) ? c.loc.s + ':' + (c.loc.p || '') + ':' + c.loc.sl : ''].join('|'); }
 function duplicates(){
   const m = new Map(); db.cards.forEach(c => { const k = dupKey(c); if(!m.has(k)) m.set(k, []); m.get(k).push(c); });
   return Array.from(m.values()).filter(g => g.length > 1);
@@ -747,6 +779,8 @@ function viewHome(){
   let alerts = '';
   if(unplaced) alerts += `<div class="alert warn">📦 <div class="spacer"><b>${plural(unplaced, 'carta senza posto', 'carte senza posto')}</b><div class="small mut">Assegnale a un raccoglitore o una scatola.</div></div><button class="btn sm" data-act="go" data-v="org">Sistema</button></div>`;
   if(conf) alerts += `<div class="alert bad">⚠️ <div class="spacer"><b>${plural(conf, 'tasca con più carte diverse', 'tasche con più carte diverse')}</b><div class="small mut">Un riordino risolve i conflitti.</div></div><button class="btn sm" data-act="go" data-v="org">Vedi</button></div>`;
+  const ofN = overfull().length;
+  if(ofN) alerts += `<div class="alert warn">📒 <div class="spacer"><b>${plural(ofN, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie')}</b><div class="small mut">In una tasca stanno al massimo ${POCKET_MAX} copie.</div></div><button class="btn sm" data-act="go" data-v="org">Vedi</button></div>`;
   if(dup) alerts += `<div class="alert">🔁 <div class="spacer"><b>${plural(dup, 'gruppo di voci doppie', 'gruppi di voci doppie')}</b><div class="small mut">Stessa carta inserita più volte: puoi unirle sommando le copie.</div></div><button class="btn sm" data-act="go" data-v="org">Unisci</button></div>`;
   if(!db.storages.length) alerts += `<div class="alert">📚 <div class="spacer"><b>Nessun contenitore</b><div class="small mut">Crea un raccoglitore o una scatola per tenere traccia di dove sono le carte.</div></div><button class="btn sm" data-act="storeNew">Crea</button></div>`;
   const nShipH = db.orders.filter(o => o.status === 'da_spedire').length, nPayH = db.orders.filter(o => o.status === 'da_pagare').length;
@@ -1015,8 +1049,13 @@ function cardHistory(key){
   const ids = new Set(entries.map(c => c.id));
   const sales = db.sales.filter(x => { const c = x.cardId ? db.cards.find(y => y.id === x.cardId) : null; return c ? ids.has(c.id) : grpKey(x.snap) === key; })
     .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
-  const buys = entries.map(c => ({c, qty: boughtQty(c, sm), sold: sm.get(c.id) || 0, left: placeable(c) ? c.qty : 0, date: c.buyDate || isoOf(c.added)}))
-    .filter(b => b.qty > 0).sort((a, b) => b.date.localeCompare(a.date));
+  // un acquisto diviso in più tasche (voci gemelle) resta una sola riga
+  const pk = c => [c.cond, c.lang, c.edition, c.foil ? 1 : 0, c.lot || '', c.buy ?? '', c.buyDate || '', (c.buySrc || '').toLowerCase()].join('|');
+  const bm = new Map();
+  entries.forEach(c => { const k = pk(c), q = boughtQty(c, sm); if(q <= 0) return; const b = bm.get(k);
+    if(b){ b.qty += q; b.sold += sm.get(c.id) || 0; b.left += placeable(c) ? c.qty : 0; b.ids.push(c.id); }
+    else bm.set(k, {c, qty: q, sold: sm.get(c.id) || 0, left: placeable(c) ? c.qty : 0, date: c.buyDate || isoOf(c.added), ids:[c.id]}); });
+  const buys = [...bm.values()].sort((a, b) => b.date.localeCompare(a.date));
   const priced = buys.filter(b => !b.c.lot && b.c.buy != null), pq = priced.reduce((t, b) => t + b.qty, 0);
   const sq = sales.reduce((t, x) => t + x.qty, 0);
   const singles = sales.filter(x => !x.lot && x.cost != null);
@@ -1051,7 +1090,8 @@ function cardHistoryHtml(key, focusId){
   const kv = (k, v) => `<div class="hk"><div class="l">${k}</div><div class="v">${v}</div></div>`;
   const ver = c => `<span class="chip cond c-${c.cond}">${c.cond}</span><span class="chip lang">${langTag(c.lang)}</span>${c.edition === '1st' ? '<span class="chip ed1">1ª ED</span>' : ''}${c.foil ? '<span class="chip foil">FOIL</span>' : ''}`;
   const buyRow = b => { const c = b.c, l = c.lot ? lotById(c.lot) : null;
-    return `<div class="srow hrow ${c.id === focusId && many ? 'cur' : ''}" ${c.id !== focusId ? `data-act="card" data-id="${esc(c.id)}"` : ''}><div style="min-width:0">
+    const cur = b.ids.includes(focusId);
+    return `<div class="srow hrow ${cur && many ? 'cur' : ''}" ${!cur ? `data-act="card" data-id="${esc(c.id)}"` : ''}><div style="min-width:0">
       <div class="nm">${fmtD(b.date)} · ${b.qty}×</div>
       <div class="st"><span class="chips" style="display:inline-flex">${ver(c)}</span></div>
       <div class="st">${[l ? `📦 ${esc(l.desc)} (${money(l.total)} il lotto)` : '', c.buySrc && !(l && /^lott/i.test(c.buySrc)) ? 'da ' + esc(c.buySrc) : ''].filter(Boolean).join(' · ')}${(l || c.buySrc) && (b.left || b.sold) ? ' · ' : ''}${b.left ? `<span class="pos">${b.left} disp.</span>` : ''}${b.left && b.sold ? ' · ' : ''}${b.sold ? `<span class="dim">${b.sold} vend.</span>` : ''}</div></div>
@@ -1177,7 +1217,7 @@ function readForm(){
 }
 async function saveForm(again){
   const w = topModal(); if(!w) return;
-  const editId = w._editId;
+  const editId = w._editId; w._split = 0;
   const raw = readForm();
   if(!str(raw.name)){ toast('Inserisci il nome della carta.', 'bad'); $('#f_name').focus(); return; }
   const priceErr = ['buy','sell'].find(k => str(raw[k]) !== '' && num(raw[k]) == null);
@@ -1199,14 +1239,24 @@ async function saveForm(again){
         const ok = await confirmBox(`Il posto <b>${esc(locText(c.loc))}</b> è già occupato da <b>${esc(occ[0].name)}</b>. Salvare comunque nella stessa tasca?`, 'Salva comunque');
         if(!ok) return;
       }
+      const room = placeable(c) ? pocketRoom(s, c.loc, c.id) : Infinity;
+      if(room === 0){
+        if(!(await confirmBox(`La tasca <b>${esc(locText(c.loc))}</b> ha già ${POCKET_MAX} copie, il massimo. Salvare la carta senza posto, per sistemarla dopo?`, 'Salva senza posto'))) return;
+        c.loc = {s:null, p:null, sl:null};
+      } else if(c.qty > room){
+        if(!(await confirmBox(`In una tasca stanno al massimo ${POCKET_MAX} copie: in <b>${esc(locText(c.loc))}</b> ne metto <b>${room}</b>. Le altre <b>${c.qty - room}</b> restano da sistemare: subito dopo scegli tu dove metterle.`, `Metti ${room} qui`))) return;
+        w._split = room;
+      }
     }
   }
   if(!placeable(c) && c.loc.s){ c.loc = {s:null, p:null, sl:null}; }
   if(c.lot){ c.buy = null; if(!lotById(c.lot)) c.lot = ''; }
   if(old){ Object.assign(old, c); } else db.cards.push(c);
+  const rest = w._split ? splitCard(old || c, w._split) : null;
   save();
   const needImg = !c.img && canSearch(c.game);
   closeModal();
+  if(rest){ render(); toast(`${plural(w._split, 'copia messa', 'copie messe')} in ${locText(c.loc)}: scegli dove mettere le altre ${rest.qty}.`, 'ok', 5000); formCard(rest); if(needImg) autoImage(c.id); return; }
   toast(old ? 'Modifiche salvate' : `“${c.name}” aggiunta`, 'ok');
   if(again){
     formCard(null, {game:c.game, set:c.set, lang:c.lang, cond:c.cond, edition:c.edition, status:c.status, loc: nextLoc(c)});
@@ -1403,7 +1453,7 @@ function viewStoreDetail(s){
       if(c){
         const hl = ui.highlight === c.id || list.some(x => x.id === ui.highlight);
         const sp = slotParts(list);
-        cells += `<div class="slot full ${hl ? 'hl' : ''}" style="--g:${GAMES[c.game].color}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><span class="n">${i - start + 1}</span>${art(sp.same.find(x => x.img) || c, sp.qty > 1 ? `<span class="qty">×${sp.qty}</span>` : '')}${sp.others ? `<span class="bad">+${sp.others} in conflitto</span>` : ''}</div>`;
+        cells += `<div class="slot full ${hl ? 'hl' : ''}" style="--g:${GAMES[c.game].color}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><span class="n">${i - start + 1}</span>${art(sp.same.find(x => x.img) || c, sp.qty > 1 ? `<span class="qty">×${sp.qty}</span>` : '')}${sp.others ? `<span class="bad">+${sp.others} in conflitto</span>` : list.reduce((t, x) => t + x.qty, 0) > POCKET_MAX ? `<span class="bad">${list.reduce((t, x) => t + x.qty, 0)} copie: max ${POCKET_MAX}</span>` : ''}</div>`;
       } else cells += `<div class="slot" data-act="slotEmpty" data-i="${i}"><span class="n">${i - start + 1}</span>＋</div>`;
     }
     const usedPage = Array.from(occ.keys()).filter(i => i >= start && i < start + s.perPage).length;
@@ -1513,17 +1563,26 @@ function computePlan(mode){
     taken.add(t.id + ':' + cur); cursors.set(t.id, cur + 1); prevG.set(t.id, groupKey(c));
     return indexToLoc(t, cur);
   };
-  const twins = new Map(); // stessa carta → stessa tasca
+  // stessa carta → stessa tasca, al massimo POCKET_MAX copie per tasca nei raccoglitori; le altre nelle tasche successive
+  const twins = new Map(), used = new Map();
+  db.cards.forEach(c => { if(validLoc(c) && tset.has(c.loc.s) && !scopeIds.has(c.id) && placeable(c)){ const k = c.loc.s + ':' + slotIndex(storeById(c.loc.s), c.loc); used.set(k, (used.get(k) || 0) + c.qty); } });
+  const roomAt = l => { const t = storeById(l.s); return t.type !== 'binder' ? Infinity : POCKET_MAX - (used.get(l.s + ':' + slotIndex(t, l)) || 0); };
+  const take = (l, q) => { const t = storeById(l.s), k = l.s + ':' + slotIndex(t, l); used.set(k, (used.get(k) || 0) + q); };
   for(const c of scope){
     const cands = [...targets.filter(t => t.game === c.game), ...targets.filter(t => !t.game)];
-    let placed = null; const g = grpKey(c);
-    if(twins.has(g)) placed = {...twins.get(g)};
-    else { for(const t of cands){ placed = nextSlot(t, c); if(placed) break; } if(placed) twins.set(g, placed); }
-    assign.push({id:c.id, from:{...c.loc}, to:placed});
+    const g = grpKey(c); let left = c.qty, k = 0;
+    while(left > 0){
+      let placed = twins.has(g) && roomAt(twins.get(g)) > 0 ? {...twins.get(g)} : null;
+      if(!placed){ for(const t of cands){ placed = nextSlot(t, c); if(placed) break; } if(placed) twins.set(g, placed); }
+      if(!placed){ assign.push({id:c.id, key:c.id + '#' + k, from:{...c.loc}, to:null, qty:left, total:c.qty}); break; }
+      const q = Math.min(left, roomAt(placed)); take(placed, q);
+      assign.push({id:c.id, key:c.id + '#' + k, from: k ? {s:null, p:null, sl:null} : {...c.loc}, to:placed, qty:q, total:c.qty});
+      left -= q; k++;
+    }
   }
-  const moves = assign.filter(a => a.to && !sameLoc(validLocObj(a.from) ? a.from : null, a.to));
+  const moves = assign.filter(a => a.to && (a.qty < a.total || !sameLoc(validLocObj(a.from) ? a.from : null, a.to)));
   const over = assign.filter(a => !a.to);
-  return {mode, assign, moves, over, stay: assign.length - moves.length - over.length, keys, at: Date.now()};
+  return {mode, assign, moves, over, stay: assign.length - moves.length - over.length, cards: scope.length, keys, at: Date.now()};
 }
 function validLocObj(l){ return validLoc({loc:l}); }
 function applyPlan(){
@@ -1531,16 +1590,29 @@ function applyPlan(){
   const p = computePlan(ui.plan.mode);
   if(p.error){ toast(p.error, 'bad'); ui.plan = p; render(); return; }
   if(p.moves.length !== ui.plan.moves.length) toast('I dati erano cambiati: ho ricalcolato il piano prima di applicarlo.', 'warn', 5000);
-  const undo = {};
-  p.assign.forEach(a => { const c = db.cards.find(x => x.id === a.id); if(!c) return; undo[c.id] = {...c.loc}; c.loc = a.to ? {...a.to} : (p.mode === 'fill' ? c.loc : {s:null, p:null, sl:null}); c.updated = Date.now(); });
-  db.undo = {at: Date.now(), locs: undo};
+  const undo = {}, qty = {}, created = [], byId = new Map();
+  p.assign.forEach(a => { if(!byId.has(a.id)) byId.set(a.id, []); byId.get(a.id).push(a); });
+  byId.forEach((parts, id) => {
+    const c = db.cards.find(x => x.id === id); if(!c) return;
+    undo[c.id] = {...c.loc}; qty[c.id] = c.qty;
+    const unplaced = p.mode === 'fill' ? c.loc : {s:null, p:null, sl:null};
+    let at = db.cards.indexOf(c);
+    parts.forEach((a, k) => {
+      const to = a.to ? {...a.to} : {...unplaced};
+      if(k === 0){ c.qty = a.qty || c.qty; c.loc = to; c.updated = Date.now(); return; }
+      const x = normCard({...c, id: uid(), qty: a.qty, loc: to, updated: Date.now()}); db.cards.splice(++at, 0, x); created.push(x.id);
+    });
+  });
+  db.undo = {at: Date.now(), locs: undo, qty, created};
   ui.plan = null; ui.done.clear(); save(); render();
   toast(`Riordino applicato: ${plural(p.moves.length, 'carta spostata', 'carte spostate')}.`, 'ok', 4500);
 }
 function undoPlan(){
   if(!db.undo) return;
   let n = 0;
-  Object.entries(db.undo.locs).forEach(([id, loc]) => { const c = db.cards.find(x => x.id === id); if(c){ c.loc = {s: loc && loc.s || null, p: loc && loc.p || null, sl: loc && loc.sl || null}; n++; } });
+  const gone = new Set(db.undo.created || []);
+  if(gone.size) db.cards = db.cards.filter(x => !gone.has(x.id));
+  Object.entries(db.undo.locs).forEach(([id, loc]) => { const c = db.cards.find(x => x.id === id); if(c){ c.loc = {s: loc && loc.s || null, p: loc && loc.p || null, sl: loc && loc.sl || null}; if(db.undo.qty && db.undo.qty[id] > 0) c.qty = db.undo.qty[id]; n++; } });
   db.undo = null; ui.plan = null; save(); render(); toast(`Ripristinate le posizioni di ${plural(n, 'carta', 'carte')}.`, 'ok');
 }
 function viewOrg(){
@@ -1579,28 +1651,30 @@ function viewPlan(p){
     const sa = db.storages.findIndex(s => s.id === a.to.s), sb = db.storages.findIndex(s => s.id === b.to.s);
     return sa - sb || slotIndex(storeById(a.to.s), a.to) - slotIndex(storeById(b.to.s), b.to);
   });
-  const doneN = moves.filter(m => ui.done.has(m.id)).length;
+  const doneN = moves.filter(m => ui.done.has(m.key || m.id)).length;
   let list = '', lastGrp = '';
   moves.slice(0, 400).forEach(m => {
     const c = byId.get(m.id); const s = storeById(m.to.s);
     const grp = s.type === 'binder' ? `${s.name} · Pagina ${m.to.p}` : s.name;
     if(grp !== lastGrp){ list += `<div class="grp">${esc(grp)}</div>`; lastGrp = grp; }
     const from = validLocObj(m.from) ? locText(m.from) : 'Senza posto';
-    list += `<label class="mv ${ui.done.has(m.id) ? 'done' : ''}" style="--g:${GAMES[c.game].color}"><input type="checkbox" data-done="${esc(m.id)}" ${ui.done.has(m.id) ? 'checked' : ''}>${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)} ${c.qty > 1 ? `<span class="mut">×${c.qty}</span>` : ''}</div><div class="wh"><s>${esc(from)}</s> → <b>${esc(s.type === 'binder' ? `Tasca ${m.to.sl}` : `Pos. ${m.to.sl}`)}</b> <span class="dim">${esc(c.set)}${c.code ? ' ' + esc(c.code) : ''}</span></div></div></label>`;
+    list += `<label class="mv ${ui.done.has(m.key || m.id) ? 'done' : ''}" style="--g:${GAMES[c.game].color}"><input type="checkbox" data-done="${esc(m.key || m.id)}" ${ui.done.has(m.key || m.id) ? 'checked' : ''}>${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)} ${(m.qty || c.qty) > 1 ? `<span class="mut">×${m.qty || c.qty}</span>` : ''}${m.qty && m.qty < m.total ? ` <span class="small dim">di ${m.total}</span>` : ''}</div><div class="wh"><s>${esc(from)}</s> → <b>${esc(s.type === 'binder' ? `Tasca ${m.to.sl}` : `Pos. ${m.to.sl}`)}</b> <span class="dim">${esc(c.set)}${c.code ? ' ' + esc(c.code) : ''}</span></div></div></label>`;
   });
   const overHtml = p.over.length ? `<div class="alert bad" style="margin-top:10px">⚠️ <div class="spacer"><b>${plural(p.over.length, 'carta non entra', 'carte non entrano')}</b> nei contenitori scelti${p.mode === 'full' ? ' e resterà senza posto' : ''}. Aggiungi pagine, un altro contenitore, o controlla il “gioco dedicato” dei contenitori.<div class="small mut">${p.over.slice(0, 8).map(a => esc((byId.get(a.id) || {}).name || '')).join(', ')}${p.over.length > 8 ? '…' : ''}</div></div></div>` : '';
   return `<div class="panel" id="planBox" style="border-color:var(--ac);margin-bottom:16px">
     <div class="row"><h2 style="margin:0">${p.mode === 'fill' ? 'Piano: sistemare le carte senza posto' : 'Piano di riordino'}</h2><span class="spacer"></span><button class="btn sm ghost" data-act="planClose">Chiudi</button></div>
-    <div class="stats" style="margin:12px 0"><div class="stat" style="--c:var(--ac)"><b>${p.assign.length}</b><span>Carte considerate</span></div><div class="stat" style="--c:var(--ac2)"><b>${moves.length}</b><span>Da spostare</span></div><div class="stat" style="--c:var(--ok)"><b>${p.stay}</b><span>Già al posto giusto</span></div><div class="stat" style="--c:var(--bad)"><b>${p.over.length}</b><span>Non entrano</span></div></div>
+    <div class="stats" style="margin:12px 0"><div class="stat" style="--c:var(--ac)"><b>${p.cards ?? p.assign.length}</b><span>Carte considerate</span></div><div class="stat" style="--c:var(--ac2)"><b>${moves.length}</b><span>Da spostare</span></div><div class="stat" style="--c:var(--ok)"><b>${p.stay}</b><span>Già al posto giusto</span></div><div class="stat" style="--c:var(--bad)"><b>${p.over.length}</b><span>Non entrano</span></div></div>
     ${overHtml}
     ${moves.length ? `<div class="row" style="margin-top:12px"><span class="mut small">Spunta le carte man mano che le sposti (${doneN}/${moves.length}). Conviene procedere pagina per pagina.</span><span class="spacer"></span><button class="btn pri" data-act="apply">✓ Applica nell'archivio</button></div><div class="moves">${list}</div>${moves.length > 400 ? `<div class="mut small" style="margin-top:8px">…e altri ${moves.length - 400} spostamenti (verranno applicati tutti).</div>` : ''}`
       : `<div class="alert ok" style="margin-top:10px">✅ <div class="spacer">Nessuno spostamento necessario: è già tutto in ordine.</div>${p.over.length && p.mode === 'full' ? '<button class="btn sm" data-act="apply">Applica comunque</button>' : ''}</div>`}
   </div>`;
 }
 function orgCleanup(conf, dups){
-  return `<div class="grid2" style="margin-top:4px">
+  const of = overfull();
+  const ofHtml = of.length ? `<div class="alert warn" style="margin-top:12px">📒 <div class="spacer"><b>${plural(of.length, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie')}</b><div class="small mut">${of.slice(0, 10).map(x => esc(locText(indexToLoc(x.s, x.i))) + ' (' + x.q + ')').join(' · ')}${of.length > 10 ? '…' : ''}. Un riordino le divide nelle tasche successive.</div></div></div>` : '';
+  return ofHtml + `<div class="grid2" style="margin-top:4px">
     <div class="panel"><h2>Voci doppie</h2>${dups.length ? `<div class="small mut" style="margin-bottom:8px">Stessa carta, lingua, condizione e stato, comprata allo stesso prezzo, nello stesso lotto e nella stessa data, inserita più volte. Unendole le copie si sommano (resta la posizione della prima).</div>${dups.slice(0, 20).map(g => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(g[0].name)}</b> <span class="dim small">${esc(g[0].set)} · ${langTag(g[0].lang)} · ${g[0].cond}</span><br><span class="small mut">${g.length} voci · ${g.reduce((a, c) => a + c.qty, 0)} copie</span></span><button class="btn sm" data-act="merge" data-k="${esc(dupKey(g[0]))}">Unisci</button></div>`).join('')}${dups.length > 1 ? `<button class="btn sm" data-act="mergeAll">Unisci tutte (${dups.length})</button>` : ''}` : '<div class="mut">Nessuna voce doppia. 👍</div>'}</div>
-    <div class="panel"><h2>Tasche in conflitto</h2>${conf.length ? `<div class="small mut" style="margin-bottom:8px">Carte diverse registrate nello stesso posto. Più copie della stessa carta nella stessa tasca vanno bene.</div>${conf.slice(0, 20).map(x => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(locText(indexToLoc(x.s, x.i)))}</b><br><span class="small mut">${x.list.map(c => esc(c.name)).join(' · ')}</span></span><button class="btn sm" data-act="fixConf" data-s="${esc(x.s.id)}" data-i="${x.i}">Risolvi</button></div>`).join('')}` : '<div class="mut">Nessun conflitto. 👍</div>'}</div>
+    <div class="panel"><h2>Tasche in conflitto</h2>${conf.length ? `<div class="small mut" style="margin-bottom:8px">Carte diverse registrate nello stesso posto. Più copie della stessa carta nella stessa tasca vanno bene, fino a ${POCKET_MAX} per tasca nei raccoglitori.</div>${conf.slice(0, 20).map(x => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(locText(indexToLoc(x.s, x.i)))}</b><br><span class="small mut">${x.list.map(c => esc(c.name)).join(' · ')}</span></span><button class="btn sm" data-act="fixConf" data-s="${esc(x.s.id)}" data-i="${x.i}">Risolvi</button></div>`).join('')}` : '<div class="mut">Nessun conflitto. 👍</div>'}</div>
   </div>`;
 }
 function mergeGroup(g){
@@ -3217,10 +3291,10 @@ document.addEventListener('click', async e => {
       closeAll(); ui.store.id = s.id; if(s.type === 'binder') ui.store.page = c.loc.p; else ui.store.boxPage = Math.floor((Array.from(occupancy(s.id).keys()).sort((a, b) => a - b).indexOf(slotIndex(s, c.loc))) / 60) + 1;
       ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = c.id; $('#view').innerHTML = viewStore(); ui.highlight = null;
       setTimeout(() => { const h = $('.slot.hl'); if(h) h.scrollIntoView({block:'center', behavior:'smooth'}); }, 50); break; }
-    case 'autoPlace': { const c = db.cards.find(x => x.id === id); if(!c) break; let done = false;
-      const twin = sameCardLoc(c, c.id); if(twin){ c.loc = twin; done = true; }
-      if(!done) for(const s of storesFor(c.game, true)){ const i = firstFree(s, c.id); if(i >= 0){ c.loc = indexToLoc(s, i); done = true; break; } }
-      if(done){ save(); reopenCard(id); render(); toast('Posto assegnato: ' + locText(c.loc), 'ok', 4500); } else toast('Tutti i contenitori sono pieni.', 'bad');
+    case 'autoPlace': { const c = db.cards.find(x => x.id === id); if(!c) break; let r = null;
+      const twin = sameCardLoc(c, c.id); if(twin) r = placeCard(c, twin);
+      if(!r || r.full) for(const s of storesFor(c.game, true)){ const i = firstFree(s, c.id); if(i >= 0){ r = placeCard(c, indexToLoc(s, i)); if(!r.full) break; } }
+      if(r && !r.full){ save(); reopenCard(id); render(); toast('Posto assegnato: ' + locText(c.loc) + (r.rest ? ` (${r.placed} copie; le altre ${r.rest.qty} restano da sistemare)` : ''), 'ok', 5500); } else toast('Tutti i contenitori sono pieni.', 'bad');
       break; }
     /* filtri */
     case 'setF': ui.f[el.dataset.k] = el.dataset.val; if(el.dataset.k === 'game'){ ui.f.set = ''; ui.f.rarity = ''; } ui.limit = 60; rerenderArch(); break;
@@ -3271,7 +3345,9 @@ document.addEventListener('click', async e => {
     case 'bpg': ui.store.boxPage += +el.dataset.d; render(); break;
     case 'slotEmpty': slotEmptyMenu(+el.dataset.i); break;
     case 'addAt': { const s = storeById(ui.store.id); if(!s) break; const l = indexToLoc(s, +el.dataset.i); closeModal(); formCard(null, {loc:l}); break; }
-    case 'placeHere': { const s = storeById(ui.store.id); const c = db.cards.find(x => x.id === id); if(!s || !c) break; c.loc = indexToLoc(s, +el.dataset.i); c.updated = Date.now(); closeModal(); save(); render(); toast(`“${c.name}” → ${locText(c.loc)}`, 'ok'); break; }
+    case 'placeHere': { const s = storeById(ui.store.id); const c = db.cards.find(x => x.id === id); if(!s || !c) break; const r = placeCard(c, indexToLoc(s, +el.dataset.i));
+      if(r.full){ toast(`Questa tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); break; }
+      closeModal(); save(); render(); toast(r.rest ? `${r.placed} copie di “${c.name}” → ${locText(c.loc)}. Le altre ${r.rest.qty} restano da sistemare.` : `“${c.name}” → ${locText(c.loc)}`, 'ok', r.rest ? 5500 : 3000); break; }
     /* riordino */
     case 'plan': ui.done.clear(); ui.plan = computePlan(el.dataset.m); save(); render(); setTimeout(() => { const p = $('#planBox') || $('#planErr'); if(p) p.scrollIntoView({behavior:'smooth', block:'start'}); }, 30); break;
     case 'planClose': ui.plan = null; render(); break;
@@ -3281,8 +3357,8 @@ document.addEventListener('click', async e => {
     case 'mergeAll': { const gs = duplicates(); if(await confirmBox(`Unire ${plural(gs.length, 'gruppo', 'gruppi')} di voci doppie?`, 'Unisci')){ gs.forEach(mergeGroup); ui.plan = null; save(); render(); toast('Voci unite', 'ok'); } break; }
     case 'fixConf': { const s = storeById(el.dataset.s); if(!s) break; const all = occupancy(s.id).get(+el.dataset.i) || []; const k0 = all.length ? grpKey(all[0]) : ''; const list = all.filter(c => grpKey(c) !== k0); let moved = 0, failed = 0; const went = new Map();
       for(const c of list){ let placed = false; const g = grpKey(c);
-        if(went.has(g)){ c.loc = {...went.get(g)}; placed = true; moved++; }
-        else for(const st of [s, ...storesFor(c.game, true).filter(x => x !== s)]){ const i = firstFree(st, c.id); if(i >= 0){ c.loc = indexToLoc(st, i); went.set(g, c.loc); placed = true; moved++; break; } }
+        if(went.has(g) && !placeCard(c, went.get(g)).full){ placed = true; moved++; }
+        else for(const st of [s, ...storesFor(c.game, true).filter(x => x !== s)]){ const i = firstFree(st, c.id); if(i >= 0){ const r = placeCard(c, indexToLoc(st, i)); if(r.full) continue; went.set(g, {...c.loc}); placed = true; moved++; break; } }
         if(!placed){ c.loc = {s:null, p:null, sl:null}; failed++; } }
       save(); render(); toast(failed ? `${moved} spostate, ${failed} senza posto (contenitori pieni).` : `Spostate ${plural(moved, 'carta', 'carte')} nel primo posto libero.`, failed ? 'warn' : 'ok', 4500); break; }
     /* dati */
