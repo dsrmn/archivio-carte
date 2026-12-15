@@ -457,7 +457,9 @@ const OSTAT_ORDER = ['da_pagare','da_spedire','spedito','consegnato','reso','per
 function normOStat(v){ const k = String(v || '').trim().toLowerCase().replace(/\s+/g, '_'); return OSTAT[k] ? k : ''; }
 function normOrder(x){
   if(!x || typeof x !== 'object') return null;
-  return {id: str(x.id, 60) || uid(), date: vDate(x.date) || today(), platform: str(x.platform, 40) || 'Altro', buyer: str(x.buyer, 120), status: normOStat(x.status) || 'consegnato',
+  const platform = str(x.platform, 40) || 'Altro'; let status = normOStat(x.status) || 'consegnato';
+  if(isHand(platform) && (status === 'da_spedire' || status === 'spedito')) status = 'consegnato'; // di persona non si spedisce
+  return {id: str(x.id, 60) || uid(), date: vDate(x.date) || today(), platform, buyer: str(x.buyer, 120), status,
     tracking: str(x.tracking, 120), shipDate: vDate(x.shipDate), notes: str(x.notes, 1000), created: +x.created || Date.now(), ext: str(x.ext, 40)};
 }
 function normLot(x){ if(!x || typeof x !== 'object') return null; const desc = str(x.desc, 200); if(!desc) return null; return {id: str(x.id, 60) || uid(), desc, date: vDate(x.date) || today(), total: num(x.total) ?? 0}; }
@@ -1929,21 +1931,23 @@ function viewSales(){
 const orderById = id => db.orders.find(o => o.id === id) || null;
 const orderSales = o => db.sales.filter(x => x.order === o.id);
 function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t, x) => t + x.qty, 0), rev: r2(xs.reduce((t, x) => t + saleRev(x), 0)), net: r2(xs.reduce((t, x) => t + saleNet(x), 0))}; }
-const isHand = pl => /^di persona$|^irl$|^mano$/i.test(String(pl || ''));
+const isHand = pl => /^(di persona|in persona|irl|a mano|mano)$/i.test(String(pl || '').trim());
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0].toUpperCase()}</span>` : ''; }
 function openOrders(){ return db.orders.filter(o => o.status === 'da_pagare' || o.status === 'da_spedire').sort((a, b) => b.date.localeCompare(a.date)); }
 function newOrderFor(platform, date, buyer, status){ const o = normOrder({platform, date, buyer, status: status || (isHand(platform) ? 'consegnato' : 'da_spedire')}); db.orders.push(o); return o; }
 function viewOrders(){
   const R = ui.reg; const f = R.ost || '';
-  const counts = {}; OSTAT_ORDER.forEach(k => counts[k] = db.orders.filter(o => o.status === k).length);
-  const list = db.orders.filter(o => !f || o.status === f).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  const hidden = o => isHand(o.platform) && o.status === 'consegnato', vis = db.orders.filter(o => !hidden(o)), nHand = db.orders.length - vis.length;
+  const counts = {}; OSTAT_ORDER.forEach(k => counts[k] = vis.filter(o => o.status === k).length);
+  const list = vis.filter(o => !f || o.status === f).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
   const rows = list.slice(0, R.limit).map(o => { const S = orderSum(o);
     return `<div class="srow" data-act="ordOpen" data-id="${esc(o.id)}" style="grid-template-columns:34px minmax(0,1fr) auto"><div style="font-size:20px;text-align:center">${o.status === 'da_spedire' ? '📦' : o.status === 'spedito' ? '🚚' : o.status === 'da_pagare' ? '💶' : o.status === 'reso' || o.status === 'perso' ? '↩' : '✅'}</div>
       <div style="min-width:0"><div class="nm">${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} ${ostatBadge(o.status)}</div><div class="st">${fmtD(o.date)} · ${plural(S.copies, 'carta', 'carte')}${o.tracking ? ' · 🔎 ' + esc(o.tracking) : ''}${S.xs[0] ? ' · ' + esc(S.xs.map(x => x.snap.name).slice(0, 3).join(', ')) + (S.xs.length > 3 ? '…' : '') : ''}</div></div>
       <div class="amt"><div>${money(S.rev)}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${o.status === 'da_pagare' ? `<button class="btn sm" data-act="ordPay" data-id="${esc(o.id)}">💶 Pagato</button>` : ''}${o.status === 'da_spedire' ? `<button class="btn sm pri" data-act="ordShip" data-id="${esc(o.id)}">📦 Spedito</button>` : ''}${o.status === 'spedito' ? `<button class="btn sm" data-act="ordDeliver" data-id="${esc(o.id)}">✓ Consegnato</button>` : ''}</div></div></div>`; }).join('');
-  return `<div class="ptab">${[['', 'Tutti', db.orders.length], ...OSTAT_ORDER.map(k => [k, OSTAT[k][0], counts[k]])].filter(([k, , n]) => !k || n || k === 'da_spedire').map(([k, l, n]) => `<button class="gchip ${f === k ? 'on' : ''}" data-act="ordFilter" data-s="${k}">${l} (${n})</button>`).join('')}</div>
+  return `<div class="ptab">${[['', 'Tutti', vis.length], ...OSTAT_ORDER.map(k => [k, OSTAT[k][0], counts[k]])].filter(([k, , n]) => !k || n || k === 'da_spedire').map(([k, l, n]) => `<button class="gchip ${f === k ? 'on' : ''}" data-act="ordFilter" data-s="${k}">${l} (${n})</button>`).join('')}</div>
     <div class="list">${rows || '<div class="empty">Nessun ordine' + (f ? ' in questo stato' : '') + '. Gli ordini si creano quando registri una vendita.</div>'}</div>
-    ${list.length > R.limit ? `<div class="more"><button class="btn" data-act="regMore">Mostra altri (${list.length - R.limit})</button></div>` : ''}`;
+    ${list.length > R.limit ? `<div class="more"><button class="btn" data-act="regMore">Mostra altri (${list.length - R.limit})</button></div>` : ''}
+    ${nHand ? `<div class="small dim" style="margin-top:10px">🤝 ${plural(nHand, 'vendita di persona non compare', 'vendite di persona non compaiono')} qui: non c'è niente da spedire. Le trovi nei Registri.</div>` : ''}`;
 }
 function orderView(id){
   const o = orderById(id); if(!o) return;
@@ -2563,22 +2567,33 @@ function sellForm(cardId, saleId, preOrder){
     <div class="f2"><label>Data</label><input type="date" id="x_date" value="${d.date}"></div>
     <div class="f"><label>Piattaforma</label><select id="x_plat">${platOpts(plat)}</select></div>
     <div class="f m3"><label>Commissioni (€)</label><div class="row" style="flex-wrap:nowrap">${inp('x_fee', d.fee)}<button type="button" class="btn sm icon" data-act="feeAuto" title="Ricalcola dalle impostazioni">↻</button></div></div>
-    <div class="f m3"><label>Spedizione pagata dal cliente (€)</label>${inp('x_shipIn', d.shipIn)}</div>
-    <div class="f m3"><label>Spedizione pagata da te (€)</label>${inp('x_shipOut', d.shipOut)}</div>
+    <div class="f m3 x_ship"><label>Spedizione pagata dal cliente (€)</label>${inp('x_shipIn', d.shipIn)}</div>
+    <div class="f m3 x_ship"><label>Spedizione pagata da te (€)</label>${inp('x_shipOut', d.shipOut)}</div>
+    <div class="f6 small" id="x_handnote" style="display:none;color:var(--ok)">🤝 Vendita di persona: niente spedizione e niente ordine da seguire.</div>
     <div class="f m3"><label>Costo d'acquisto cad. (€)</label>${(sale ? sale.lot : c.lot) ? `<input type="text" id="x_cost" value="" disabled placeholder="nel prezzo del lotto">` : inp('x_cost', d.cost, 'placeholder="sconosciuto"')}</div>
     <div class="f m3"><label>Note</label><input type="text" id="x_notes" value="${esc(d.notes)}" maxlength="1000" placeholder="es. n. ordine"></div>
     ${sale ? (sale.order && orderById(sale.order) ? `<div class="f6 small">Fa parte dell'ordine <a href="#" data-act="ordOpen" data-id="${esc(sale.order)}">${esc(orderById(sale.order).platform)} del ${fmtD(orderById(sale.order).date)}</a> ${ostatBadge(orderById(sale.order).status)}</div>` : '') : `
-    <div class="f"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
+    <div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
     <div class="f2 m3" id="x_stbox"><label>Spedizione</label><select id="x_status">${OSTAT_ORDER.filter(k => k !== 'reso' && k !== 'perso').map(k => `<option value="${k}" ${k === (isHand(plat) ? 'consegnato' : 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
-    <div class="f2 m3" id="x_buybox" style="grid-column:span 1"><label>Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
+    <div class="f2 m3" id="x_buybox" style="grid-column:span 1"><label id="x_buylbl">Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
     <div class="f6"><div class="sum" id="x_sum"></div></div>
   </form></div>
   <div class="mf">${sale ? `<button class="btn danger" data-act="saleDel" data-id="${esc(sale.id)}">Elimina</button><span class="spacer"></span>` : ''}<button class="btn pri" data-act="sellSave">${sale ? 'Salva' : 'Registra vendita'}</button></div>`, {lock:true});
   w._sell = {cardId: c ? c.id : null, saleId: sale ? sale.id : null, feeManual: !!sale};
-  sellOrderVis(); sellSum();
+  sellOrderVis(); sellHandVis(); sellSum();
   focusLater(() => { const u = $('#x_unit'); if(u && !sale) u.focus(); });
 }
-function sellOrderVis(){ const o = $('#x_order'); if(!o) return; const ex = o.value && orderById(o.value); $('#x_stbox').style.display = ex ? 'none' : ''; $('#x_buybox').style.display = ex ? 'none' : ''; if(ex){ $('#x_plat').value = ex.platform; } }
+function sellOrderVis(){ const o = $('#x_order'); if(!o) return; const ex = o.value && orderById(o.value); $('#x_stbox').style.display = ex ? 'none' : ''; $('#x_buybox').style.display = ex ? 'none' : ''; if(ex){ $('#x_plat').value = ex.platform; } sellHandVis(); }
+/* vendita di persona: niente spedizione, niente ordine (resta solo un nome facoltativo dell'acquirente, salvato nelle note) */
+function sellHandVis(){
+  const pl = $('#x_plat'); if(!pl) return; const o = $('#x_order'), ex = o && o.value && orderById(o.value), h = isHand(pl.value) && !ex;
+  $$('.x_ship').forEach(e => e.style.display = h ? 'none' : '');
+  if(h){ $('#x_shipIn').value = '0'; $('#x_shipOut').value = '0'; }
+  const n = $('#x_handnote'); if(n) n.style.display = h ? '' : 'none';
+  const ob = $('#x_ordbox'), sb = $('#x_stbox'), bl = $('#x_buylbl');
+  if(ob) ob.style.display = h ? 'none' : ''; if(sb) sb.style.display = h || ex ? 'none' : '';
+  if(bl) bl.textContent = h ? 'Acquirente (facoltativo)' : 'Acquirente';
+}
 function sellRead(){ return {qty: int($('#x_qty').value, 1, 9999, 1), unit: num($('#x_unit').value), date: vDate($('#x_date').value), plat: $('#x_plat').value, fee: num($('#x_fee').value) || 0, shipIn: num($('#x_shipIn').value) || 0, shipOut: num($('#x_shipOut').value) || 0, cost: num($('#x_cost').value), notes: $('#x_notes').value}; }
 function sellSum(){
   const x = sellRead(); const box = $('#x_sum'); if(!box) return;
@@ -2595,22 +2610,25 @@ async function sellSave(){
   if(['x_fee','x_shipIn','x_shipOut','x_cost'].some(id => str($('#' + id).value) !== '' && num($('#' + id).value) == null)){ toast('Controlla gli importi: usa numeri, es. 1,50', 'bad'); return; }
   if(st.saleId){
     const sale = db.sales.find(y => y.id === st.saleId); if(!sale) return;
-    Object.assign(sale, {unit:x.unit, date:x.date, platform:x.plat, fee:x.fee, shipIn:x.shipIn, shipOut:x.shipOut, cost: sale.lot ? null : x.cost, notes:str(x.notes, 1000)});
+    const h = isHand(x.plat) && !(sale.order && orderById(sale.order) && !isHand(orderById(sale.order).platform));
+    Object.assign(sale, {unit:x.unit, date:x.date, platform:x.plat, fee:x.fee, shipIn: h ? 0 : x.shipIn, shipOut: h ? 0 : x.shipOut, cost: sale.lot ? null : x.cost, notes:str(x.notes, 1000)});
     save(); closeModal(); toast('Vendita aggiornata', 'ok'); render(); return;
   }
   const c = db.cards.find(y => y.id === st.cardId); if(!c || !placeable(c)){ toast('Carta non disponibile.', 'bad'); return; }
   if(x.qty > c.qty){ toast(`Hai solo ${c.qty} copie.`, 'bad'); return; }
   const oSel = $('#x_order') ? $('#x_order').value : '';
   let order = oSel ? orderById(oSel) : null;
-  if(!order) order = newOrderFor(x.plat, x.date, $('#x_buyer') ? $('#x_buyer').value : '', $('#x_status') ? $('#x_status').value : '');
-  const sale = normSale({cardId:c.id, date:x.date, qty:x.qty, unit:x.unit, platform: order.platform, shipIn:x.shipIn, shipOut:x.shipOut, fee:x.fee, cost: c.lot ? null : x.cost, lot:c.lot, order: order.id, notes:x.notes, snap:snapOf(c)});
+  const hand = !order && isHand(x.plat), buyer = $('#x_buyer') ? str($('#x_buyer').value, 120) : '';
+  if(!order && !hand) order = newOrderFor(x.plat, x.date, buyer, $('#x_status') ? $('#x_status').value : '');
+  const notes = hand && buyer ? [x.notes, 'Acquirente: ' + buyer].filter(Boolean).join(' · ') : x.notes;
+  const sale = normSale({cardId:c.id, date:x.date, qty:x.qty, unit:x.unit, platform: order ? order.platform : x.plat, shipIn: hand ? 0 : x.shipIn, shipOut: hand ? 0 : x.shipOut, fee:x.fee, cost: c.lot ? null : x.cost, lot:c.lot, order: order ? order.id : '', notes, snap:snapOf(c)});
   db.sales.push(sale);
   if(c.buy == null && x.cost != null && !c.lot) c.buy = x.cost;
   if(x.qty >= c.qty){ c.status = 'sold'; c.loc = {s:null, p:null, sl:null}; }
   else c.qty -= x.qty;
   c.updated = Date.now();
   save(); closeModal();
-  if(st.backToOrder){ orderView(order.id); }
+  if(st.backToOrder && order){ orderView(order.id); }
   toast(`Vendita registrata: ${moneyS(saleNet(sale))} netti${c.status === 'sold' ? ' · carta esaurita' : ` · restano ${c.qty}`}`, 'ok', 4500);
   render();
 }
@@ -3687,7 +3705,7 @@ document.addEventListener('change', e => {
   if(t.matches('[data-rs]')){ ui.reg[t.dataset.rs] = t.value; render(); return; }
   if(t.matches('[data-rg]')){ const k = t.dataset.rg; ui.reg[k] = k === 'plat' ? t.value : +t.value; ui.reg.limit = 60; render(); return; }
   if(t.id === 'x_order'){ sellOrderVis(); const w = topModal(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
-  if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
+  if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); sellHandVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_store'){ formLoc(); $('#f_page').value = ''; $('#f_slot').value = ''; return; }
   if(t.id === 'f_status'){ formLoc(); platVis(); return; }
   if(t.id === 'f_plat'){ sellHint(); return; }
