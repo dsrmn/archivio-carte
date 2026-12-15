@@ -989,7 +989,7 @@ function grpView(key){
     ${cardHistoryHtml(key, null)}
     <div class="row"><a class="btn" href="${esc(cmUrl(c))}" target="_blank" rel="noopener noreferrer">Apri su Cardmarket ↗</a></div>
   </div></div></div>
-  <div class="mf"><span class="small mut" style="margin-right:auto">Tocca una versione per vederla, modificarla o venderla.</span><button class="btn pri" data-act="grpAdd" data-id="${esc((own[0] || c).id)}">＋ Aggiungi copie</button></div>`, {wide:true});
+  <div class="mf"><span class="small mut" style="margin-right:auto">Tocca una versione per vederla, modificarla o venderla.</span>${canGather(key) ? `<button class="btn" data-act="gather" data-k="${esc(key)}" title="Metti tutte le copie nella stessa tasca (max ${POCKET_MAX}), le altre in quelle vicine">📍 Riunisci le copie</button>` : ''}<button class="btn pri" data-act="grpAdd" data-id="${esc((own[0] || c).id)}">＋ Aggiungi copie</button></div>`, {wide:true});
   w._grpKey = key;
 }
 
@@ -1053,7 +1053,7 @@ function showCard(id){
         ${validLoc(c) ? `<button class="btn" data-act="showInStore" data-id="${esc(c.id)}">📍 Mostra nel contenitore</button>` : (placeable(c) && db.storages.length ? `<button class="btn" data-act="autoPlace" data-id="${esc(c.id)}">📦 Dai un posto</button>` : '')}
       </div>
     </div></div></div>
-  <div class="mf"><button class="btn danger" data-act="del" data-id="${esc(c.id)}">Elimina</button><span class="spacer"></span><button class="btn" data-act="dupCard" data-id="${esc(c.id)}">Duplica</button>${placeable(c) ? `<button class="btn" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button>` : ''}<button class="btn pri" data-act="edit" data-id="${esc(c.id)}">Modifica</button></div>`;
+  <div class="mf"><button class="btn danger" data-act="del" data-id="${esc(c.id)}">Elimina</button><span class="spacer"></span><button class="btn" data-act="dupCard" data-id="${esc(c.id)}">Duplica</button>${placeable(c) && canGather(grpKey(c)) ? `<button class="btn" data-act="gather" data-k="${esc(grpKey(c))}" title="Metti tutte le copie di questa carta nella stessa tasca">📍 Riunisci</button>` : ''}${placeable(c) ? `<button class="btn" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button>` : ''}<button class="btn pri" data-act="edit" data-id="${esc(c.id)}">Modifica</button></div>`;
   const w = openModal(html, {wide:true}); w._cardId = id;
 }
 
@@ -1653,6 +1653,69 @@ document.addEventListener('touchend', e => { const t = e.changedTouches[0]; if(d
 document.addEventListener('touchcancel', () => dragEnd(0, 0, true));
 document.addEventListener('contextmenu', e => { if(e.target.closest('#dbinder .dslot')) e.preventDefault(); });
 document.addEventListener('click', e => { if(DRAG.blockClick && Date.now() - DRAG.blockClick < 400 && e.target.closest('#dbinder')){ DRAG.blockClick = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+
+
+/* ---- "Riunisci le copie": mette insieme tutte le copie di una carta (qualsiasi condizione e lingua), max POCKET_MAX per tasca, le altre nelle tasche vicine ---- */
+const locKeyOf = c => validLoc(c) ? c.loc.s + ':' + slotIndex(storeById(c.loc.s), c.loc) : '';
+function canGather(key){
+  const own = db.cards.filter(c => placeable(c) && grpKey(c) === key); if(own.length < 2) return false;
+  if(own.some(c => !validLoc(c))) return true;
+  const locs = new Set(own.map(locKeyOf)), tot = own.reduce((t, c) => t + c.qty, 0);
+  const min = own.every(c => storeById(c.loc.s).type !== 'binder') ? 1 : Math.ceil(tot / POCKET_MAX);
+  return locs.size > min;
+}
+function gatherCard(key){
+  const copies = db.cards.filter(c => placeable(c) && grpKey(c) === key);
+  if(!copies.length) return;
+  const game = copies[0].game, q = new Map();
+  copies.filter(validLoc).forEach(c => { const k = locKeyOf(c); q.set(k, (q.get(k) || 0) + c.qty); });
+  let st = null, i0 = -1;
+  if(q.size){
+    const best = [...q.entries()].sort((a, b) => b[1] - a[1] || (storeById(b[0].split(':')[0]).type === 'binder') - (storeById(a[0].split(':')[0]).type === 'binder'))[0][0];
+    st = storeById(best.split(':')[0]); i0 = +best.split(':')[1];
+  } else {
+    for(const s2 of storesFor(game, true).sort((a, b) => (b.type === 'binder') - (a.type === 'binder'))){ const i = firstFree(s2); if(i >= 0){ st = s2; i0 = i; break; } }
+  }
+  if(!st){ toast('Non c\'è un posto libero nei contenitori.', 'bad'); return; }
+  const snap = {}, created = [], removed = [];
+  copies.forEach(c => { snap[c.id] = {loc:{...c.loc}, qty:c.qty}; });
+  const first = copies.filter(c => locKeyOf(c) === st.id + ':' + i0);
+  const order = [...first, ...copies.filter(c => !first.includes(c)).sort((a, b) => COND_KEYS.indexOf(a.cond) - COND_KEYS.indexOf(b.cond))];
+  order.forEach(c => { c.loc = {s:null, p:null, sl:null}; });
+  const cap = capacity(st), okAt = i => { const list = occupancy(st.id).get(i) || []; return list.every(x => grpKey(x) === key) && pocketRoom(st, indexToLoc(st, i)) > 0; };
+  const nextFrom = i => { for(let j = i; j < cap; j++) if(okAt(j)) return j; for(let j = 0; j < i; j++) if(okAt(j)) return j; return -1; };
+  let i = nextFrom(i0), left = 0;
+  const pockets = new Set();
+  for(let c of order){
+    while(c){
+      if(i < 0){ left += c.qty; break; }
+      const r = placeCard(c, indexToLoc(st, i));
+      if(r.full){ i = nextFrom(i + 1); continue; }
+      pockets.add(i);
+      if(r.rest){ created.push(r.rest.id); c = r.rest; i = nextFrom(i + 1); } else c = null;
+    }
+  }
+  // stessa tasca e stesso acquisto: una voce sola
+  const seen = new Map();
+  db.cards.filter(c => placeable(c) && grpKey(c) === key && validLoc(c)).forEach(c => {
+    const k = dupKey(c), keep = seen.get(k);
+    if(!keep){ seen.set(k, c); return; }
+    if(!snap[keep.id]) snap[keep.id] = {loc:{...keep.loc}, qty:keep.qty};
+    keep.qty += c.qty;
+    if(created.includes(c.id)) created.splice(created.indexOf(c.id), 1); else removed.push({...c, ...(snap[c.id] || {})});
+    db.sales.forEach(x => { if(x.cardId === c.id) x.cardId = keep.id; });
+    db.cards = db.cards.filter(y => y !== c);
+  });
+  const name = copies[0].name, tot = copies.reduce((t, c) => t + (snap[c.id] ? snap[c.id].qty : c.qty), 0);
+  const label = `${name}: ${plural(tot - left, 'copia riunita', 'copie riunite')} in ${plural(pockets.size, 'tasca', 'tasche')}${left ? ` · ${left} senza posto (contenitore pieno)` : ''}`;
+  ui.lastMove = {s:st.id, snap, created, removed, label};
+  save(); closeAll();
+  ui.store.id = st.id; if(st.type === 'binder') ui.store.page = indexToLoc(st, Math.min(...pockets)).p;
+  const h = db.cards.find(c => placeable(c) && grpKey(c) === key && validLoc(c));
+  ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = h ? h.id : null; $('#view').innerHTML = viewStore(); ui.highlight = null;
+  setTimeout(() => { const e = $('.slot.hl') || $('#dbinder'); if(e) e.scrollIntoView({block:'center', behavior:'smooth'}); }, 50);
+  toast(label, 'ok', 4500);
+}
 
 /* ============ RIORDINO ============ */
 function orgTargets(){
@@ -3568,6 +3631,7 @@ document.addEventListener('click', async e => {
       if(i < 0 || j < 0 || j >= db.storages.length) break; const t = db.storages[i]; db.storages[i] = db.storages[j]; db.storages[j] = t; ui.plan = null; save(); render(); break; }
     case 'pg': ui.store.page += +el.dataset.d; render(); break;
     case 'moveUndo': moveUndo(); break;
+    case 'gather': gatherCard(el.dataset.k); break;
     case 'bpg': ui.store.boxPage += +el.dataset.d; render(); break;
     case 'slotEmpty': slotEmptyMenu(+el.dataset.i); break;
     case 'addAt': { const s = storeById(ui.store.id); if(!s) break; const l = indexToLoc(s, +el.dataset.i); closeModal(); formCard(null, {loc:l}); break; }
