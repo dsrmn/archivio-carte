@@ -313,6 +313,13 @@ input[type=email],input[type=password]{width:100%;background:var(--bg);border:1p
 .dsrc{opacity:.35}
 .dover{outline:3px dashed var(--ac);outline-offset:2px;background:rgba(56,189,248,.12)}
 body.dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
+.lotgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.lotcard{cursor:pointer}.lotcard:hover{border-color:var(--ac)}.lotcard .nm{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrowx{grid-template-columns:42px minmax(0,1fr) auto auto !important;align-items:center}
+.lotqty{display:flex;align-items:center;gap:6px;white-space:nowrap}.lotqty b{min-width:22px;text-align:center}
+.lotact{display:flex;gap:6px}
+.lpick{grid-template-columns:42px minmax(0,1fr) auto !important;cursor:pointer}.lpick.on{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
+@media (max-width:600px){.lrowx{grid-template-columns:38px minmax(0,1fr) auto !important}.lrowx .lotact{grid-column:2 / -1;justify-content:flex-end}}
 /* ---- telefono: correzioni d'uso ---- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (max-width:820px){
@@ -1881,8 +1888,9 @@ function viewSales(){
   }
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   const top = `<div class="row" style="margin-bottom:12px"><div><h1>Vendite e registri</h1><div class="mut">Ordini e spedizioni, incassi, costi e guadagni per mese, anno e piattaforma.</div></div><span class="spacer"></span>
-    <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="lotNew">📦 Lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
-  <div class="seg" style="margin-bottom:14px"><button class="${R.page !== 'ord' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">📦 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button><button class="${R.page === 'stat' ? 'on' : ''}" data-act="regPage" data-p="stat">📈 Statistiche</button><button class="${R.page === 'stale' ? 'on' : ''}" data-act="regPage" data-p="stale">⏳ Giacenze</button></div>`;
+    <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="lotNew">📦 Nuovo lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
+  <div class="seg" style="margin-bottom:14px"><button class="${R.page === 'reg' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'lots' ? 'on' : ''}" data-act="regPage" data-p="lots">📦 Lotti</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">🚚 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button><button class="${R.page === 'stat' ? 'on' : ''}" data-act="regPage" data-p="stat">📈 Statistiche</button><button class="${R.page === 'stale' ? 'on' : ''}" data-act="regPage" data-p="stale">⏳ Giacenze</button></div>`;
+  if(R.page === 'lots') return top + viewLots();
   if(R.page === 'ord') return top + viewOrders();
   if(R.page === 'vet') return top + viewVetrina();
   if(R.page === 'stat') return top + viewStats();
@@ -2373,16 +2381,100 @@ function lotSave(){
   if(i < 0){ toast('Lotto creato: ora aggiungi le carte', 'ok'); lotOpen(n.id); } else { toast('Lotto aggiornato', 'ok'); }
 }
 function lotOpen(id){
+  if(!lotById(id)) return;
+  if(modals.length) closeAll();
+  ui.lotId = id; ui.reg.page = 'lots'; ui.lotQ = ''; go('sales'); scrollTo(0, 0);
+}
+/* ---- pagina Lotti: elenco e scheda del lotto (aggiungi, modifica, togli carte) ---- */
+function viewLots(){
+  const l = ui.lotId ? lotById(ui.lotId) : null;
+  if(l) return viewLot(l);
+  ui.lotId = null;
+  const q = fold(ui.lotsQ || ''), all = db.lots.slice().sort((a, b) => b.date.localeCompare(a.date) || cmpStr(a.desc, b.desc));
+  const xs = q ? all.filter(x => fold(x.desc).includes(q)) : all;
+  const S = all.map(lotStats), paid = r2(all.reduce((t, x) => t + x.total, 0)), net = r2(S.reduce((t, x) => t + x.net, 0));
+  const card = x => { const st = lotStats(x);
+    return `<div class="panel lotcard" data-act="lotOpen" data-id="${esc(x.id)}">
+      <div class="row" style="flex-wrap:nowrap"><span style="font-size:24px">📦</span><div style="min-width:0;flex:1"><div class="nm">${esc(x.desc)}</div><div class="small mut">${fmtD(x.date)} · pagato ${money(x.total)}</div></div>
+        <div class="amt"><div class="${cls(st.bal)}" style="font-weight:800">${moneyS(st.bal)}</div><div class="small dim">saldo</div></div></div>
+      ${x.total > 0 ? `<div class="fill" style="margin:10px 0 6px"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
+      <div class="small mut">${plural(st.copies, 'copia', 'copie')} · ${st.sold} vendute · ${st.left} da vendere · incassato netto ${money(st.net)}${st.pct != null ? ` · rientrato ${st.pct}%` : ''}</div></div>`; };
+  return `<div class="row" style="margin-bottom:12px"><input type="search" id="lotsQ" placeholder="Cerca un lotto…" value="${esc(ui.lotsQ || '')}" style="max-width:360px"><span class="spacer"></span><button class="btn pri" data-act="lotNew">＋ Nuovo lotto</button></div>
+    ${all.length ? `<div class="stats" style="margin:0 0 14px"><div class="stat" style="--c:var(--ac)"><b>${all.length}</b><span>Lotti</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(paid)}</b><span>Pagati in tutto</span></div><div class="stat" style="--c:var(--ok)"><b>${money(net)}</b><span>Incassato netto dalle vendite</span></div><div class="stat" style="--c:${net - paid >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(net - paid)}">${moneyS(r2(net - paid))}</b><span>Saldo dei lotti</span></div></div>` : ''}
+    ${xs.length ? `<div class="lotgrid">${xs.map(card).join('')}</div>` : `<div class="empty">${all.length ? 'Nessun lotto trovato.' : 'Nessun lotto. Crea il primo con “＋ Nuovo lotto”: descrizione, data e prezzo totale, poi aggiungi le carte.'}</div>`}`;
+}
+function viewLot(l){
+  const st = lotStats(l), sm = soldMap(), q = fold(ui.lotQ || '');
+  const own = st.cards.filter(placeable).sort(SORTS.name_asc.fn), gone = st.cards.filter(c => !placeable(c)).sort(SORTS.name_asc.fn);
+  const shown = q ? own.filter(c => fold([c.name, c.set, c.code, c.rarity].join(' ')).includes(q)) : own;
+  const row = c => `<div class="srow lrowx" style="--g:${GAMES[c.game].color}">
+      <div data-act="card" data-id="${esc(c.id)}" style="cursor:pointer">${art(c)}</div>
+      <div style="min-width:0;cursor:pointer" data-act="card" data-id="${esc(c.id)}"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div><div class="st">${langTag(c.lang)} · ${c.cond}${c.edition === '1st' ? ' · 1ª ED' : ''}${c.foil ? ' · FOIL' : ''}${c.status === 'sale' ? ' · <span style="color:var(--ac2)">in vendita' + (c.sell != null ? ' ' + money(c.sell) : '') + '</span>' : ''}${sm.get(c.id) ? ` · ${sm.get(c.id)} vendute` : ''}${validLoc(c) ? ' · 📍 ' + esc(locText(c.loc)) : ''}</div></div>
+      <div class="lotqty"><button class="btn sm icon" data-act="lotQty" data-id="${esc(c.id)}" data-d="-1" aria-label="Una copia in meno">−</button><b>${c.qty}</b><button class="btn sm icon" data-act="lotQty" data-id="${esc(c.id)}" data-d="1" aria-label="Una copia in più">＋</button></div>
+      <div class="lotact"><button class="btn sm icon" data-act="lotCardEdit" data-id="${esc(c.id)}" title="Modifica" aria-label="Modifica">✎</button><button class="btn sm icon danger" data-act="lotUnlink" data-id="${esc(c.id)}" title="Togli dal lotto" aria-label="Togli dal lotto">✕</button></div></div>`;
+  const sales = st.sales.slice().sort((a, b) => b.date.localeCompare(a.date));
+  return `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="lotsBack">← Tutti i lotti</button><span class="spacer"></span><button class="btn sm" data-act="lotEdit" data-id="${esc(l.id)}">✎ Modifica lotto</button><button class="btn sm danger" data-act="lotDel" data-id="${esc(l.id)}">Elimina</button></div>
+    <h1 style="margin:0 0 4px">📦 ${esc(l.desc)}</h1><div class="mut" style="margin-bottom:12px">${fmtD(l.date)} · pagato ${money(l.total)}</div>
+    <div class="stats" style="margin:0 0 10px"><div class="stat" style="--c:var(--ac)"><b>${st.copies}</b><span>Copie comprate</span></div><div class="stat" style="--c:var(--ok)"><b>${st.sold}</b><span>Vendute · ne restano ${st.left}</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(st.net)}</b><span>Incassato netto</span></div><div class="stat" style="--c:${st.bal >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.bal)}">${moneyS(st.bal)}</b><span>${st.bal >= 0 ? 'Guadagno sul lotto' : 'Mancano per rientrare'}</span></div></div>
+    ${l.total > 0 ? `<div class="fill" style="margin:0 0 14px"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
+    <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="lotAddCard" data-id="${esc(l.id)}">＋ Nuova carta</button><button class="btn" data-act="lotBulk" data-id="${esc(l.id)}">⚡ Inserimento rapido</button><button class="btn" data-act="lotPick" data-id="${esc(l.id)}">⤵ Aggiungi dall'archivio</button></div>
+    <div class="panel"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Carte nel lotto · ${plural(own.reduce((t, c) => t + c.qty, 0), 'copia', 'copie')}</h2><span class="spacer"></span>${own.length > 8 ? `<input type="search" id="lotQ" placeholder="Cerca nel lotto…" value="${esc(ui.lotQ || '')}" style="max-width:240px">` : ''}</div>
+      ${shown.length ? `<div class="list">${shown.map(row).join('')}</div>` : `<div class="mut small">${own.length ? 'Nessuna carta trovata.' : 'Ancora nessuna carta: aggiungile con i pulsanti qui sopra.'}</div>`}
+      ${gone.length ? `<div class="small dim" style="margin-top:10px">Già vendute del tutto: ${gone.map(c => `<a href="#" data-act="card" data-id="${esc(c.id)}">${esc(c.name)}</a>`).join(', ')}</div>` : ''}</div>
+    ${sales.length ? `<div class="panel" style="margin-top:14px"><h2>Vendite del lotto</h2><div class="list">${sales.map(x => `<div class="srow" style="--g:${GAMES[x.snap.game].color};grid-template-columns:minmax(0,1fr) auto" data-act="saleEdit" data-id="${esc(x.id)}"><div style="min-width:0"><div class="nm">${x.qty > 1 ? x.qty + '× ' : ''}${esc(x.snap.name)}</div><div class="st">${fmtD(x.date)} · ${esc(x.platform)} · ${money(x.unit)} cad.</div></div><div class="amt"><div class="${cls(saleNet(x))}">${moneyS(saleNet(x))}</div><div class="small dim">netto</div></div></div>`).join('')}</div></div>` : ''}`;
+}
+async function lotUnlink(id){
+  const c = db.cards.find(x => x.id === id); if(!c) return; const l = lotById(c.lot);
+  const hasSales = db.sales.some(x => x.cardId === c.id);
+  const v = await choiceBox(`<b>${esc(c.name)}</b> (${plural(c.qty, 'copia', 'copie')})${l ? ` nel lotto <b>${esc(l.desc)}</b>` : ''}: cosa vuoi fare?${hasSales ? '<div class="small mut" style="margin-top:6px">Le vendite già registrate restano conteggiate nel lotto.</div>' : ''}`,
+    [{label:'Elimina la carta', val:'del', cls:'danger'}, {label:'Togli dal lotto, la tengo in archivio', val:'keep', cls:'pri'}]);
+  if(!v) return;
+  if(v === 'keep'){ c.lot = ''; c.buySrc = c.buySrc === 'Lotto' ? '' : c.buySrc; c.updated = Date.now(); save(); render(); toast(`“${c.name}” tolta dal lotto: resta in archivio senza costo d'acquisto. Puoi aggiungerlo dalla scheda.`, 'ok', 5000); return; }
+  if(!(await confirmBox(`Eliminare definitivamente <b>${esc(c.name)}</b> (${plural(c.qty, 'copia', 'copie')}) dall'archivio?`, 'Elimina', true))) return;
+  db.cards = db.cards.filter(x => x.id !== c.id); save(); render(); toast('Carta eliminata', 'ok');
+}
+async function lotQty(id, d){
+  const c = db.cards.find(x => x.id === id); if(!c) return;
+  const n = c.qty + d;
+  if(n < 1){ return lotUnlink(id); }
+  if(d > 0 && validLoc(c) && pocketRoom(storeById(c.loc.s), c.loc, c.id) < n){ toast(`La tasca ${locText(c.loc)} ha già ${POCKET_MAX} copie: la copia in più resta senza posto.`, 'warn', 4500); const r = normCard({...c, id: uid(), qty: 1, loc:{s:null, p:null, sl:null}, updated: Date.now()}); db.cards.splice(db.cards.indexOf(c) + 1, 0, r); save(); render(); return; }
+  c.qty = Math.min(9999, n); c.updated = Date.now(); save(); render();
+}
+function lotPick(id){
   const l = lotById(id); if(!l) return;
-  const st = lotStats(l);
-  const w = openModal(`<div class="mh"><span style="font-size:20px">📦</span><h2>${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
-  <div class="mb stack">
-    <div class="stats" style="margin:0"><div class="stat" style="--c:var(--ac2)"><b>${money(l.total)}</b><span>Pagato · ${fmtD(l.date)}</span></div><div class="stat" style="--c:var(--ac)"><b>${st.copies}</b><span>Copie nel lotto</span></div><div class="stat" style="--c:var(--ok)"><b>${st.sold}</b><span>Vendute · ne restano ${st.left}</span></div><div class="stat" style="--c:var(--ok)"><b>${money(st.net)}</b><span>Incassato netto</span></div><div class="stat" style="--c:${st.bal >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.bal)}">${moneyS(st.bal)}</b><span>Bilancio${st.pct != null ? ' · rientrato ' + st.pct + '%' : ''}</span></div></div>
-    ${l.total > 0 ? `<div class="fill" style="margin:0"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
-    <div class="row"><button class="btn pri" data-act="lotAddCard" data-id="${esc(l.id)}">＋ Aggiungi carta</button><button class="btn" data-act="lotBulk" data-id="${esc(l.id)}">⚡ Inserimento rapido</button><span class="spacer"></span><button class="btn sm" data-act="goArch" data-k="lot" data-val="${esc(l.id)}">Vedi nell'archivio</button></div>
-    ${st.cards.length ? `<div class="list">${st.cards.slice().sort(SORTS.name_asc.fn).map(c => `<div class="srow" style="--g:${GAMES[c.game].color}" data-act="card" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}</div></div><div class="amt">${placeable(c) ? '×' + c.qty : '<span class="dim">venduta</span>'}</div></div>`).join('')}</div>` : '<div class="empty">Nessuna carta in questo lotto. Aggiungile una alla volta o con l\'inserimento rapido (una riga per carta).</div>'}
-  </div><div class="mf"><button class="btn" data-act="lotEdit" data-id="${esc(l.id)}">✎ Modifica lotto</button></div>`, {wide:true});
-  w._lotView = l.id;
+  const cands = db.cards.filter(c => placeable(c) && c.lot !== l.id).sort(SORTS.name_asc.fn);
+  const w = openModal(`<div class="mh"><h2>Aggiungi dall'archivio · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
+    <div class="mb stack"><div class="small mut">Scegli le carte che fanno parte di questo lotto e quante copie. Il loro prezzo d'acquisto singolo viene tolto: il costo diventa quello del lotto. Se ne scegli solo alcune copie, le altre restano dove sono con il loro prezzo.</div>
+      <input type="search" id="lpq" placeholder="Cerca per nome, espansione, numero…">
+      <div class="list" id="lplist" style="max-height:52vh;overflow:auto">${cands.length ? '' : '<div class="mut small">Nessuna carta disponibile in archivio.</div>'}</div></div>
+    <div class="mf"><span class="small mut" id="lpn" style="margin-right:auto">Nessuna carta scelta</span><button class="btn pri" data-act="lotPickSave">Aggiungi al lotto</button></div>`, {wide:true, lock:true});
+  w._lotId = l.id; w._pick = new Map(); w._cands = cands;
+  lotPickList(w);
+  const qi = $('#lpq'); qi.addEventListener('input', () => lotPickList(w));
+  focusLater(() => qi.focus());
+}
+function lotPickList(w){
+  const q = fold($('#lpq').value), box = $('#lplist'); if(!box) return;
+  const xs = (q ? w._cands.filter(c => fold([c.name, c.set, c.code, c.rarity].join(' ')).includes(q)) : w._cands).slice(0, 150);
+  box.innerHTML = xs.map(c => { const n = w._pick.get(c.id) || 0; const ol = c.lot && lotById(c.lot);
+    return `<div class="srow lpick ${n ? 'on' : ''}" style="--g:${GAMES[c.game].color}" data-act="lotPickTog" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}${ol ? ' · 📦 ' + esc(ol.desc) : c.buy != null ? ' · pagata ' + money(c.buy) : ''}</div></div>
+      <div class="lotqty">${n ? `<button class="btn sm icon" data-act="lotPickQ" data-id="${esc(c.id)}" data-d="-1">−</button><b>${n}</b>/${c.qty}<button class="btn sm icon" data-act="lotPickQ" data-id="${esc(c.id)}" data-d="1">＋</button>` : `<span class="small dim">${c.qty} cop.</span>`}</div></div>`; }).join('') + (xs.length === 150 ? '<div class="small dim">Mostro le prime 150: usa la ricerca.</div>' : '');
+  const tot = [...w._pick.values()].reduce((t, v) => t + v, 0);
+  $('#lpn').textContent = tot ? `${plural(w._pick.size, 'carta scelta', 'carte scelte')} · ${plural(tot, 'copia', 'copie')}` : 'Nessuna carta scelta';
+}
+async function lotPickSave(){
+  const w = topModal(), l = lotById(w._lotId); if(!l) return;
+  if(!w._pick.size){ toast('Scegli almeno una carta.', 'warn'); return; }
+  const fromOther = [...w._pick.keys()].map(id => db.cards.find(c => c.id === id)).filter(c => c && c.lot && c.lot !== l.id).length;
+  if(fromOther && !(await confirmBox(`${plural(fromOther, 'carta è', 'carte sono')} già in un altro lotto: le sposto in <b>${esc(l.desc)}</b>?`, 'Sposta'))) return;
+  let n = 0;
+  w._pick.forEach((q, id) => {
+    const c = db.cards.find(x => x.id === id); if(!c || q < 1) return;
+    let t = c;
+    if(q < c.qty){ t = normCard({...c, id: uid(), qty: q, updated: Date.now()}); c.qty -= q; c.updated = Date.now(); db.cards.splice(db.cards.indexOf(c) + 1, 0, t); }
+    t.lot = l.id; t.buy = null; t.buySrc = 'Lotto'; t.buyDate = l.date; t.updated = Date.now(); n += q;
+  });
+  save(); closeModal(); render(); toast(`${plural(n, 'copia aggiunta', 'copie aggiunte')} al lotto`, 'ok');
 }
 function bulkParse(text){
   const out = [];
@@ -2418,7 +2510,6 @@ function lotBulkSave(){
   const made = rows.map((r, i) => normCard({...r, game, lang, cond, lot:l.id, buyDate:l.date, buySrc:'Lotto', status:'coll', added: now + i})).filter(Boolean);
   db.cards.push(...made); save(); closeModal();
   toast(`Aggiunte ${plural(made.length, 'carta', 'carte')} al lotto`, 'ok');
-  if(modals.length && topModal()._lotView === l.id){ closeModal(); lotOpen(l.id); }
   render();
   if(sbSession) (async () => { for(const c of made){ if(c.set){ await autoImage(c.id); await new Promise(r => setTimeout(r, 120)); } } })();
 }
@@ -3542,6 +3633,14 @@ document.addEventListener('click', async e => {
     case 'lotOpen': e.preventDefault(); if(modals.length) closeAll(); lotOpen(id); break;
     case 'lotAddCard': { const l = lotById(id); if(!l) break; closeAll(); formCard(null, {lot:l.id, buyDate:l.date, buySrc:'Lotto'}); break; }
     case 'lotBulk': lotBulkForm(id); break;
+    case 'lotsBack': ui.lotId = null; render(); scrollTo(0, 0); break;
+    case 'lotQty': lotQty(id, +el.dataset.d); break;
+    case 'lotUnlink': lotUnlink(id); break;
+    case 'lotCardEdit': { const c = db.cards.find(x => x.id === id); if(c) formCard(c); break; }
+    case 'lotPick': lotPick(id); break;
+    case 'lotPickSave': lotPickSave(); break;
+    case 'lotPickTog': { if(e.target.closest('[data-act=lotPickQ]')) break; const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; if(w._pick.has(id)) w._pick.delete(id); else w._pick.set(id, c.qty); lotPickList(w); break; }
+    case 'lotPickQ': { const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; const n = Math.max(0, Math.min(c.qty, (w._pick.get(id) || 0) + +el.dataset.d)); if(n) w._pick.set(id, n); else w._pick.delete(id); lotPickList(w); break; }
     case 'lotBulkSave': lotBulkSave(); break;
     case 'goSalesNow': { const d = new Date(); ui.reg.year = d.getFullYear(); ui.reg.month = d.getMonth() + 1; ui.reg.plat = ''; go('sales'); break; }
     case 'sellPickOpen': closeAll(); sellPicker(); break;
@@ -3610,6 +3709,7 @@ let qTimer = null;
 document.addEventListener('input', e => {
   const t = e.target;
   if(t.id === 'q'){ clearTimeout(qTimer); qTimer = setTimeout(() => { ui.f.q = t.value; ui.limit = 60; if(ui.view !== 'arch'){ closeAll(); go('arch'); } else renderResults(); }, 160); return; }
+  if(t.id === 'lotsQ' || t.id === 'lotQ'){ clearTimeout(qTimer); qTimer = setTimeout(() => { if(t.id === 'lotsQ') ui.lotsQ = t.value; else ui.lotQ = t.value; const pos = t.selectionStart; render(); const n = $('#' + t.id); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(err){} } }, 200); return; }
   if(t.id === 'f_img' || t.id === 'f_name'){ formPreview(); return; }
   if(t.id && t.id.startsWith('x_')){ const w = topModal(); if(t.id === 'x_fee' && w && w._sell) w._sell.feeManual = true; if((t.id === 'x_qty' || t.id === 'x_unit') && w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_buy' || t.id === 'f_sell'){ sellHint(); return; }
