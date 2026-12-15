@@ -587,6 +587,7 @@ function load(){
     const raw = localStorage.getItem(KEY);
     if(raw) db = normDb(JSON.parse(raw));
   }catch(e){ storageOk = false; }
+  const fx = fixEditionMix(db); if(fx){ saveLocal(); setTimeout(() => { markDirty(); toast(`${plural(fx, 'copia tolta', 'copie tolte')} dall'album: prime edizioni e non prime erano nella stessa tasca. Sono in archivio senza posto: usa “📍 Riunisci”.`, 'warn', 8000); }, 600); }
   applySettings();
 }
 function applySettings(){
@@ -659,14 +660,14 @@ function placeCard(c, loc){
 }
 /* posto proposto per una carta che hai già: la tasca delle altre copie se c'è ancora spazio, altrimenti la prima tasca libera lì vicino */
 function sameCardLoc(c, exceptId, stores){
-  const k = grpKey(c), ok = stores ? new Set(stores.map(s => s.id)) : null;
-  const twins = db.cards.filter(y => y.id !== exceptId && y.id !== c.id && placeable(y) && validLoc(y) && grpKey(y) === k && (!ok || ok.has(y.loc.s)));
+  const k = pocketKey(c), ok = stores ? new Set(stores.map(s => s.id)) : null;
+  const twins = db.cards.filter(y => y.id !== exceptId && y.id !== c.id && placeable(y) && validLoc(y) && pocketKey(y) === k && (!ok || ok.has(y.loc.s)));
   for(const y of twins){ const st = storeById(y.loc.s); if(pocketRoom(st, y.loc, exceptId) > 0) return {...y.loc}; }
   for(const y of twins){
     const st = storeById(y.loc.s), occ = occupancy(st.id, exceptId), cap = capacity(st), from = slotIndex(st, y.loc);
     for(let i = from + 1; i < cap; i++){
       const list = occ.get(i), l = indexToLoc(st, i);
-      if(!list || (list.every(x => grpKey(x) === k) && pocketRoom(st, l, exceptId) > 0)) return l;
+      if(!list || (list.every(x => pocketKey(x) === k) && pocketRoom(st, l, exceptId) > 0)) return l;
     }
   }
   return null;
@@ -677,8 +678,8 @@ function overfull(){
   return out;
 }
 function slotParts(list){
-  const k = grpKey(list[0]), same = list.filter(x => grpKey(x) === k);
-  return {main:list[0], same, qty: same.reduce((t, x) => t + x.qty, 0), others: new Set(list.filter(x => grpKey(x) !== k).map(grpKey)).size, key:k};
+  const k = pocketKey(list[0]), same = list.filter(x => pocketKey(x) === k);
+  return {main:list[0], same, qty: same.reduce((t, x) => t + x.qty, 0), others: new Set(list.filter(x => pocketKey(x) !== k).map(pocketKey)).size, key:grpKey(list[0])};
 }
 function locText(loc){
   if(!loc || !loc.s) return 'Senza posto';
@@ -688,7 +689,7 @@ function locText(loc){
 function locLabel(c){ return validLoc(c) ? locText(c.loc) : (placeable(c) ? 'Senza posto' : ''); }
 function conflicts(){
   const out = [];
-  db.storages.forEach(s => occupancy(s.id).forEach((list, i) => { if(new Set(list.map(grpKey)).size > 1) out.push({s, i, list}); }));
+  db.storages.forEach(s => occupancy(s.id).forEach((list, i) => { if(new Set(list.map(pocketKey)).size > 1) out.push({s, i, list}); }));
   return out;
 }
 /* doppie = stessa carta E stesso acquisto (prezzo, lotto, data, fonte): copie comprate in momenti o a prezzi diversi restano separate, così lo storico acquisti resta esatto */
@@ -936,6 +937,17 @@ function renderResults(){
 
 /* ---- stessa carta della stessa espansione (e rarità) in un'unica casella ---- */
 const grpKey = c => [c.game, fold(c.set), fold(c.name), fold(c.rarity)].join('|');
+/* chi può stare nella stessa tasca: stessa carta E stessa "famiglia" di edizione (le prime edizioni non si mescolano con le altre) */
+const is1st = c => c.edition === '1st';
+const pocketKey = c => grpKey(c) + '|' + (is1st(c) ? '1st' : 'x');
+/* tasche già mescolate (prima edizione + non prima della stessa carta): le copie di quella carta escono dall'album e restano da sistemare */
+function fixEditionMix(d){
+  let n = 0; const st = new Map((d.storages || []).filter(x => x.type === 'binder').map(x => [x.id, x]));
+  const by = new Map();
+  d.cards.forEach(c => { if(!placeable(c) || !c.loc || !st.has(c.loc.s) || c.loc.p == null || c.loc.sl == null) return; const k = c.loc.s + ':' + c.loc.p + ':' + c.loc.sl + '|' + grpKey(c); if(!by.has(k)) by.set(k, []); by.get(k).push(c); });
+  by.forEach(list => { if(list.some(is1st) && list.some(c => !is1st(c))) list.forEach(c => { n += c.qty; c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); }); });
+  return n;
+}
 function groupCards(list){
   const m = new Map(), out = [];
   for(const c of list){ const k = grpKey(c); let g = m.get(k); if(!g){ g = {key:k, items:[]}; m.set(k, g); out.push(g); } g.items.push(c); }
@@ -1249,7 +1261,7 @@ async function saveForm(again){
       if(!c.loc.sl || (s.type === 'binder' && !c.loc.p)){ toast('Indica ' + (s.type === 'binder' ? 'pagina e tasca' : 'la posizione') + ', oppure premi “Primo posto libero”.', 'bad'); return; }
       if(!validLoc(c)){ toast(s.type === 'binder' ? `Fuori dal raccoglitore: max pagina ${s.pages}, tasca ${s.perPage}.` : `Fuori dalla scatola: max posizione ${s.capacity}.`, 'bad'); return; }
       if(!s || s.type !== 'binder') c.loc.p = null;
-      const occ = (occupancy(s.id, c.id).get(slotIndex(s, c.loc)) || []).filter(x => grpKey(x) !== grpKey(c));
+      const occ = (occupancy(s.id, c.id).get(slotIndex(s, c.loc)) || []).filter(x => pocketKey(x) !== pocketKey(c));
       if(occ.length && placeable(c)){
         const ok = await confirmBox(`Il posto <b>${esc(locText(c.loc))}</b> è già occupato da <b>${esc(occ[0].name)}</b>. Salvare comunque nella stessa tasca?`, 'Salva comunque');
         if(!ok) return;
@@ -1591,11 +1603,11 @@ function dragEnd(x, y, cancel){
 function moveSlot(s, from, to){
   const occ = occupancy(s.id), src = occ.get(from) || [], dst = occ.get(to) || [];
   if(!src.length) return;
-  const k = grpKey(src[0]), mov = src.filter(x => grpKey(x) === k), fromLoc = indexToLoc(s, from), toLoc = indexToLoc(s, to);
+  const k = pocketKey(src[0]), mov = src.filter(x => pocketKey(x) === k), fromLoc = indexToLoc(s, from), toLoc = indexToLoc(s, to);
   const srcQty = mov.reduce((t, x) => t + x.qty, 0);
   const snap = {}, created = [], removed = [], keep = x => { if(!snap[x.id]) snap[x.id] = {loc:{...x.loc}, qty:x.qty}; };
   let label;
-  if(!dst.length || dst.every(x => grpKey(x) === k)){
+  if(!dst.length || dst.every(x => pocketKey(x) === k)){
     if(pocketRoom(s, toLoc) <= 0){ toast(`Quella tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); return; }
     // copia da spostare: preferisco un acquisto che c'è già nella tasca d'arrivo, così si uniscono
     const pk = x => dupKey({...x, loc:{...toLoc}});
@@ -1660,39 +1672,46 @@ const locKeyOf = c => validLoc(c) ? c.loc.s + ':' + slotIndex(storeById(c.loc.s)
 function canGather(key){
   const own = db.cards.filter(c => placeable(c) && grpKey(c) === key); if(own.length < 2) return false;
   if(own.some(c => !validLoc(c))) return true;
-  const locs = new Set(own.map(locKeyOf)), tot = own.reduce((t, c) => t + c.qty, 0);
-  const min = own.every(c => storeById(c.loc.s).type !== 'binder') ? 1 : Math.ceil(tot / POCKET_MAX);
-  return locs.size > min;
+  if(conflicts().some(x => x.list.some(c => grpKey(c) === key))) return true;
+  return [...new Set(own.map(pocketKey))].some(pk => {
+    const part = own.filter(c => pocketKey(c) === pk), locs = new Set(part.map(locKeyOf)), tot = part.reduce((t, c) => t + c.qty, 0);
+    const min = part.every(c => storeById(c.loc.s).type !== 'binder') ? 1 : Math.ceil(tot / POCKET_MAX);
+    return locs.size > min;
+  });
 }
 function gatherCard(key){
-  const copies = db.cards.filter(c => placeable(c) && grpKey(c) === key);
-  if(!copies.length) return;
-  const game = copies[0].game, q = new Map();
-  copies.filter(validLoc).forEach(c => { const k = locKeyOf(c); q.set(k, (q.get(k) || 0) + c.qty); });
-  let st = null, i0 = -1;
-  if(q.size){
-    const best = [...q.entries()].sort((a, b) => b[1] - a[1] || (storeById(b[0].split(':')[0]).type === 'binder') - (storeById(a[0].split(':')[0]).type === 'binder'))[0][0];
-    st = storeById(best.split(':')[0]); i0 = +best.split(':')[1];
-  } else {
-    for(const s2 of storesFor(game, true).sort((a, b) => (b.type === 'binder') - (a.type === 'binder'))){ const i = firstFree(s2); if(i >= 0){ st = s2; i0 = i; break; } }
-  }
-  if(!st){ toast('Non c\'è un posto libero nei contenitori.', 'bad'); return; }
-  const snap = {}, created = [], removed = [];
-  copies.forEach(c => { snap[c.id] = {loc:{...c.loc}, qty:c.qty}; });
-  const first = copies.filter(c => locKeyOf(c) === st.id + ':' + i0);
-  const order = [...first, ...copies.filter(c => !first.includes(c)).sort((a, b) => COND_KEYS.indexOf(a.cond) - COND_KEYS.indexOf(b.cond))];
-  order.forEach(c => { c.loc = {s:null, p:null, sl:null}; });
-  const cap = capacity(st), okAt = i => { const list = occupancy(st.id).get(i) || []; return list.every(x => grpKey(x) === key) && pocketRoom(st, indexToLoc(st, i)) > 0; };
-  const nextFrom = i => { for(let j = i; j < cap; j++) if(okAt(j)) return j; for(let j = 0; j < i; j++) if(okAt(j)) return j; return -1; };
-  let i = nextFrom(i0), left = 0;
-  const pockets = new Set();
-  for(let c of order){
-    while(c){
-      if(i < 0){ left += c.qty; break; }
-      const r = placeCard(c, indexToLoc(st, i));
-      if(r.full){ i = nextFrom(i + 1); continue; }
-      pockets.add(i);
-      if(r.rest){ created.push(r.rest.id); c = r.rest; i = nextFrom(i + 1); } else c = null;
+  const all = db.cards.filter(c => placeable(c) && grpKey(c) === key);
+  if(!all.length) return;
+  const snap = {}, created = [], removed = [], pockets = new Set(); let left = 0, st = null, firstI = Infinity;
+  all.forEach(c => { snap[c.id] = {loc:{...c.loc}, qty:c.qty}; });
+  // prime edizioni e non prime in tasche separate: una "famiglia" alla volta, prima quella con più copie già sistemate
+  const fams = [...new Set(all.map(pocketKey))].sort((a, b) => all.filter(c => pocketKey(c) === b && validLoc(c)).reduce((t, c) => t + c.qty, 0) - all.filter(c => pocketKey(c) === a && validLoc(c)).reduce((t, c) => t + c.qty, 0));
+  const orig = c => snap[c.id].loc;
+  all.forEach(c => { c.loc = {s:null, p:null, sl:null}; });
+  for(const pk of fams){
+    const copies = all.filter(c => pocketKey(c) === pk), q = new Map();
+    copies.filter(c => orig(c).s).forEach(c => { const o = orig(c), s2 = storeById(o.s); if(!s2) return; const k = s2.id + ':' + slotIndex(s2, o); q.set(k, (q.get(k) || 0) + c.qty); });
+    let fs = null, i0 = -1;
+    const free = (s2, i) => { const list = occupancy(s2.id).get(i) || []; return list.every(x => pocketKey(x) === pk) && pocketRoom(s2, indexToLoc(s2, i)) > 0; };
+    for(const [k] of [...q.entries()].sort((a, b) => b[1] - a[1] || (storeById(b[0].split(':')[0]).type === 'binder') - (storeById(a[0].split(':')[0]).type === 'binder'))){
+      const s2 = storeById(k.split(':')[0]), i = +k.split(':')[1]; if(free(s2, i)){ fs = s2; i0 = i; break; }
+    }
+    if(!fs){ const pref = st ? [st, ...storesFor(copies[0].game, true).filter(x => x !== st)] : storesFor(copies[0].game, true).sort((a, b) => (b.type === 'binder') - (a.type === 'binder'));
+      for(const s2 of pref){ const from = s2 === st && firstI < Infinity ? firstI : 0; let found = -1; const cap = capacity(s2); for(let j = from; j < cap && found < 0; j++) if(free(s2, j)) found = j; for(let j = 0; j < from && found < 0; j++) if(free(s2, j)) found = j; if(found >= 0){ fs = s2; i0 = found; break; } } }
+    if(!fs){ left += copies.reduce((t, c) => t + c.qty, 0); continue; }
+    if(!st){ st = fs; }
+    const cap = capacity(fs), nextFrom = i => { for(let j = i; j < cap; j++) if(free(fs, j)) return j; for(let j = 0; j < i; j++) if(free(fs, j)) return j; return -1; };
+    const first = copies.filter(c => { const o = orig(c); return o.s === fs.id && slotIndex(fs, o) === i0; });
+    const order = [...first, ...copies.filter(c => !first.includes(c)).sort((a, b) => COND_KEYS.indexOf(a.cond) - COND_KEYS.indexOf(b.cond))];
+    let i = nextFrom(i0);
+    for(let c of order){
+      while(c){
+        if(i < 0){ left += c.qty; break; }
+        const r = placeCard(c, indexToLoc(fs, i));
+        if(r.full){ i = nextFrom(i + 1); continue; }
+        if(fs === st){ pockets.add(i); firstI = Math.min(firstI, i); } else pockets.add(fs.id + ':' + i);
+        if(r.rest){ created.push(r.rest.id); c = r.rest; i = nextFrom(i + 1); } else c = null;
+      }
     }
   }
   // stessa tasca e stesso acquisto: una voce sola
@@ -1706,12 +1725,13 @@ function gatherCard(key){
     db.sales.forEach(x => { if(x.cardId === c.id) x.cardId = keep.id; });
     db.cards = db.cards.filter(y => y !== c);
   });
-  const name = copies[0].name, tot = copies.reduce((t, c) => t + (snap[c.id] ? snap[c.id].qty : c.qty), 0);
-  const label = `${name}: ${plural(tot - left, 'copia riunita', 'copie riunite')} in ${plural(pockets.size, 'tasca', 'tasche')}${left ? ` · ${left} senza posto (contenitore pieno)` : ''}`;
+  if(!st){ toast('Non c\'è un posto libero nei contenitori.', 'bad'); Object.entries(snap).forEach(([id, v]) => { const c = db.cards.find(x => x.id === id); if(c) c.loc = {...v.loc}; }); return; }
+  const name = all[0].name, tot = all.reduce((t, c) => t + snap[c.id].qty, 0);
+  const label = `${name}: ${plural(tot - left, 'copia riunita', 'copie riunite')} in ${plural(pockets.size, 'tasca', 'tasche')}${fams.length > 1 ? ' (prime edizioni a parte)' : ''}${left ? ` · ${left} senza posto (contenitore pieno)` : ''}`;
   ui.lastMove = {s:st.id, snap, created, removed, label};
   save(); closeAll();
-  ui.store.id = st.id; if(st.type === 'binder') ui.store.page = indexToLoc(st, Math.min(...pockets)).p;
-  const h = db.cards.find(c => placeable(c) && grpKey(c) === key && validLoc(c));
+  ui.store.id = st.id; if(st.type === 'binder' && firstI < Infinity) ui.store.page = indexToLoc(st, firstI).p;
+  const h = db.cards.find(c => placeable(c) && grpKey(c) === key && validLoc(c) && c.loc.s === st.id);
   ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = h ? h.id : null; $('#view').innerHTML = viewStore(); ui.highlight = null;
   setTimeout(() => { const e = $('.slot.hl') || $('#dbinder'); if(e) e.scrollIntoView({block:'center', behavior:'smooth'}); }, 50);
   toast(label, 'ok', 4500);
@@ -1758,7 +1778,7 @@ function computePlan(mode){
   const take = (l, q) => { const t = storeById(l.s), k = l.s + ':' + slotIndex(t, l); used.set(k, (used.get(k) || 0) + q); };
   for(const c of scope){
     const cands = [...targets.filter(t => t.game === c.game), ...targets.filter(t => !t.game)];
-    const g = grpKey(c); let left = c.qty, k = 0;
+    const g = pocketKey(c); let left = c.qty, k = 0;
     while(left > 0){
       let placed = twins.has(g) && roomAt(twins.get(g)) > 0 ? {...twins.get(g)} : null;
       if(!placed){ for(const t of cands){ placed = nextSlot(t, c); if(placed) break; } if(placed) twins.set(g, placed); }
@@ -2838,6 +2858,7 @@ async function syncPull(initial){
 }
 function adoptRemote(remote, v){
   db = remote;
+  const fx = fixEditionMix(db);
   if(!db.settings.sale) db.settings.sale = defaultSaleSettings();
   applySettings();
   sync.version = v; sync.dirty = false; syncSaveMeta();
@@ -2845,6 +2866,7 @@ function adoptRemote(remote, v){
   ui.plan = null; ui.sel.clear();
   if(ui.store.id && !storeById(ui.store.id)) ui.store.id = null;
   if(!modals.length) render();
+  if(fx){ markDirty(); toast(`${plural(fx, 'copia tolta', 'copie tolte')} dall'album: prime edizioni e non prime erano nella stessa tasca. Sono in archivio senza posto: usa “📍 Riunisci”.`, 'warn', 8000); }
 }
 async function syncPush(){
   clearTimeout(sync.timer); sync.timer = null;
@@ -3645,8 +3667,8 @@ document.addEventListener('click', async e => {
     case 'undo': if(await confirmBox('Ripristinare le posizioni di prima dell\'ultimo riordino?', 'Ripristina')) undoPlan(); break;
     case 'merge': { const g = duplicates().find(x => dupKey(x[0]) === el.dataset.k); if(g){ mergeGroup(g); ui.plan = null; save(); render(); toast('Voci unite', 'ok'); } break; }
     case 'mergeAll': { const gs = duplicates(); if(await confirmBox(`Unire ${plural(gs.length, 'gruppo', 'gruppi')} di voci doppie?`, 'Unisci')){ gs.forEach(mergeGroup); ui.plan = null; save(); render(); toast('Voci unite', 'ok'); } break; }
-    case 'fixConf': { const s = storeById(el.dataset.s); if(!s) break; const all = occupancy(s.id).get(+el.dataset.i) || []; const k0 = all.length ? grpKey(all[0]) : ''; const list = all.filter(c => grpKey(c) !== k0); let moved = 0, failed = 0; const went = new Map();
-      for(const c of list){ let placed = false; const g = grpKey(c);
+    case 'fixConf': { const s = storeById(el.dataset.s); if(!s) break; const all = occupancy(s.id).get(+el.dataset.i) || []; const k0 = all.length ? pocketKey(all[0]) : ''; const list = all.filter(c => pocketKey(c) !== k0); let moved = 0, failed = 0; const went = new Map();
+      for(const c of list){ let placed = false; const g = pocketKey(c);
         if(went.has(g) && !placeCard(c, went.get(g)).full){ placed = true; moved++; }
         else for(const st of [s, ...storesFor(c.game, true).filter(x => x !== s)]){ const i = firstFree(st, c.id); if(i >= 0){ const r = placeCard(c, indexToLoc(st, i)); if(r.full) continue; went.set(g, {...c.loc}); placed = true; moved++; break; } }
         if(!placed){ c.loc = {s:null, p:null, sl:null}; failed++; } }
