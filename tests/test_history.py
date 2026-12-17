@@ -23,7 +23,9 @@ with sync_playwright() as p:
         h = ev("(()=>{const h=cardHistory(grpKey(db.cards.find(c=>c.id===_a))); return {avail:h.avail, bought:h.bought, sold:h.sold, buys:h.buys.length, sales:h.sales.length, avgBuy:h.avgBuy, avgSell:h.avgSell, income:h.income, margin:h.margin, noCost:h.noCost}})()")
         print('   ', h)
         check(h == {'avail':3,'bought':6,'sold':4,'buys':2,'sales':3,'avgBuy':2,'avgSell':4.25,'income':17.3,'margin':6.5,'noCost':1}, f'{tag}: totals for all versions incl. deleted-card sale')
-        ev("showCard(_a)"); pg.wait_for_timeout(200)
+        ev("ui.cardTab='info'; showCard(_a)"); pg.wait_for_timeout(200)
+        check(not pg.is_visible('.mwrap .hist'), f'{tag}: history behind its tab')
+        pg.click('.mwrap [data-act=cdTab][data-t=hist]'); pg.wait_for_timeout(100)
         t = pg.inner_text('.mwrap .hist')
         for s in ['Storico della carta','tutte le 2 versioni','Comprate','Acquisti · 6 copie','Vendite · 4 copie','Lotto Fiera (50,00 € il lotto)','da Cardmarket','mario88 · Consegnato','sul lotto','costo ?','+6,50 €','commissioni e spedizione −1,50 €','netto 10,50 €']:
             check(s.lower() in t.replace('\u00a0',' ').lower(), f'{tag}: shows "{s}"')
