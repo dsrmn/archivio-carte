@@ -120,7 +120,7 @@ def run(viewport, tag):
         page.fill('#sb_email', 'x@y.it'); page.fill('#sb_pw', 'wrong'); page.click('#sb_go')
         page.wait_for_selector('#sb_msg:has-text("non corrette")')
         check(True, f'{tag}: wrong password message')
-        page.fill('#sb_pw', 'good'); page.click('#sb_go')
+        page.fill('#sb_pw', 'good'); page.click('#sb_go'); page.wait_for_timeout(400); page.click('.mwrap button:has-text("Caricalo in questo account")') if page.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
         page.wait_for_timeout(200)
         check(page.evaluate("!!sbSession && !localStorage.getItem('dsrArchive.sb').includes('good')"), f'{tag}: logged in, password not stored')
         page.click('#f_sbtn')

@@ -81,7 +81,7 @@ with sync_playwright() as p:
     ctx2 = b.new_context(viewport={'width':1280,'height':850}); ctx2.route('**/*', router)
     o = ctx2.new_page(); o.set_default_timeout(8000); o.on('pageerror', lambda e: errs.append(str(e)))
     o.goto(APP); o.click('text=Carica dati di esempio')
-    o.click('[data-act=sbLoginOpen] >> nth=0'); o.fill('#sb_email', 'x@y.it'); o.fill('#sb_pw', 'good'); o.click('#sb_go')
+    o.click('[data-act=sbLoginOpen] >> nth=0'); o.fill('#sb_email', 'x@y.it'); o.fill('#sb_pw', 'good'); o.click('#sb_go'); o.wait_for_timeout(400); o.click('.mwrap button:has-text("Caricalo in questo account")') if o.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
     o.wait_for_function("sync.status==='ok' && V.loaded")
     o.click('#tabs button[data-v=home]')
     check('nuova richiesta dalla vetrina' in o.inner_text('#view'), 'owner: home alert for new request')

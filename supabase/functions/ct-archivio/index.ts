@@ -29,6 +29,8 @@ Deno.serve(async (req) => {
     if (runKey) { if (k && k.key === runKey) userId = k.user_id; }
     else { const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""); const { data } = await db.auth.getUser(jwt); userId = data?.user?.id ?? ""; }
     if (!userId) return json({ error: "Accesso negato." }, 401);
+    // il token CardTrader è del proprietario: gli altri account non possono usarlo
+    if (!k || k.user_id !== userId) return json({ error: "CardTrader è collegato solo all'account del proprietario: questo account non può usarlo." }, 403);
     if (k?.since && k.user_id === userId) since = Math.max(since, new Date(k.since).getTime());
 
     const ct = async (path: string) => {
@@ -67,3 +69,4 @@ Deno.serve(async (req) => {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }
 });
+
