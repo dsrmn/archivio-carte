@@ -1579,9 +1579,10 @@ function dragMove(x, y){
   if(!DRAG.on) return;
   DRAG.ghost.style.transform = `translate(${x - DRAG.dx}px, ${y - DRAG.dy}px) rotate(-3deg) scale(1.05)`;
   const t = dragSlotAt(x, y);
-  if(DRAG.out){ const r = DRAG.out.getBoundingClientRect(); DRAG.out.classList.toggle('on', x >= r.left && x <= r.right && y >= r.top && y <= r.bottom); }
-  if(DRAG.over && DRAG.over !== t) DRAG.over.classList.remove('dover');
-  DRAG.over = t && +t.dataset.i !== DRAG.from ? t : null;
+  let onOut = false;
+  if(DRAG.out){ const r = DRAG.out.getBoundingClientRect(); onOut = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; DRAG.out.classList.toggle('on', onOut); }
+  if(DRAG.over && (DRAG.over !== t || onOut)) DRAG.over.classList.remove('dover');
+  DRAG.over = t && !onOut && +t.dataset.i !== DRAG.from ? t : null;
   if(DRAG.over) DRAG.over.classList.add('dover');
   // girare pagina tenendo la carta sopra le frecce
   const el = document.elementFromPoint(x, y), pg = el && el.closest('[data-act=pg]:not([disabled])');
