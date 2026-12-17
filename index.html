@@ -320,6 +320,9 @@ body.dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .lotact{display:flex;gap:6px}
 .lpick{grid-template-columns:42px minmax(0,1fr) auto !important;cursor:pointer}.lpick.on{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
 @media (max-width:600px){.lrowx{grid-template-columns:38px minmax(0,1fr) auto !important}.lrowx .lotact{grid-column:2 / -1;justify-content:flex-end}}
+#dropOut{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + var(--safe-b));z-index:999;padding:14px 22px;border-radius:14px;border:2px dashed var(--warn);background:rgba(20,16,8,.92);color:var(--warn);font-weight:800;pointer-events:none;white-space:nowrap}
+#dropOut.on{background:var(--warn);color:#111;border-style:solid}
+@media (min-width:821px){#dropOut{bottom:24px}}
 /* ---- telefono: correzioni d'uso ---- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (max-width:820px){
@@ -992,7 +995,7 @@ function grpView(key){
   const c = items[0], gm = GAMES[c.game], i = grpInfo(own.length ? own : items);
   const row = x => `<div class="srow" style="--g:${gm.color};grid-template-columns:minmax(0,1fr) auto" data-act="card" data-id="${esc(x.id)}"><div style="min-width:0"><div class="nm">${x.qty}× ${chips(x).replace('<div class="chips">', '<span class="chips" style="display:inline-flex">').replace(/<\/div>$/, '</span>')}</div>
     <div class="st">${esc(locLabel(x) || STATUS[x.status])}${x.lot && lotById(x.lot) ? ' · 📦 ' + esc(lotById(x.lot).desc) : x.buy != null ? ' · pagata ' + money(x.buy) : ''}${x.buyDate ? ' · ' + fmtD(x.buyDate) : ''}</div></div>
-    <div class="amt">${x.sell != null ? money(x.sell) + (x.plat ? `<div class="small dim">${esc(x.plat)}</div>` : '') : ''}</div></div>`;
+    <div class="amt">${x.sell != null ? money(x.sell) + (x.plat ? `<div class="small dim">${esc(x.plat)}</div>` : '') : ''}${placeable(x) && validLoc(x) ? `<button class="btn sm icon" data-act="unplaceOne" data-id="${esc(x.id)}" title="Togli 1 copia dall'album" aria-label="Togli 1 copia dall'album" style="margin-top:4px">⤓</button>` : ''}</div></div>`;
   const w = openModal(`<div class="mh"><span class="chip" style="color:${gm.color};border-color:${gm.color}">${gm.short}</span><h2>${esc(c.name)}</h2><button class="x" data-act="close">×</button></div>
   <div class="mb"><div class="detail" style="--g:${gm.color}"><div>${art(i.rep0)}</div><div class="stack">
     <div><div class="mut">${setLine(c)}</div><div style="margin-top:6px"><b style="font-size:20px">${plural(i.qty, 'copia', 'copie')}</b> <span class="mut">in ${plural(own.length, 'versione', 'versioni')}</span></div></div>
@@ -1062,7 +1065,7 @@ function showCard(id){
       ${cardHistoryHtml(grpKey(c), c.id)}
       <div class="row">
         <a class="btn" href="${esc(cmUrl(c))}" target="_blank" rel="noopener noreferrer">Apri su Cardmarket ↗</a>
-        ${validLoc(c) ? `<button class="btn" data-act="showInStore" data-id="${esc(c.id)}">📍 Mostra nel contenitore</button>` : (placeable(c) && db.storages.length ? `<button class="btn" data-act="autoPlace" data-id="${esc(c.id)}">📦 Dai un posto</button>` : '')}
+        ${validLoc(c) ? `<button class="btn" data-act="showInStore" data-id="${esc(c.id)}">📍 Mostra nel contenitore</button><button class="btn" data-act="unplaceAsk" data-id="${esc(c.id)}">⤓ Togli dall'album</button>` : (placeable(c) && db.storages.length ? `<button class="btn" data-act="autoPlace" data-id="${esc(c.id)}">📦 Dai un posto</button>` : '')}
       </div>
     </div></div></div>
   <div class="mf"><button class="btn danger" data-act="del" data-id="${esc(c.id)}">Elimina</button><span class="spacer"></span><button class="btn" data-act="dupCard" data-id="${esc(c.id)}">Duplica</button>${placeable(c) && canGather(grpKey(c)) ? `<button class="btn" data-act="gather" data-k="${esc(grpKey(c))}" title="Metti tutte le copie di questa carta nella stessa tasca">📍 Riunisci</button>` : ''}${placeable(c) ? `<button class="btn" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button>` : ''}<button class="btn pri" data-act="edit" data-id="${esc(c.id)}">Modifica</button></div>`;
@@ -1568,6 +1571,7 @@ function dragStart(slot, x, y){
   g.className = 'slot full dghost'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
   document.body.appendChild(g); DRAG.ghost = g; DRAG.dx = x - r.left; DRAG.dy = y - r.top;
   slot.classList.add('dsrc'); document.body.classList.add('dragging');
+  const z = document.createElement('div'); z.id = 'dropOut'; z.textContent = '⤓ Togli dall\'album'; document.body.appendChild(z); DRAG.out = z;
   if(navigator.vibrate) try{ navigator.vibrate(15); }catch(e){}
   dragMove(x, y);
 }
@@ -1575,8 +1579,10 @@ function dragMove(x, y){
   if(!DRAG.on) return;
   DRAG.ghost.style.transform = `translate(${x - DRAG.dx}px, ${y - DRAG.dy}px) rotate(-3deg) scale(1.05)`;
   const t = dragSlotAt(x, y);
-  if(DRAG.over && DRAG.over !== t) DRAG.over.classList.remove('dover');
-  DRAG.over = t && +t.dataset.i !== DRAG.from ? t : null;
+  let onOut = false;
+  if(DRAG.out){ const r = DRAG.out.getBoundingClientRect(); onOut = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; DRAG.out.classList.toggle('on', onOut); }
+  if(DRAG.over && (DRAG.over !== t || onOut)) DRAG.over.classList.remove('dover');
+  DRAG.over = t && !onOut && +t.dataset.i !== DRAG.from ? t : null;
   if(DRAG.over) DRAG.over.classList.add('dover');
   // girare pagina tenendo la carta sopra le frecce
   const el = document.elementFromPoint(x, y), pg = el && el.closest('[data-act=pg]:not([disabled])');
@@ -1591,10 +1597,13 @@ function dragEnd(x, y, cancel){
   clearTimeout(DRAG.t); DRAG.t = null; if(DRAG.flip){ clearTimeout(DRAG.flip); DRAG.flip = null; }
   if(!DRAG.on) return false;
   const t = cancel ? null : dragSlotAt(x, y), s = storeById(DRAG.s), from = DRAG.from;
+  const out = !cancel && DRAG.out && DRAG.out.classList.contains('on');
+  if(DRAG.out){ DRAG.out.remove(); DRAG.out = null; }
   DRAG.on = false; if(DRAG.ghost) DRAG.ghost.remove(); DRAG.ghost = null; document.body.classList.remove('dragging');
   $$('.dsrc,.dover').forEach(e => e.classList.remove('dsrc', 'dover'));
   if(DRAG.hold){ DRAG.hold.remove(); DRAG.hold = null; } DRAG.srcEl = null;
   DRAG.blockClick = DRAG.touch ? 0 : Date.now();
+  if(out && s){ const list = (occupancy(s.id).get(from) || []), k = list.length ? pocketKey(list[0]) : '', mine = list.filter(c => pocketKey(c) === k); const c = mine[mine.length - 1]; if(c){ DRAG.blockClick = 0; unplaceCopies(c, 1); } return true; }
   if(t && s && +t.dataset.i !== from) moveSlot(s, from, +t.dataset.i);
   return true;
 }
@@ -1735,6 +1744,34 @@ function gatherCard(key){
   ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = h ? h.id : null; $('#view').innerHTML = viewStore(); ui.highlight = null;
   setTimeout(() => { const e = $('.slot.hl') || $('#dbinder'); if(e) e.scrollIntoView({block:'center', behavior:'smooth'}); }, 50);
   toast(label, 'ok', 4500);
+}
+
+
+/* ---- togliere copie dall'album: la copia resta in archivio "senza posto" (unita a una voce uguale già senza posto) ---- */
+function unplaceCopies(c, n){
+  if(!c || !validLoc(c) || n < 1) return;
+  const s = storeById(c.loc.s), from = locText(c.loc), snap = {}, created = [], removed = [];
+  snap[c.id] = {loc:{...c.loc}, qty:c.qty};
+  let x;
+  if(n >= c.qty){ x = c; c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); n = c.qty; }
+  else { x = splitCard(c, c.qty - n); created.push(x.id); }
+  const twin = db.cards.find(y => y !== x && placeable(y) && !validLoc(y) && dupKey(y) === dupKey(x));
+  if(twin){
+    snap[twin.id] = {loc:{...twin.loc}, qty:twin.qty}; twin.qty += x.qty; twin.updated = Date.now();
+    if(created.includes(x.id)) created.splice(created.indexOf(x.id), 1); else removed.push({...x, loc:{...snap[x.id].loc}, qty:snap[x.id].qty});
+    db.sales.forEach(z => { if(z.cardId === x.id) z.cardId = twin.id; });
+    db.cards = db.cards.filter(y => y !== x);
+  }
+  const label = n === 1 ? `1 copia di ${c.name} tolta dall'album (${from}): ora è senza posto` : `${n} copie di ${c.name} tolte dall'album (${from}): ora sono senza posto`;
+  ui.lastMove = {s: s ? s.id : null, snap, created, removed, label};
+  save(); render(); toast(label, 'ok', 4500);
+}
+async function unplaceAsk(id){
+  const c = db.cards.find(x => x.id === id); if(!c || !validLoc(c)) return;
+  if(c.qty === 1){ closeAll(); unplaceCopies(c, 1); return; }
+  const v = await choiceBox(`<b>${esc(c.name)}</b> · ${esc(locText(c.loc))}: quante copie togli dall'album? Restano in archivio senza posto.`, [{label:`Tutte e ${c.qty}`, val:'all'}, {label:'Solo 1 copia', val:'one', cls:'pri'}]);
+  if(!v) return;
+  closeAll(); unplaceCopies(c, v === 'all' ? c.qty : 1);
 }
 
 /* ============ RIORDINO ============ */
@@ -3654,6 +3691,8 @@ document.addEventListener('click', async e => {
     case 'pg': ui.store.page += +el.dataset.d; render(); break;
     case 'moveUndo': moveUndo(); break;
     case 'gather': gatherCard(el.dataset.k); break;
+    case 'unplaceAsk': unplaceAsk(id); break;
+    case 'unplaceOne': { e.stopPropagation(); const c = db.cards.find(x => x.id === id); if(!c) break; const k = topModal() && topModal()._grpKey; unplaceCopies(c, 1); if(k && modals.length){ closeModal(); grpView(k); } break; }
     case 'bpg': ui.store.boxPage += +el.dataset.d; render(); break;
     case 'slotEmpty': slotEmptyMenu(+el.dataset.i); break;
     case 'addAt': { const s = storeById(ui.store.id); if(!s) break; const l = indexToLoc(s, +el.dataset.i); closeModal(); formCard(null, {loc:l}); break; }
