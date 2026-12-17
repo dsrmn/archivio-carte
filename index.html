@@ -238,6 +238,7 @@ textarea{resize:vertical;min-height:70px}
 .tbl tr.click{cursor:pointer}.tbl tr.click:hover td{background:var(--panel2)}
 .tbl tr.empty td{color:var(--dim)}
 .pos{color:var(--ok)}.neg{color:var(--bad)}
+.lbal{display:inline-block;font-size:.88em;font-weight:800;padding:0 6px;border-radius:999px;white-space:nowrap;vertical-align:baseline;background:var(--panel2)}.lbal.pos{background:rgba(52,211,153,.14)}.lbal.neg{background:rgba(255,84,104,.14)}.lbal.zero{color:var(--mut)}
 .bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:130px;padding:10px 4px 0;border-bottom:1px solid var(--line2);position:relative}
 .bars .b{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer}
 .bars .b i{display:block;border-radius:5px 5px 0 0;background:linear-gradient(180deg,var(--ok),#1a8f5a);min-height:2px}
@@ -511,6 +512,11 @@ function vDate(v){ v = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNa
 function fmtD(v){ if(!v) return '—'; const [y, m, d] = v.split('-'); return `${d}/${m}/${y}`; }
 const r2 = n => Math.round((+n || 0) * 100) / 100;
 function moneyS(n){ const v = r2(n); return (v > 0 ? '+' : '') + money(v); }
+/* saldo dei lotti accanto al nome (calcolato una volta per disegno) */
+let LOTBAL = null;
+function lotBal(id){ if(!LOTBAL) LOTBAL = new Map(); if(!LOTBAL.has(id)){ const l = lotById(id); LOTBAL.set(id, l ? lotStats(l).bal : null); } return LOTBAL.get(id); }
+function lotBalTag(id){ const b = lotBal(id); return b == null ? '' : ` <span class="lbal ${cls(b) || 'zero'}" title="saldo del lotto">${moneyS(b)}</span>`; }
+function lotBalTxt(id){ const b = lotBal(id); return b == null ? '' : ` · saldo ${moneyS(b)}`; }
 
 /* ============ UTILITY ============ */
 const $ = (s, r=document) => r.querySelector(s);
@@ -633,7 +639,7 @@ function applySettings(){
     if(Array.isArray(o.targets)) ui.org.targets = o.targets.filter(x => typeof x === 'string');
   }
 }
-function save(){ saveLocal(); markDirty(); }
+function save(){ LOTBAL = null; saveLocal(); markDirty(); }
 function saveLocal(){
   db.settings.sort = ui.sort; db.settings.mode = ui.mode; db.settings.group = ui.group;
   const o = ui.org; db.settings.org = {game:o.game, coll:o.coll, sale:o.sale, unplaced:o.unplaced, others:o.others, newPage:o.newPage, keys:o.keys, targets:o.targets};
@@ -784,7 +790,7 @@ function setLine(c){ return [c.set, c.code, c.rarity].filter(Boolean).map(esc).j
 
 function fitPlaceholder(){ const q = document.querySelector('#q'); if(q && q.dataset.short){ q._long = q._long || q.placeholder; q.placeholder = innerWidth < 500 ? q.dataset.short : q._long; } }
 addEventListener('resize', fitPlaceholder);
-function render(){ fitPlaceholder();
+function render(){ LOTBAL = null; fitPlaceholder();
   try{ renderInner(); }
   catch(err){ console.error(err); $('#view').innerHTML = `<div class="alert bad">Si è verificato un errore di visualizzazione. I dati sono salvi: prova a ricaricare la pagina.<br><span class="small mono">${esc(err && err.message)}</span></div>`; }
 }
@@ -901,7 +907,7 @@ function viewArch(){
     <label>Foil</label><select data-f="foil">${opts([['','Tutte'],['1','Solo foil'],['0','Solo non foil']], f.foil)}</select>
     <label>Edizione</label><select data-f="ed">${opts([['','Tutte'],['1st','1ª Edizione'],['unl','Unlimited'],['ltd','Limited']], f.ed)}</select>
     <label>In vendita su</label><select data-f="plat">${opts([['','Tutte'], ...SS().platforms.map(p => [p.name, p.name])], f.plat)}</select>
-    <label>Lotto</label><select data-f="lot">${opts([['','Tutti'], ...db.lots.map(l => [l.id, l.desc])], f.lot)}</select>
+    <label>Lotto</label><select data-f="lot">${opts([['','Tutti'], ...db.lots.map(l => [l.id, l.desc + lotBalTxt(l.id)])], f.lot)}</select>
     <label>Posizione</label><select data-f="loc">${opts([['','Ovunque'],['none','Senza posto'], ...db.storages.map(s => [s.id, s.name])], f.loc)}</select>
   </aside>
   <section>
@@ -1022,7 +1028,7 @@ function grpView(key){
   const own = items.filter(placeable).sort(multiCmp(['cond', 'lang'])), other = items.filter(c => !placeable(c));
   const c = items[0], gm = GAMES[c.game], i = grpInfo(own.length ? own : items);
   const row = x => `<div class="srow" style="--g:${gm.color};grid-template-columns:minmax(0,1fr) auto" data-act="card" data-id="${esc(x.id)}"><div style="min-width:0"><div class="nm">${x.qty}× ${chips(x).replace('<div class="chips">', '<span class="chips" style="display:inline-flex">').replace(/<\/div>$/, '</span>')}</div>
-    <div class="st">${esc(locLabel(x) || STATUS[x.status])}${x.lot && lotById(x.lot) ? ' · 📦 ' + esc(lotById(x.lot).desc) : x.buy != null ? ' · pagata ' + money(x.buy) : ''}${x.buyDate ? ' · ' + fmtD(x.buyDate) : ''}</div></div>
+    <div class="st">${esc(locLabel(x) || STATUS[x.status])}${x.lot && lotById(x.lot) ? ' · 📦 ' + esc(lotById(x.lot).desc) + lotBalTag(x.lot) : x.buy != null ? ' · pagata ' + money(x.buy) : ''}${x.buyDate ? ' · ' + fmtD(x.buyDate) : ''}</div></div>
     <div class="amt">${x.sell != null ? money(x.sell) + (x.plat ? `<div class="small dim">${esc(x.plat)}</div>` : '') : ''}${placeable(x) && validLoc(x) ? `<button class="btn sm icon" data-act="unplaceOne" data-id="${esc(x.id)}" title="Togli 1 copia dall'album" aria-label="Togli 1 copia dall'album" style="margin-top:4px">⤓</button>` : ''}</div></div>`;
   const w = openModal(`<div class="mh"><span class="chip" style="color:${gm.color};border-color:${gm.color}">${gm.short}</span><h2>${esc(c.name)}</h2><button class="x" data-act="close">×</button></div>
   <div class="mb"><div class="detail" style="--g:${gm.color}"><div>${art(i.rep0)}</div><div class="stack">
@@ -1090,7 +1096,7 @@ function showCard(id){
           ${tile('Prezzo richiesto', c.sell != null ? money(c.sell) : '<span class="dim">—</span>', c.sell != null ? (c.plat ? 'su ' + esc(c.plat) : 'piattaforma non indicata') : (placeable(c) ? 'non ancora in vendita' : ''))}
           ${tile('Pagata', l ? 'Lotto' : c.buy != null ? money(c.buy) : '<span class="dim">—</span>', l ? `📦 ${esc(l.desc)}` : c.buy != null && c.qty > 1 ? `cad. · ${money(r2(c.buy * c.qty))} in tutto` : (c.buyDate ? fmtD(c.buyDate) : 'non indicato'), l ? `data-act="lotOpen" data-id="${esc(l.id)}"` : '')}
           ${tile('Posizione', validLoc(c) ? esc(storeById(c.loc.s).name) : (placeable(c) ? '<span style="color:var(--warn)">Senza posto</span>' : '<span class="dim">—</span>'), validLoc(c) ? esc(locText(c.loc).split(' · ').slice(1).join(' · ')) : (placeable(c) && db.storages.length ? 'tocca per dargli un posto' : ''), validLoc(c) ? `data-act="showInStore" data-id="${esc(c.id)}"` : (placeable(c) && db.storages.length ? `data-act="autoPlace" data-id="${esc(c.id)}"` : ''))}
-          ${tile('Guadagno a copia', gain == null ? (l && c.sell != null ? '<span class="dim">sul lotto</span>' : '<span class="dim">—</span>') : `<span class="${cls(gain)}">${moneyS(gain)}</span>`, gain != null ? (fee1 ? `al netto di ${money(fee1)}` : 'senza commissioni') : (c.sell == null ? 'metti un prezzo per vederlo' : l ? 'conta sul saldo del lotto' : 'manca il prezzo pagato'))}
+          ${l ? tile('Saldo del lotto', `<span class="${cls(lotBal(l.id))}">${moneyS(lotBal(l.id))}</span>`, lotBal(l.id) < 0 ? 'ancora da recuperare' : lotBal(l.id) > 0 ? 'lotto già ripagato' : 'in pari', `data-act="lotOpen" data-id="${esc(l.id)}"`) : tile('Guadagno a copia', gain == null ? (l && c.sell != null ? '<span class="dim">sul lotto</span>' : '<span class="dim">—</span>') : `<span class="${cls(gain)}">${moneyS(gain)}</span>`, gain != null ? (fee1 ? `al netto di ${money(fee1)}` : 'senza commissioni') : (c.sell == null ? 'metti un prezzo per vederlo' : l ? 'conta sul saldo del lotto' : 'manca il prezzo pagato'))}
         </div>
       </div>
     </div>
@@ -1168,7 +1174,7 @@ function cardHistoryHtml(key, focusId){
     return `<div class="srow hrow ${cur && many ? 'cur' : ''}" ${!cur ? `data-act="card" data-id="${esc(c.id)}"` : ''}><div style="min-width:0">
       <div class="nm">${fmtD(b.date)} · ${b.qty}×</div>
       <div class="st"><span class="chips" style="display:inline-flex">${ver(c)}</span></div>
-      <div class="st">${[l ? `📦 ${esc(l.desc)} (${money(l.total)} il lotto)` : '', c.buySrc && !(l && /^lott/i.test(c.buySrc)) ? 'da ' + esc(c.buySrc) : ''].filter(Boolean).join(' · ')}${(l || c.buySrc) && (b.left || b.sold) ? ' · ' : ''}${b.left ? `<span class="pos">${b.left} disp.</span>` : ''}${b.left && b.sold ? ' · ' : ''}${b.sold ? `<span class="dim">${b.sold} vend.</span>` : ''}</div></div>
+      <div class="st">${[l ? `📦 ${esc(l.desc)} (${money(l.total)} il lotto)${lotBalTag(l.id)}` : '', c.buySrc && !(l && /^lott/i.test(c.buySrc)) ? 'da ' + esc(c.buySrc) : ''].filter(Boolean).join(' · ')}${(l || c.buySrc) && (b.left || b.sold) ? ' · ' : ''}${b.left ? `<span class="pos">${b.left} disp.</span>` : ''}${b.left && b.sold ? ' · ' : ''}${b.sold ? `<span class="dim">${b.sold} vend.</span>` : ''}</div></div>
       <div class="amt hpaid">${l ? `<div class="big">Lotto</div><div class="small dim">quota nel lotto</div>` : c.buy != null ? `<div class="big">${money(c.buy)}</div><div class="small dim">${b.qty > 1 ? 'cad. · ' + money(r2(c.buy * b.qty)) + ' in tutto' : 'pagata'}</div>` : `<div class="big dim">—</div><div class="small dim">non indicato</div>`}</div></div>`; };
   const saleRow = x => { const c = x.cardId ? db.cards.find(y => y.id === x.cardId) : null, sn = c || x.snap, o = x.order ? orderById(x.order) : null;
     const extra = r2(x.fee + x.shipOut);
@@ -1177,7 +1183,7 @@ function cardHistoryHtml(key, focusId){
       <div class="st"><span class="chips" style="display:inline-flex">${ver(sn)}</span></div>
       <div class="st">Incasso ${money(saleRev(x))}${x.shipIn ? ` (sped. ${money(x.shipIn)})` : ''}${extra ? ` · commissioni e spedizione −${money(extra)}` : ''} · netto ${money(saleIncome(x))}</div>
       ${o || x.notes ? `<div class="st">${o ? `🧾 ${esc(o.buyer || ('ordine ' + o.platform + ' del ' + fmtD(o.date)))} · ${esc((OSTAT[o.status] || [o.status])[0])}` : ''}${o && x.notes ? ' · ' : ''}${x.notes ? esc(x.notes) : ''}</div>` : ''}</div>
-      <div class="amt">${x.lot ? '<div class="small dim">sul lotto</div>' : x.cost == null ? '<div class="small dim">costo ?</div>' : `<div class="${cls(saleNet(x))}">${moneyS(saleNet(x))}</div><div class="small dim">margine</div>`}</div></div>`; };
+      <div class="amt">${x.lot ? `<div class="small dim">sul lotto</div>${lotBal(x.lot) != null ? `<div class="small">${lotBalTag(x.lot)}</div>` : ''}` : x.cost == null ? '<div class="small dim">costo ?</div>' : `<div class="${cls(saleNet(x))}">${moneyS(saleNet(x))}</div><div class="small dim">margine</div>`}</div></div>`; };
   return `<div class="hist">
     <h3>Storico della carta${many ? ` <span class="mut small">· tutte le ${h.entries.length} versioni</span>` : ''}</h3>
     <div class="hkv">${kv('Disponibili', h.avail)}${kv('Comprate', h.bought)}${kv('Vendute', h.sold)}${kv('Acquisto medio', money(h.avgBuy))}${kv('Vendita media', money(h.avgSell))}
@@ -1218,7 +1224,7 @@ function formCard(c, preset){
     <div class="f2"><label>Comprata da</label><input type="text" id="f_bsrc" list="dl_src" value="${esc(d.buySrc)}" maxlength="60" placeholder="es. Cardmarket, negozio…"></div>
     <div class="f m3"><label>Prezzo richiesto (€ cad.)</label><input type="text" inputmode="decimal" id="f_sell" value="${d.sell == null ? '' : String(d.sell).replace('.', ',')}" placeholder="0,00"></div>
     <div class="f m3" id="f_platbox"><label>In vendita su</label><select id="f_plat">${platOpts(d.plat, true)}</select></div>
-    <div class="f6"><label>Lotto</label><div class="row" style="flex-wrap:nowrap"><select id="f_lot">${opts([['', 'Acquisto singolo (non da lotto)'], ...db.lots.slice().sort((a, b) => b.date.localeCompare(a.date)).map(l => [l.id, `${l.desc} · ${fmtD(l.date)} · ${money(l.total)}`])], d.lot || '')}</select><button type="button" class="btn sm" data-act="lotNewInline">＋ Lotto</button></div></div>
+    <div class="f6"><label>Lotto</label><div class="row" style="flex-wrap:nowrap"><select id="f_lot">${opts([['', 'Acquisto singolo (non da lotto)'], ...db.lots.slice().sort((a, b) => b.date.localeCompare(a.date)).map(l => [l.id, `${l.desc} · ${fmtD(l.date)} · ${money(l.total)}${lotBalTxt(l.id)}`])], d.lot || '')}</select><button type="button" class="btn sm" data-act="lotNewInline">＋ Lotto</button></div></div>
     <div class="f6 small" id="f_sellhint" style="margin-top:-4px"></div>
     <div class="f6" id="f_locbox"><label>Dove si trova</label>
       <div class="row" style="flex-wrap:nowrap"><select id="f_store" style="flex:2">${opts(storeOpts, d.loc.s && storeById(d.loc.s) ? d.loc.s : '')}</select>
@@ -2515,7 +2521,7 @@ function viewStale(){
     <div class="stat" style="--c:var(--ac2)"><b>${money(capital)}</b><span>Capitale fermo (quanto le hai pagate, singole)</span></div>
     <div class="stat" style="--c:var(--ok)"><b>${est ? '≈ ' + money(est) : '—'}</b><span>Valore stimato (prezzo richiesto o tuo prezzo medio di vendita)</span></div></div>
   ${list.length ? `<div class="list">${list.slice(0, 300).map(({c, bd, days, est: e, cost}) => `<div class="srow" style="--g:${GAMES[c.game].color};grid-template-columns:34px minmax(0,1fr) auto" data-act="card" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${c.qty > 1 ? c.qty + '× ' : ''}${esc(c.name)}</div><div class="st">${esc([c.set, c.rarity].filter(Boolean).join(' · '))} · ${c.cond} · ${langTag(c.lang)} · dal ${fmtD(bd)}</div></div>
-      <div class="amt"><span class="age" style="background:${days >= 365 ? 'rgba(255,84,104,.18);color:var(--bad)' : days >= 180 ? 'rgba(255,197,61,.18);color:var(--warn)' : 'var(--panel2);color:var(--mut)'}">${ageTxt(days)}</span><div class="small">${c.lot ? '📦 lotto' : cost != null ? money(cost) : '—'}${e != null ? ' · ≈ ' + money(e) : ''}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${c.sell != null ? `<span class="small dim">in vendita a ${money(c.sell)}</span>` : ''}<button class="btn sm" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button></div></div></div>`).join('')}</div>${list.length > 300 ? '<div class="small dim" style="margin-top:8px">Mostrate le prime 300.</div>' : ''}` : `<div class="empty">Nessuna carta ferma da più di ${months} mesi. 👍</div>`}
+      <div class="amt"><span class="age" style="background:${days >= 365 ? 'rgba(255,84,104,.18);color:var(--bad)' : days >= 180 ? 'rgba(255,197,61,.18);color:var(--warn)' : 'var(--panel2);color:var(--mut)'}">${ageTxt(days)}</span><div class="small">${c.lot ? '📦 lotto' + lotBalTag(c.lot) : cost != null ? money(cost) : '—'}${e != null ? ' · ≈ ' + money(e) : ''}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${c.sell != null ? `<span class="small dim">in vendita a ${money(c.sell)}</span>` : ''}<button class="btn sm" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button></div></div></div>`).join('')}</div>${list.length > 300 ? '<div class="small dim" style="margin-top:8px">Mostrate le prime 300.</div>' : ''}` : `<div class="empty">Nessuna carta ferma da più di ${months} mesi. 👍</div>`}
   ${noDate ? `<div class="small dim" style="margin-top:10px">${plural(noDate, 'copia non ha', 'copie non hanno')} data d'acquisto: per loro conta la data in cui le hai inserite.</div>` : ''}`;
 }
 
@@ -2582,7 +2588,7 @@ function viewLot(l){
       <div class="lotact"><button class="btn sm icon" data-act="lotCardEdit" data-id="${esc(c.id)}" title="Modifica" aria-label="Modifica">✎</button><button class="btn sm icon danger" data-act="lotUnlink" data-id="${esc(c.id)}" title="Togli dal lotto" aria-label="Togli dal lotto">✕</button></div></div>`;
   const sales = st.sales.slice().sort((a, b) => b.date.localeCompare(a.date));
   return `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="lotsBack">← Tutti i lotti</button><span class="spacer"></span><button class="btn sm" data-act="lotEdit" data-id="${esc(l.id)}">✎ Modifica lotto</button><button class="btn sm danger" data-act="lotDel" data-id="${esc(l.id)}">Elimina</button></div>
-    <h1 style="margin:0 0 4px">📦 ${esc(l.desc)}</h1><div class="mut" style="margin-bottom:12px">${fmtD(l.date)} · pagato ${money(l.total)}</div>
+    <h1 style="margin:0 0 4px">📦 ${esc(l.desc)}${lotBalTag(l.id)}</h1><div class="mut" style="margin-bottom:12px">${fmtD(l.date)} · pagato ${money(l.total)}</div>
     <div class="stats" style="margin:0 0 10px"><div class="stat" style="--c:var(--ac)"><b>${st.copies}</b><span>Copie comprate</span></div><div class="stat" style="--c:var(--ok)"><b>${st.sold}</b><span>Vendute · ne restano ${st.left}</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(st.net)}</b><span>Incassato netto</span></div><div class="stat" style="--c:${st.bal >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.bal)}">${moneyS(st.bal)}</b><span>${st.bal >= 0 ? 'Guadagno sul lotto' : 'Mancano per rientrare'}</span></div></div>
     ${l.total > 0 ? `<div class="fill" style="margin:0 0 14px"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
     <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="lotAddCard" data-id="${esc(l.id)}">＋ Nuova carta</button><button class="btn" data-act="lotBulk" data-id="${esc(l.id)}">⚡ Inserimento rapido</button><button class="btn" data-act="lotPick" data-id="${esc(l.id)}">⤵ Aggiungi dall'archivio</button></div>
@@ -2594,7 +2600,7 @@ function viewLot(l){
 async function lotUnlink(id){
   const c = db.cards.find(x => x.id === id); if(!c) return; const l = lotById(c.lot);
   const hasSales = db.sales.some(x => x.cardId === c.id);
-  const v = await choiceBox(`<b>${esc(c.name)}</b> (${plural(c.qty, 'copia', 'copie')})${l ? ` nel lotto <b>${esc(l.desc)}</b>` : ''}: cosa vuoi fare?${hasSales ? '<div class="small mut" style="margin-top:6px">Le vendite già registrate restano conteggiate nel lotto.</div>' : ''}`,
+  const v = await choiceBox(`<b>${esc(c.name)}</b> (${plural(c.qty, 'copia', 'copie')})${l ? ` nel lotto <b>${esc(l.desc)}</b>${lotBalTag(l.id)}` : ''}: cosa vuoi fare?${hasSales ? '<div class="small mut" style="margin-top:6px">Le vendite già registrate restano conteggiate nel lotto.</div>' : ''}`,
     [{label:'Elimina la carta', val:'del', cls:'danger'}, {label:'Togli dal lotto, la tengo in archivio', val:'keep', cls:'pri'}]);
   if(!v) return;
   if(v === 'keep'){ c.lot = ''; c.buySrc = c.buySrc === 'Lotto' ? '' : c.buySrc; c.updated = Date.now(); save(); render(); toast(`“${c.name}” tolta dal lotto: resta in archivio senza costo d'acquisto. Puoi aggiungerlo dalla scheda.`, 'ok', 5000); return; }
@@ -2611,7 +2617,7 @@ async function lotQty(id, d){
 function lotPick(id){
   const l = lotById(id); if(!l) return;
   const cands = db.cards.filter(c => placeable(c) && c.lot !== l.id).sort(SORTS.name_asc.fn);
-  const w = openModal(`<div class="mh"><h2>Aggiungi dall'archivio · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
+  const w = openModal(`<div class="mh"><h2>Aggiungi dall'archivio · ${esc(l.desc)}${lotBalTag(l.id)}</h2><button class="x" data-act="close">×</button></div>
     <div class="mb stack"><div class="small mut">Scegli le carte che fanno parte di questo lotto e quante copie. Il loro prezzo d'acquisto singolo viene tolto: il costo diventa quello del lotto. Se ne scegli solo alcune copie, le altre restano dove sono con il loro prezzo.</div>
       <input type="search" id="lpq" placeholder="Cerca per nome, espansione, numero…">
       <div class="list" id="lplist" style="max-height:52vh;overflow:auto">${cands.length ? '' : '<div class="mut small">Nessuna carta disponibile in archivio.</div>'}</div></div>
@@ -2625,7 +2631,7 @@ function lotPickList(w){
   const q = fold($('#lpq').value), box = $('#lplist'); if(!box) return;
   const xs = (q ? w._cands.filter(c => fold([c.name, c.set, c.code, c.rarity].join(' ')).includes(q)) : w._cands).slice(0, 150);
   box.innerHTML = xs.map(c => { const n = w._pick.get(c.id) || 0; const ol = c.lot && lotById(c.lot);
-    return `<div class="srow lpick ${n ? 'on' : ''}" style="--g:${GAMES[c.game].color}" data-act="lotPickTog" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}${ol ? ' · 📦 ' + esc(ol.desc) : c.buy != null ? ' · pagata ' + money(c.buy) : ''}</div></div>
+    return `<div class="srow lpick ${n ? 'on' : ''}" style="--g:${GAMES[c.game].color}" data-act="lotPickTog" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}${ol ? ' · 📦 ' + esc(ol.desc) + lotBalTag(ol.id) : c.buy != null ? ' · pagata ' + money(c.buy) : ''}</div></div>
       <div class="lotqty">${n ? `<button class="btn sm icon" data-act="lotPickQ" data-id="${esc(c.id)}" data-d="-1">−</button><b>${n}</b>/${c.qty}<button class="btn sm icon" data-act="lotPickQ" data-id="${esc(c.id)}" data-d="1">＋</button>` : `<span class="small dim">${c.qty} cop.</span>`}</div></div>`; }).join('') + (xs.length === 150 ? '<div class="small dim">Mostro le prime 150: usa la ricerca.</div>' : '');
   const tot = [...w._pick.values()].reduce((t, v) => t + v, 0);
   $('#lpn').textContent = tot ? `${plural(w._pick.size, 'carta scelta', 'carte scelte')} · ${plural(tot, 'copia', 'copie')}` : 'Nessuna carta scelta';
@@ -2658,7 +2664,7 @@ function bulkParse(text){
 }
 function lotBulkForm(id){
   const l = lotById(id); if(!l) return;
-  const w = openModal(`<div class="mh"><h2>Inserimento rapido · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
+  const w = openModal(`<div class="mh"><h2>Inserimento rapido · ${esc(l.desc)}${lotBalTag(l.id)}</h2><button class="x" data-act="close">×</button></div>
   <div class="mb"><form class="form" onsubmit="return false">
     <div class="f"><label>Gioco</label><select id="b_game">${GAME_ORDER.map(g => `<option value="${g}">${GAMES[g].name}</option>`).join('')}</select></div>
     <div class="f2 m3"><label>Lingua</label><select id="b_lang">${opts(LANGS.map(x => [x, x]), 'EN')}</select></div>
@@ -3413,7 +3419,7 @@ function cmForm(rows, name){
   const ok = rows.filter(x => x.p), unknown = rows.length - ok.length;
   const tot = r2(ok.reduce((t, x) => t + x.unit * x.qty, 0)), nq = ok.reduce((t, x) => t + x.qty, 0);
   const already = tag && (db.cards.some(c => (c.notes || '').includes(tag)) || db.orders.some(o => (o.notes || '').includes(tag)));
-  const lotsOpt = db.lots.slice().sort((a, b) => b.date.localeCompare(a.date)).map(l => `<option value="${esc(l.id)}">${fmtD(l.date)} · ${esc(l.desc)} (${money(l.total)})</option>`).join('');
+  const lotsOpt = db.lots.slice().sort((a, b) => b.date.localeCompare(a.date)).map(l => `<option value="${esc(l.id)}">${fmtD(l.date)} · ${esc(l.desc)} (${money(l.total)}${lotBalTxt(l.id)})</option>`).join('');
   const w = openModal(`<div class="mh"><h2>Ordine Cardmarket${ship ? ' n. ' + esc(ship) : ''}</h2><button class="x" data-act="close">×</button></div>
   <div class="mb stack">
     <div class="small">${esc(name)} · ${plural(ok.length, 'riga', 'righe')}, ${nq} carte, ${money(tot)}${unknown ? ` · <span style="color:var(--bad)">${unknown} codici non trovati nel catalogo (verranno saltati)</span>` : ''}${already ? '<br><b style="color:var(--warn)">Attenzione: sembra che questo ordine sia già stato importato.</b>' : ''}</div>
