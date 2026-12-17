@@ -11,6 +11,7 @@ def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 cloud = Cloud()
 def router(r):
     if r.request.url.startswith('file:'): return r.continue_()
+    if '/rest/v1/cards' in r.request.url: return r.fulfill(status=200, content_type='application/json', body='[{"id":1}]')  # vecchio archivio presente
     if cloud.handle(r) is None and not r.request.url.startswith('file:'):
         try: r.abort()
         except Exception: pass
@@ -25,12 +26,12 @@ with sync_playwright() as p:
     check(A.evaluate("sync.status") == 'off', 'A: not logged -> local only')
     A.click('text=Carica dati di esempio')
     check(cloud.row is None, 'A: nothing sent before login')
-    A.click('[data-act=sbLoginOpen] >> nth=0'); A.fill('#sb_email','x@y.it'); A.fill('#sb_pw','good'); A.click('#sb_go')
+    A.click('[data-act=sbLoginOpen] >> nth=0'); A.fill('#sb_email','x@y.it'); A.fill('#sb_pw','good'); A.click('#sb_go'); A.wait_for_timeout(400); A.click('.mwrap button:has-text("Caricalo in questo account")') if A.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
     A.wait_for_function("sync.status==='ok'")
     check(cloud.row and len(cloud.row['data']['cards']) == 17 and cloud.row['version'] == 1, 'A: local data uploaded on first login')
     # B: phone, logs in -> pulls
     B = device('phone', {'width':390,'height':844})
-    B.click('[data-act=sbLoginOpen] >> nth=0'); B.fill('#sb_email','x@y.it'); B.fill('#sb_pw','good'); B.click('#sb_go')
+    B.click('[data-act=sbLoginOpen] >> nth=0'); B.fill('#sb_email','x@y.it'); B.fill('#sb_pw','good'); B.click('#sb_go'); B.wait_for_timeout(400); B.click('.mwrap button:has-text("Caricalo in questo account")') if B.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
     B.wait_for_function("db.cards.length===17 && sync.status==='ok'")
     check(True, 'B: pulled archive from cloud')
     check(B.evaluate("db.sales.length") == 4 and B.evaluate("db.settings.sale.platforms.length") == 5, 'B: sales & settings came along')
@@ -68,13 +69,16 @@ with sync_playwright() as p:
     A.click('#tabs button[data-v=data]'); A.click('[data-act=wipe]')
     check('anche nel cloud' in A.inner_text('.mwrap'), 'A: wipe warns about cloud'); A.click('[data-r="0"]')
     # logout
-    A.click('[data-act=sbLogout]'); A.click('[data-r="1"]')
+    A.click('[data-act=sbLogout]'); A.click('.mwrap button:has-text("lascia i dati")'); A.wait_for_timeout(200)
     check(A.evaluate("sync.status") == 'off' and A.evaluate("db.cards.length") == 17, 'A: logout keeps local data, stops sync')
     # empty cloud -> offer old import
     cloud.row = None
     C = device('new', {'width':1280,'height':850})
-    C.click('[data-act=sbLoginOpen] >> nth=0'); C.fill('#sb_email','x@y.it'); C.fill('#sb_pw','good'); C.click('#sb_go')
+    C.click('[data-act=sbLoginOpen] >> nth=0'); C.fill('#sb_email','x@y.it'); C.fill('#sb_pw','good'); C.click('#sb_go'); C.wait_for_timeout(400); C.click('.mwrap button:has-text("Caricalo in questo account")') if C.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
     C.wait_for_selector('text=vecchio DSR Archive', timeout=10000)
     check(True, 'C: empty archive offers old import')
+    # a different account never gets this device's data
+    cloud.row = None; C.evaluate("while(modals.length) closeModal()")
+    check(C.evaluate("sync.owner") == 'user-1', 'C: device data owned by the account')
     print('errors', errs); print('FAILS', len(fails), fails)
     b.close()

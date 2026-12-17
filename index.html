@@ -817,7 +817,7 @@ function viewHome(){
   const cs = db.cards;
   if(!cs.length) return `<div class="panel hero"><div class="big">🃏</div><h1>Il tuo archivio è vuoto</h1>
     <p class="mut">Aggiungi le tue carte Yu‑Gi‑Oh!, Pokémon e One Piece, crea raccoglitori e scatole, poi lascia che l'archivio ti dica dove mettere ogni carta.</p>
-    <div class="row" style="justify-content:center;margin-top:16px"><button class="btn pri" data-act="add">＋ Aggiungi la prima carta</button>${sbSession ? '<button class="btn" data-act="oldFetch">⬇ Importa dal vecchio archivio</button>' : '<button class="btn" data-act="sbLoginOpen">☁︎ Accedi al tuo archivio</button>'}<button class="btn" data-act="sample">Carica dati di esempio</button></div></div>`;
+    <div class="row" style="justify-content:center;margin-top:16px"><button class="btn pri" data-act="add">＋ Aggiungi la prima carta</button>${sbSession ? (sync.hasOld ? '<button class="btn" data-act="oldFetch">⬇ Importa dal vecchio archivio</button>' : '') : '<button class="btn" data-act="sbLoginOpen">☁︎ Accedi</button><button class="btn" data-act="sbSignupOpen">✨ Crea un account</button>'}<button class="btn" data-act="sample">Carica dati di esempio</button></div></div>`;
   const owned = cs.filter(placeable);
   const copies = owned.reduce((a, c) => a + c.qty, 0);
   const sets = new Set(owned.filter(c => c.set).map(c => c.game + '|' + c.set.toLowerCase())).size;
@@ -2867,9 +2867,9 @@ function salesCsv(prefix, plat){
 
 /* ============ SINCRONIZZAZIONE (Supabase, tabella "archivio") ============ */
 const SYNC_META = 'dsrArchive.syncMeta';
-const sync = {status:'off', msg:'', version:0, dirty:false, uid:'', gen:0, timer:null, busy:false, offered:false, errToast:0};
-function syncLoadMeta(){ try{ const m = JSON.parse(localStorage.getItem(SYNC_META) || 'null'); if(m){ sync.version = +m.version || 0; sync.dirty = !!m.dirty; sync.uid = m.uid || ''; } }catch(e){} }
-function syncSaveMeta(){ try{ localStorage.setItem(SYNC_META, JSON.stringify({version:sync.version, dirty:sync.dirty, uid:sync.uid})); }catch(e){} }
+const sync = {status:'off', msg:'', version:0, dirty:false, uid:'', owner:'', ownerEmail:'', hasOld:false, gen:0, timer:null, busy:false, offered:false, errToast:0};
+function syncLoadMeta(){ try{ const m = JSON.parse(localStorage.getItem(SYNC_META) || 'null'); if(m){ sync.version = +m.version || 0; sync.dirty = !!m.dirty; sync.uid = m.uid || ''; sync.owner = m.owner || m.uid || ''; sync.ownerEmail = m.ownerEmail || ''; } }catch(e){} }
+function syncSaveMeta(){ try{ localStorage.setItem(SYNC_META, JSON.stringify({version:sync.version, dirty:sync.dirty, uid:sync.uid, owner:sync.owner, ownerEmail:sync.ownerEmail})); }catch(e){} }
 function jwtSub(tok){ try{ const p = String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(atob(p + '==='.slice((p.length + 3) % 4))).sub || ''; }catch(e){ return ''; } }
 const cloudPayload = () => ({v:2, cards:db.cards, storages:db.storages, sales:db.sales, expenses:db.expenses, lots:db.lots, orders:db.orders, settings:db.settings});
 const isEmptyData = d => !d.cards.length && !d.sales.length && !d.lots.length && !d.expenses.length && !(d.orders || []).length;
@@ -2907,9 +2907,19 @@ async function syncStart(){
   if(!sbSession){ setSync('off'); return; }
   const uid = jwtSub(sbSession.access_token);
   if(!uid){ setSync('error', 'Accesso non valido'); return; }
-  if(sync.uid && sync.uid !== uid){ sync.version = 0; sync.dirty = !isEmptyData(db); }
-  if(!sync.uid && !isEmptyData(db)) sync.dirty = true;
-  sync.uid = uid; syncSaveMeta();
+  const email = sbSession.email || '';
+  if(sync.owner && sync.owner !== uid){
+    // i dati su questo dispositivo sono di un altro account: non finiscono mai nel tuo
+    if(!isEmptyData(db) && sync.dirty) backupDownload(sync.ownerEmail);
+    clearLocalData(); toast(`Archivio di ${email || 'questo account'}: i dati dell'altro account restano nel suo cloud.`, 'ok', 5000);
+  } else if(!sync.owner && !isEmptyData(db)){
+    const v = await choiceBox(`Su questo dispositivo c'è un archivio non collegato a nessun account (${plural(db.cards.length, 'voce', 'voci')}, ${plural(db.sales.length, 'vendita', 'vendite')}). Cosa vuoi farne con l'account <b>${esc(email)}</b>?`,
+      [{label:'Inizia da vuoto', val:'empty', cls:'danger'}, {label:'Caricalo in questo account', val:'keep', cls:'pri'}]);
+    if(v === 'empty'){ backupDownload(''); clearLocalData(); }
+    else sync.dirty = true;
+  }
+  if(sync.uid !== uid) sync.version = 0;
+  sync.uid = uid; sync.owner = uid; sync.ownerEmail = email; syncSaveMeta();
   await syncPull(true);
 }
 async function syncPull(initial){
@@ -2943,6 +2953,23 @@ async function syncPull(initial){
     if(initial) maybeOfferOld();
   }catch(e){ sync.busy = false; handleSyncErr(e); }
 }
+function clearLocalData(){
+  db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
+  ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0;
+  if(!modals.length) render();
+}
+function backupDownload(who){ download(`dsr-archive-backup-${who ? who.replace(/[^\w.-]+/g, '_') + '-' : ''}${new Date().toISOString().slice(0, 10)}.json`, backupJson(), 'application/json'); }
+async function logoutFlow(){
+  if(sync.dirty && sync.uid){ await syncPush(); }
+  const v = await choiceBox(`Uscire dall'account${sbSession && sbSession.email ? ' <b>' + esc(sbSession.email) + '</b>' : ''} su questo dispositivo?<div class="small mut" style="margin-top:6px">Se un'altra persona accede qui con il suo account, vedrà solo il suo archivio: il tuo resta nel tuo cloud.</div>${sync.dirty ? '<div style="margin-top:6px;color:var(--warn)"><b>Ci sono modifiche non ancora salvate nel cloud:</b> se togli i dati scarico prima un backup.</div>' : ''}`,
+    [{label:'Esci e togli i dati da qui', val:'wipe', cls:'danger'}, {label:'Esci e lascia i dati qui', val:'keep', cls:'pri'}]);
+  if(!v) return false;
+  if(v === 'wipe' && sync.dirty) backupDownload(sync.ownerEmail);
+  sbLogout(); sync.uid = ''; sync.version = 0; if(v === 'wipe') clearLocalData(); else { sync.dirty = false; syncSaveMeta(); }
+  setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; render(); toast('Uscito', 'ok');
+  return true;
+}
+async function checkOld(){ try{ const r = await sbRest('cards?select=id&limit=1'); sync.hasOld = !!(r.ok && Array.isArray(r.data) && r.data.length); }catch(e){ sync.hasOld = false; } return sync.hasOld; }
 function adoptRemote(remote, v){
   db = remote;
   const fx = fixEditionMix(db);
@@ -2974,9 +3001,11 @@ async function syncPush(){
     await syncPull(false);   // un altro dispositivo ha salvato prima
   }catch(e){ sync.busy = false; handleSyncErr(e); }
 }
-function maybeOfferOld(){
+async function maybeOfferOld(){
   if(sync.offered || !isEmptyData(db)) return;
   sync.offered = true;
+  if(!(await checkOld())){ if(!modals.length) render(); return; }
+  if(!modals.length) render();
   confirmBox('Il nuovo archivio nel cloud è vuoto. Vuoi importare adesso i dati dal vecchio DSR Archive (carte, vendite, lotti e spese)? Prima di caricarli ti mostro il controllo dei conti.', 'Importa').then(ok => { if(ok) oldFetch(); });
 }
 window.addEventListener('online', () => { if(sync.dirty) syncPush(); });
@@ -2985,23 +3014,55 @@ document.addEventListener('visibilitychange', () => {
   if(sync.dirty) syncPush(); else if(!modals.length) syncPull(false);
 });
 
-function sbLoginForm(){
-  const w = openModal(`<div class="mh"><h2>Accedi al catalogo CardTrader</h2><button class="x" data-act="close">×</button></div>
-  <div class="mb"><form class="form" id="sbForm" onsubmit="return false">
-    <div class="f6 small mut">Usa email e password dell'account dell'archivio (Supabase). Resta salvato solo il collegamento, non la password.</div>
-    <div class="f6"><label>Email</label><input type="email" id="sb_email" autocomplete="username" value="${esc(sbSession && sbSession.email || '')}" style="width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px"></div>
-    <div class="f6"><label>Password</label><input type="password" id="sb_pw" autocomplete="current-password" style="width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px"></div>
+function sbLoginForm(mode, swap){
+  const up = mode === 'up', st = 'width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px';
+  const keep = swap && $('#sb_email') ? $('#sb_email').value : (sbSession && sbSession.email || '');
+  if(swap) closeModal();
+  const w = openModal(`<div class="mh"><h2>${up ? '✨ Crea un account' : '☁︎ Accedi'}</h2><button class="x" data-act="close">×</button></div>
+  <div class="mb"><div class="seg" style="display:flex;margin-bottom:12px"><button class="${up ? '' : 'on'}" style="flex:1" data-act="sbMode" data-m="in">Accedi</button><button class="${up ? 'on' : ''}" style="flex:1" data-act="sbMode" data-m="up">Crea account</button></div>
+  <form class="form" id="sbForm" onsubmit="return false">
+    <div class="f6 small mut">${up ? 'Ogni account ha il suo archivio, separato dagli altri, salvato nel cloud e uguale su PC e telefono.' : 'Usa email e password del tuo account. Resta salvato solo il collegamento, non la password.'}</div>
+    <div class="f6"><label>Email</label><input type="email" id="sb_email" autocomplete="username" value="${esc(keep)}" style="${st}"></div>
+    <div class="f6"><label>Password${up ? ' (almeno 6 caratteri)' : ''}</label><input type="password" id="sb_pw" autocomplete="${up ? 'new-password' : 'current-password'}" style="${st}"></div>
+    ${up ? `<div class="f6"><label>Ripeti la password</label><input type="password" id="sb_pw2" autocomplete="new-password" style="${st}"></div>` : ''}
     <div class="f6 small" id="sb_msg" style="color:var(--bad)"></div>
-  </form></div><div class="mf"><button class="btn pri" data-act="sbLoginGo" id="sb_go">Accedi</button></div>`, {lock:true});
+  </form></div><div class="mf"><button class="btn pri" data-act="sbLoginGo" data-m="${up ? 'up' : 'in'}" id="sb_go">${up ? 'Crea account' : 'Accedi'}</button></div>`, {lock:true});
+  w._mode = up ? 'up' : 'in';
   focusLater(() => { const e = $('#sb_email', w); if(e) (e.value ? $('#sb_pw', w) : e).focus(); });
 }
+async function sbSignup(email, password){
+  const r = await fetchJson(`${SB_URL}/auth/v1/signup`, {method:'POST', headers:{'apikey':SB_KEY, 'Content-Type':'application/json'}, body:JSON.stringify({email, password})});
+  if(!r.ok){ const m = r.data && (r.data.msg || r.data.error_description || r.data.message) || ('HTTP ' + r.status); const e = new Error(m); e.code = r.data && (r.data.error_code || r.data.code); throw e; }
+  if(r.data && r.data.access_token){ sbSet(r.data, email); return 'in'; }
+  return 'confirm';
+}
+function authMsg(e){
+  const m = (e && e.message) || '', c = String(e && e.code || '');
+  if(e && e.name === 'AbortError') return 'Il server non risponde.';
+  if(/signup.*disabled|signups not allowed/i.test(m) || c === 'signup_disabled') return 'La creazione di nuovi account è disattivata nelle impostazioni di Supabase.';
+  if(/already registered|already exists/i.test(m) || c === 'user_already_exists') return 'Esiste già un account con questa email: usa “Accedi”.';
+  if(/email not confirmed/i.test(m) || c === 'email_not_confirmed') return 'Devi prima confermare l\'email: apri il link che ti è arrivato per posta.';
+  if(/password/i.test(m) && /(least|short|weak)/i.test(m)) return 'Password troppo debole: usane una più lunga.';
+  if(/rate limit|too many/i.test(m) || c === 'over_email_send_rate_limit') return 'Troppi tentativi: riprova tra qualche minuto.';
+  if(/invalid.*email|email.*invalid/i.test(m) || c === 'email_address_invalid') return 'Email non valida.';
+  if(/invalid/i.test(m)) return 'Email o password non corrette.';
+  return 'Non riuscito: ' + (m || 'errore di rete');
+}
 async function sbLoginGo(){
+  const w = topModal(), up = w && w._mode === 'up';
   const email = $('#sb_email').value.trim(), pw = $('#sb_pw').value, btn = $('#sb_go'), msg = $('#sb_msg');
   if(!email || !pw){ msg.textContent = 'Inserisci email e password.'; return; }
-  btn.disabled = true; btn.textContent = 'Accesso…'; msg.textContent = '';
-  try{ await sbLogin(email, pw); closeModal(); toast('Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart().then(() => vLoad()); }
-  catch(e){ if($('#sb_msg')){ msg.textContent = (e && e.name === 'AbortError') ? 'Il server non risponde.' : /invalid/i.test(e.message || '') ? 'Email o password non corrette.' : 'Accesso non riuscito: ' + (e.message || 'errore di rete'); } }
-  finally{ const b = $('#sb_go'); if(b){ b.disabled = false; b.textContent = 'Accedi'; } }
+  if(up && pw.length < 6){ msg.textContent = 'La password deve avere almeno 6 caratteri.'; return; }
+  if(up && pw !== $('#sb_pw2').value){ msg.textContent = 'Le due password non coincidono.'; return; }
+  btn.disabled = true; btn.textContent = up ? 'Creazione…' : 'Accesso…'; msg.textContent = '';
+  try{
+    if(up){ const res = await sbSignup(email, pw);
+      if(res === 'confirm'){ msg.style.color = 'var(--ok)'; msg.innerHTML = `Account creato. Ti ho mandato una mail a <b>${esc(email)}</b>: apri il link di conferma, poi torna qui e accedi.`; const b = $('#sb_go'); if(b){ b.dataset.m = 'in'; w._mode = 'in'; } return; }
+    } else await sbLogin(email, pw);
+    closeModal(); toast(up ? 'Account creato: benvenuto!' : 'Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart().then(() => vLoad());
+  }
+  catch(e){ if($('#sb_msg')){ msg.style.color = 'var(--bad)'; msg.textContent = authMsg(e); } }
+  finally{ const b = $('#sb_go'); if(b){ b.disabled = false; b.textContent = w && w._mode === 'up' ? 'Crea account' : 'Accedi'; } }
 }
 
 /* ============ IMPORT DAL VECCHIO DSR ARCHIVE ============ */
@@ -3511,7 +3572,8 @@ function viewData(){
     <div class="panel stack"><h2>Account, sincronizzazione e immagini</h2>
       <div class="small mut">Con l'accesso l'archivio si salva nel cloud (Supabase) e lo ritrovi uguale su PC e telefono. Le immagini vengono dal catalogo CardTrader (Yu‑Gi‑Oh!, Pokémon, One Piece): una per ogni stampa. La password non viene salvata.</div>
       ${sbSession ? `<div class="row small"><span>Stato: <b>${esc({off:'non attiva', ok:'sincronizzato', saving:'salvataggio…', pending:'modifiche da salvare', error:'errore', offline:'offline'}[sync.status] || sync.status)}</b>${sync.msg ? ' · ' + esc(sync.msg) : ''}</span><span class="spacer"></span><button class="btn sm" data-act="syncNow">⟳ Sincronizza ora</button></div>` : ''}
-      <div class="row">${sbSession ? `<span>✅ Collegato${sbSession.email ? ' come <b>' + esc(sbSession.email) + '</b>' : ''}</span><span class="spacer"></span><button class="btn sm" data-act="sbLogout">Esci</button>` : `<span class="mut">Non collegato</span><span class="spacer"></span><button class="btn pri sm" data-act="sbLoginOpen">Accedi</button>`}</div>
+      <div class="row">${sbSession ? `<span>✅ Collegato${sbSession.email ? ' come <b>' + esc(sbSession.email) + '</b>' : ''}</span><span class="spacer"></span><button class="btn sm" data-act="sbSwitch">⇄ Cambia account</button><button class="btn sm" data-act="sbLogout">Esci</button>` : `<span class="mut">Non collegato</span><span class="spacer"></span><button class="btn sm" data-act="sbSignupOpen">✨ Crea un account</button><button class="btn pri sm" data-act="sbLoginOpen">Accedi</button>`}</div>
+      <div class="small dim">Ogni account ha il suo archivio separato: carte, album, lotti, vendite e vetrina. Un amico può crearsi un account qui e usare l'app con le sue carte, senza vedere le tue.</div>
       <div><button class="btn" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>🖼️ Trova immagini mancanti</button></div>
       <div class="small dim">Per le carte senza espansione o con più stampe possibili non indovino: le scegli tu con “Cerca online”.</div></div>
     <div class="panel stack"><h2>CardTrader</h2>
@@ -3860,7 +3922,10 @@ document.addEventListener('click', async e => {
     case 'expSalesCsv': { const R = ui.reg; const prefix = R.month ? `${R.year}-${pad2(R.month)}` : String(R.year); download(`dsr-vendite-${prefix}${R.plat ? '-' + R.plat.replace(/[^\w]+/g, '') : ''}.csv`, salesCsv(prefix, R.plat), 'text/csv;charset=utf-8'); break; }
     case 'sbLoginOpen': e.preventDefault(); sbLoginForm(); break;
     case 'sbLoginGo': sbLoginGo(); break;
-    case 'sbLogout': if(await confirmBox('Uscire dall\'account su questo dispositivo? I dati restano qui, ma non verranno più sincronizzati finché non accedi di nuovo.' + (sync.dirty ? '<br><b style="color:var(--warn)">Attenzione: ci sono modifiche non ancora salvate nel cloud.</b>' : ''), 'Esci')){ sbLogout(); sync.uid = ''; sync.version = 0; sync.dirty = false; syncSaveMeta(); setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; render(); toast('Uscito', 'ok'); } break;
+    case 'sbLogout': await logoutFlow(); break;
+    case 'sbSwitch': if(await logoutFlow()) sbLoginForm(); break;
+    case 'sbSignupOpen': e.preventDefault(); sbLoginForm('up'); break;
+    case 'sbMode': sbLoginForm(el.dataset.m, true); break;
     case 'syncNow': if(sync.dirty) syncPush(); else syncPull(false); break;
     case 'sample': {
       if(db.cards.length && !(await confirmBox('Aggiungere i dati di esempio a quelli che hai già?', 'Aggiungi'))) break;
