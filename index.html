@@ -323,6 +323,34 @@ body.dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 #dropOut{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + var(--safe-b));z-index:999;padding:14px 22px;border-radius:14px;border:2px dashed var(--warn);background:rgba(20,16,8,.92);color:var(--warn);font-weight:800;pointer-events:none;white-space:nowrap}
 #dropOut.on{background:var(--warn);color:#111;border-style:solid}
 @media (min-width:821px){#dropOut{bottom:24px}}
+.cd-mh{align-items:flex-start}.cd-mh .chip{margin-top:3px}
+.cd-title{flex:1;min-width:0}.cd-title h2{white-space:normal;overflow:visible;text-overflow:clip;font-size:19px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cd-sub{color:var(--mut);font-size:13px;margin-top:3px}
+.cd .cd-hero{grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+.cd-side{display:grid;gap:12px;align-content:start;min-width:0}
+.cd-qty{display:flex;align-items:center;gap:10px}.cd-qty .l{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.cd-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cd-tile{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.cd-tile.click{cursor:pointer}.cd-tile.click:hover{border-color:var(--ac)}
+.cd-tile .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.cd-tile .v{font-size:21px;font-weight:800;margin-top:3px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd-tile .s{font-size:12px;color:var(--mut);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd-acts{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.cd-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(250,204,21,.08);border:1px solid rgba(250,204,21,.25);white-space:pre-wrap}
+.cd-tabs{margin:16px 0 12px;display:flex;width:100%}.cd-pane .hist{border-top:0;padding-top:0}.cd-tabs button{flex:1}
+.cd-kv{display:grid;grid-template-columns:repeat(2,minmax(0,140px) minmax(0,1fr));gap:10px 14px;align-items:baseline}
+.cd-kv .k{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.cd-kv .w{min-width:0;overflow-wrap:anywhere}
+@media (max-width:820px){
+  .cd .cd-hero{grid-template-columns:112px minmax(0,1fr);gap:12px}
+  .cd .cd-hero .art{max-width:none}
+  .cd-tiles{grid-column:1 / -1}
+  .cd-side{display:contents}
+  .cd .cd-hero > .cd-art{grid-column:1;grid-row:1 / span 2}
+  .cd-side > .chips{grid-column:2;grid-row:1;align-self:start}.cd-side > .cd-qty{grid-column:2;grid-row:2;align-self:end;flex-wrap:wrap}
+  .cd-side > .cd-tiles{grid-row:3}
+  .cd-tile .v{font-size:19px}
+  .cd-kv{grid-template-columns:minmax(0,110px) minmax(0,1fr)}
+}
 /* ---- telefono: correzioni d'uso ---- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (max-width:820px){
@@ -1039,39 +1067,55 @@ function confirmBox(msg, ok='Conferma', danger=false){
 /* ============ DETTAGLIO CARTA ============ */
 function showCard(id){
   const c = db.cards.find(x => x.id === id); if(!c) return;
-  const g = GAMES[c.game];
-  const html = `<div class="mh"><span class="chip" style="color:${g.color};border-color:${g.color}">${g.short}</span><h2>${esc(c.name)}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
-  <div class="mb"><div class="detail" style="--g:${g.color}">
-    <div>${art(c)}</div>
-    <div class="stack">
-      <div class="row">${chips(c)}<span class="spacer"></span><div class="qbox"><button data-act="qty" data-id="${esc(c.id)}" data-d="-1" aria-label="meno">−</button><b>${c.qty}</b><button data-act="qty" data-id="${esc(c.id)}" data-d="1" aria-label="più">＋</button></div></div>
-      <div class="kv">
-        <div>Gioco</div><div>${g.name}</div>
-        <div>Espansione</div><div>${esc(c.set) || '—'}</div>
-        <div>Numero</div><div class="mono">${esc(c.code) || '—'}</div>
-        <div>Rarità</div><div>${esc(c.rarity) || '—'}</div>
-        <div>Lingua</div><div>${langTag(c.lang)}</div>
-        <div>Condizione</div><div>${c.cond} – ${CONDS.find(x => x[0] === c.cond)[1]}</div>
-        <div>Edizione</div><div>${EDITIONS[c.edition]}${c.foil ? ' · Foil' : ''}</div>
-        <div>Stato</div><div>${STATUS[c.status]}</div>
-        <div>Posizione</div><div>${esc(locLabel(c) || '—')}</div>
-        <div>Prezzo d'acquisto</div><div>${c.lot ? '<span class="mut">nel prezzo del lotto</span>' : money(c.buy)}${c.buy != null && c.qty > 1 ? ` <span class="mut small">(tot. ${money(c.buy * c.qty)})</span>` : ''}</div>
-        <div>Acquisto</div><div>${c.buyDate ? fmtD(c.buyDate) : '—'}${c.buySrc ? ' · ' + esc(c.buySrc) : ''}${c.lot && lotById(c.lot) ? ` · <a href="#" data-act="lotOpen" data-id="${esc(c.lot)}">📦 ${esc(lotById(c.lot).desc)}</a>` : ''}</div>
-        <div>Prezzo richiesto</div><div>${money(c.sell)}${c.plat ? ' · su ' + esc(c.plat) : ''}</div>
-        <div>Aggiunta il</div><div>${fmtDate(c.added)}</div>
-        ${c.ct || c.ctp ? `<div>CardTrader</div><div class="mono small">${c.ct ? 'blueprint ' + c.ct : ''}${c.cm ? ' · Cardmarket ID ' + c.cm : ''}${c.ctp ? ' · 🔗 inserzione ' + c.ctp : ''}</div>` : ''}
-        ${c.notes ? `<div>Note</div><div style="white-space:pre-wrap">${esc(c.notes)}</div>` : ''}
+  const g = GAMES[c.game], l = c.lot ? lotById(c.lot) : null, key = grpKey(c), h = cardHistory(key);
+  const fee1 = c.sell != null ? feeFor(c.plat || '', 1, c.sell) : 0;
+  const gain = c.sell == null ? null : l ? null : c.buy == null ? null : r2(c.sell - fee1 - c.buy);
+  const tile = (lab, val, sub, act) => `<div class="cd-tile ${act ? 'click' : ''}" ${act || ''}><div class="l">${lab}</div><div class="v">${val}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
+  const sub = [c.set, c.code, c.rarity].filter(Boolean).map(esc).join(' · ');
+  const kv = (k, v) => `<div class="k">${k}</div><div class="w">${v}</div>`;
+  const acts = [
+    validLoc(c) ? `<button class="btn sm" data-act="showInStore" data-id="${esc(c.id)}">📍 Mostra nel contenitore</button><button class="btn sm" data-act="unplaceAsk" data-id="${esc(c.id)}">⤓ Togli dall'album</button>` : (placeable(c) && db.storages.length ? `<button class="btn sm" data-act="autoPlace" data-id="${esc(c.id)}">📦 Dai un posto</button>` : ''),
+    placeable(c) && canGather(key) ? `<button class="btn sm" data-act="gather" data-k="${esc(key)}" title="Metti tutte le copie di questa carta nella stessa tasca">📍 Riunisci</button>` : '',
+    `<a class="btn sm" href="${esc(cmUrl(c))}" target="_blank" rel="noopener noreferrer">Cardmarket ↗</a>`
+  ].join('');
+  const nHist = h.buys.length + h.sales.length;
+  const html = `<div class="mh cd-mh"><span class="chip" style="color:${g.color};border-color:${g.color}">${g.short}</span><div class="cd-title"><h2>${esc(c.name)}</h2>${sub ? `<div class="cd-sub">${sub}</div>` : ''}</div><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
+  <div class="mb"><div class="cd" style="--g:${g.color}">
+    <div class="cd-hero detail">
+      <div class="cd-art">${art(c)}</div>
+      <div class="cd-side">
+        ${chips(c)}
+        <div class="cd-qty"><span class="l">Copie</span><div class="qbox"><button data-act="qty" data-id="${esc(c.id)}" data-d="-1" aria-label="meno">−</button><b>${c.qty}</b><button data-act="qty" data-id="${esc(c.id)}" data-d="1" aria-label="più">＋</button></div></div>
+        <div class="cd-tiles">
+          ${tile('Prezzo richiesto', c.sell != null ? money(c.sell) : '<span class="dim">—</span>', c.sell != null ? (c.plat ? 'su ' + esc(c.plat) : 'piattaforma non indicata') : (placeable(c) ? 'non ancora in vendita' : ''))}
+          ${tile('Pagata', l ? 'Lotto' : c.buy != null ? money(c.buy) : '<span class="dim">—</span>', l ? `📦 ${esc(l.desc)}` : c.buy != null && c.qty > 1 ? `cad. · ${money(r2(c.buy * c.qty))} in tutto` : (c.buyDate ? fmtD(c.buyDate) : 'non indicato'), l ? `data-act="lotOpen" data-id="${esc(l.id)}"` : '')}
+          ${tile('Posizione', validLoc(c) ? esc(storeById(c.loc.s).name) : (placeable(c) ? '<span style="color:var(--warn)">Senza posto</span>' : '<span class="dim">—</span>'), validLoc(c) ? esc(locText(c.loc).split(' · ').slice(1).join(' · ')) : (placeable(c) && db.storages.length ? 'tocca per dargli un posto' : ''), validLoc(c) ? `data-act="showInStore" data-id="${esc(c.id)}"` : (placeable(c) && db.storages.length ? `data-act="autoPlace" data-id="${esc(c.id)}"` : ''))}
+          ${tile('Guadagno a copia', gain == null ? (l && c.sell != null ? '<span class="dim">sul lotto</span>' : '<span class="dim">—</span>') : `<span class="${cls(gain)}">${moneyS(gain)}</span>`, gain != null ? (fee1 ? `al netto di ${money(fee1)}` : 'senza commissioni') : (c.sell == null ? 'metti un prezzo per vederlo' : l ? 'conta sul saldo del lotto' : 'manca il prezzo pagato'))}
+        </div>
       </div>
-      ${cardHistoryHtml(grpKey(c), c.id)}
-      <div class="row">
-        <a class="btn" href="${esc(cmUrl(c))}" target="_blank" rel="noopener noreferrer">Apri su Cardmarket ↗</a>
-        ${validLoc(c) ? `<button class="btn" data-act="showInStore" data-id="${esc(c.id)}">📍 Mostra nel contenitore</button><button class="btn" data-act="unplaceAsk" data-id="${esc(c.id)}">⤓ Togli dall'album</button>` : (placeable(c) && db.storages.length ? `<button class="btn" data-act="autoPlace" data-id="${esc(c.id)}">📦 Dai un posto</button>` : '')}
-      </div>
-    </div></div></div>
-  <div class="mf"><button class="btn danger" data-act="del" data-id="${esc(c.id)}">Elimina</button><span class="spacer"></span><button class="btn" data-act="dupCard" data-id="${esc(c.id)}">Duplica</button>${placeable(c) && canGather(grpKey(c)) ? `<button class="btn" data-act="gather" data-k="${esc(grpKey(c))}" title="Metti tutte le copie di questa carta nella stessa tasca">📍 Riunisci</button>` : ''}${placeable(c) ? `<button class="btn" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button>` : ''}<button class="btn pri" data-act="edit" data-id="${esc(c.id)}">Modifica</button></div>`;
+    </div>
+    ${acts ? `<div class="cd-acts">${acts}</div>` : ''}
+    ${c.notes ? `<div class="cd-note">📝 ${esc(c.notes)}</div>` : ''}
+    <div class="seg cd-tabs" role="tablist"><button class="on" data-act="cdTab" data-t="info">Dettagli</button><button data-act="cdTab" data-t="hist">Storico${nHist ? ` · ${nHist}` : ''}</button></div>
+    <div class="cd-pane" data-p="info"><div class="cd-kv">
+      ${kv('Gioco', g.name)}${kv('Stato', STATUS[c.status])}
+      ${kv('Espansione', esc(c.set) || '—')}${kv('Numero', `<span class="mono">${esc(c.code) || '—'}</span>`)}
+      ${kv('Rarità', esc(c.rarity) || '—')}${kv('Edizione', EDITIONS[c.edition] + (c.foil ? ' · Foil' : ''))}
+      ${kv('Lingua', langTag(c.lang))}${kv('Condizione', `${c.cond} – ${CONDS.find(x => x[0] === c.cond)[1]}`)}
+      ${kv('Acquisto', (c.buyDate ? fmtD(c.buyDate) : '—') + (c.buySrc ? ' · ' + esc(c.buySrc) : ''))}${kv('Aggiunta il', fmtDate(c.added))}
+      ${c.ct || c.cm || c.ctp ? kv('ID', `<span class="mono small">${[c.ct ? 'CT ' + c.ct : '', c.cm ? 'CM ' + c.cm : '', c.ctp ? '🔗 ' + c.ctp : ''].filter(Boolean).join(' · ')}</span>`) : ''}
+    </div></div>
+    <div class="cd-pane" data-p="hist" hidden>${cardHistoryHtml(key, c.id) || '<div class="mut small">Nessun acquisto o vendita registrati per questa carta.</div>'}</div>
+  </div></div>
+  <div class="mf"><button class="btn danger" data-act="del" data-id="${esc(c.id)}">Elimina</button><span class="spacer"></span><button class="btn" data-act="dupCard" data-id="${esc(c.id)}">Duplica</button>${placeable(c) ? `<button class="btn" data-act="sell" data-id="${esc(c.id)}">💶 Vendi</button>` : ''}<button class="btn pri" data-act="edit" data-id="${esc(c.id)}">✎ Modifica</button></div>`;
   const w = openModal(html, {wide:true}); w._cardId = id;
+  if(ui.cardTab === 'hist') cdTab(w, 'hist');
 }
-
+function cdTab(w, t){
+  if(!w) return; ui.cardTab = t;
+  w.querySelectorAll('.cd-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  w.querySelectorAll('.cd-pane').forEach(p => { p.hidden = p.dataset.p !== t; });
+}
 /* ---- storico completo di una carta: ogni acquisto e ogni vendita, di tutte le versioni (come nel vecchio archivio) ---- */
 function cardHistory(key){
   const sm = soldMap();
@@ -3691,6 +3735,7 @@ document.addEventListener('click', async e => {
     case 'pg': ui.store.page += +el.dataset.d; render(); break;
     case 'moveUndo': moveUndo(); break;
     case 'gather': gatherCard(el.dataset.k); break;
+    case 'cdTab': cdTab(el.closest('.mwrap'), el.dataset.t); break;
     case 'unplaceAsk': unplaceAsk(id); break;
     case 'unplaceOne': { e.stopPropagation(); const c = db.cards.find(x => x.id === id); if(!c) break; const k = topModal() && topModal()._grpKey; unplaceCopies(c, 1); if(k && modals.length){ closeModal(); grpView(k); } break; }
     case 'bpg': ui.store.boxPage += +el.dataset.d; render(); break;
