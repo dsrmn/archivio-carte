@@ -16,12 +16,15 @@ m = re.match(r"(https?://[^/]+)", url if "://" in url else "https://" + url)
 base = m.group(1)
 
 
+# le chiavi nuove (sb_secret_...) vanno solo in "apikey"; la vecchia service_role anche in "Authorization"
+AUTH = {"apikey": key} if key.startswith("sb_") else {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
 def fetch(table, order):
     rows, start = [], 0
     while True:
         req = urllib.request.Request(f"{base}/rest/v1/{table}?select=*&order={order}",
-                                     headers={"apikey": key, "Authorization": f"Bearer {key}",
-                                              "Range-Unit": "items", "Range": f"{start}-{start + 999}"})
+                                     headers={**AUTH, "Range-Unit": "items", "Range": f"{start}-{start + 999}"})
         with urllib.request.urlopen(req, timeout=60) as r:
             chunk = json.load(r)
         rows += chunk
