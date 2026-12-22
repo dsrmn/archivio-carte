@@ -37,15 +37,13 @@ for t in ("cards", "lots", "orders", "copies", "expenses", "wants"):
     try:
         data[t] = fetch(t, "created_at,id")
     except urllib.error.HTTPError as e:
-        if t in ("orders", "expenses", "wants") and e.code in (400, 404):
+        if e.code in (400, 404):   # tabella del vecchio archivio che non c'è (più)
             data[t] = []
         else:
             raise
 # nuovo DSR Archive: tutto l'archivio di ogni utente sta in un'unica riga della tabella "archivio"
-try:
-    data["archivio"] = fetch("archivio", "user_id")
-except Exception:
-    data["archivio"] = []
+# (se non si legge il backup deve fallire: senza questa riga resterebbero solo i dati del vecchio archivio)
+data["archivio"] = fetch("archivio", "user_id")
 try:
     s = fetch("settings", "user_id")
     data["settings"] = s[0]["data"] if s else None
@@ -57,5 +55,5 @@ with open(out, "w", encoding="utf-8") as f:
 nuovo = sum(len(((r.get("data") or {}).get("cards") or [])) for r in data["archivio"])
 print(f"Nuovo archivio: {nuovo} voci")
 print(f"Backup: {len(data['cards'])} carte, {len(data['copies'])} righe di copie, {len(data['lots'])} lotti, {len(data['orders'])} vendite")
-if not data["cards"] and not data["copies"] and not data["archivio"]:
-    sys.exit("Il backup è vuoto: controlla che SUPABASE_SERVICE_KEY sia la chiave service_role")
+if not nuovo:
+    sys.exit("Il nuovo archivio risulta vuoto: controlla che SUPABASE_SERVICE_KEY sia la chiave service_role")
