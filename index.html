@@ -1418,8 +1418,94 @@ async function pokemonApi(name){
   if(!r.ok || !r.data || !Array.isArray(r.data.data)) throw new Error('rete');
   return r.data.data.map(c => ({name:str(c.name), set:str(c.set && c.set.name), code: str(c.number) + (c.set && c.set.printedTotal ? '/' + c.set.printedTotal : ''), rarity:str(c.rarity), extra:'', img:safeUrl(c.images && (c.images.small || c.images.large)), thumb:safeUrl(c.images && c.images.small), ct:null, cm:null, src:'Pokémon TCG API'}));
 }
-async function searchOnline(game, name){
+/* ---- carte giapponesi: espansioni che CardTrader non ha (Yugipedia per Yu-Gi-Oh!, TCGdex per Pokémon) ---- */
+const JP_CACHE = new Map();
+async function jpJson(u){
+  if(JP_CACHE.has(u)) return JP_CACHE.get(u);
+  const r = await fetchJson(u, {}, 15000);
+  if(!r.ok || r.data == null) throw new Error('rete');
+  JP_CACHE.set(u, r.data); return r.data;
+}
+const YP_API = 'https://yugipedia.com/api.php?format=json&origin=*&';
+function ygoJpSets(wikitext){
+  // righe "RGBT-JP012; Raging Battle; Common, Normal Parallel Rare" del parametro jp_sets
+  const m = String(wikitext || '').match(/\|\s*jp_sets\s*=([\s\S]*?)(?:\n\s*\||\n\}\})/);
+  if(!m) return [];
+  const out = [];
+  m[1].split('\n').forEach(line => {
+    const [code = '', set = '', rars = ''] = line.split(';').map(x => x.trim());
+    if(!set) return;
+    const list = rars.split(',').map(x => x.trim()).filter(Boolean);
+    (list.length ? list : ['']).forEach(rarity => out.push({code, set, rarity}));
+  });
+  return out;
+}
+async function ygoJapan(name){
+  const s = await jpJson(YP_API + 'action=query&list=search&srnamespace=0&srlimit=10&srsearch=' + encodeURIComponent(name));
+  const titles = ((s.query && s.query.search) || []).map(x => str(x.title)).filter(t => t && !t.includes('(')).slice(0, 6);
+  if(!titles.length) return [];
+  const p = await jpJson(YP_API + 'action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&titles=' + encodeURIComponent(titles.join('|')));
+  const q = p.query || {}, alias = new Map(((q.redirects || []).concat(q.normalized || [])).map(r => [r.to, r.from]));
+  const order = t => { const i = titles.indexOf(t); return i >= 0 ? i : titles.indexOf(alias.get(t)) >= 0 ? titles.indexOf(alias.get(t)) : 99; };
+  const out = [], seen = new Set();
+  Object.values(q.pages || {}).sort((a, b) => order(a.title) - order(b.title)).forEach(pg => {
+    const title = str(pg.title); if(!title || seen.has(title)) return; seen.add(title);
+    const rev = pg.revisions && pg.revisions[0];
+    const text = rev ? (rev.slots && rev.slots.main ? rev.slots.main['*'] : rev['*']) : '';
+    if(!/\{\{\s*CardTable2/i.test(text || '')) return;
+    ygoJpSets(text).forEach(x => out.push({name:title, set:x.set, setCode:(x.code.split('-')[0] || '').toUpperCase(), code:x.code, rarity:x.rarity, extra:'🇯🇵 stampa giapponese', img:'', thumb:'', ct:null, cm:null, src:'Yugipedia', jp:true}));
+  });
+  return out;
+}
+const TD_API = 'https://api.tcgdex.net/v2/ja/';
+const PKM_SUFFIX = /(VMAX|VSTAR|V-UNION|GX|EX|ex|V|BREAK)$/;
+async function pokemonJapan(name){
+  const isJa = /[\u3040-\u30ff\u3400-\u9fff]/.test(name);
+  let list = [], en = '', ja = '';
+  if(isJa) list = await jpJson(TD_API + 'cards?name=' + encodeURIComponent(name) + '&pagination:page=1&pagination:itemsPerPage=250');
+  else {
+    const suf = (name.match(/\s(vmax|vstar|gx|ex|v|break)\s*$/i) || [])[1] || '';
+    const base = name.slice(0, suf ? name.length - suf.length : name.length).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/♀/g, '-f').replace(/♂/g, '-m').replace(/[^a-z0-9\s.'-]/g, '').replace(/[\s.']+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    if(!base) return [];
+    let sp = null;
+    try{ sp = await jpJson('https://pokeapi.co/api/v2/pokemon-species/' + encodeURIComponent(base)); }catch(e){ return []; }
+    if(!sp || !sp.id) return [];
+    const nm = l => ((sp.names || []).find(n => n.language && n.language.name === l) || {}).name || '';
+    en = nm('en'); ja = nm('ja') || nm('ja-Hrkt');
+    list = await jpJson(TD_API + 'cards?dexId=eq:' + sp.id + '&pagination:page=1&pagination:itemsPerPage=250');
+    if(suf) list = list.filter(c => str(c.name).toLowerCase().endsWith(suf.toLowerCase()));
+  }
+  if(!Array.isArray(list) || !list.length) return [];
+  let sets = [];
+  try{ sets = await jpJson(TD_API + 'sets'); }catch(e){ sets = []; }
+  const sm = new Map((Array.isArray(sets) ? sets : []).map(x => [str(x.id), x]));
+  return list.slice(0, 250).map(c => {
+    const id = str(c.id), local = str(c.localId), sid = id.slice(0, Math.max(0, id.length - local.length - 1)) || id;
+    const set = sm.get(sid) || {}, off = set.cardCount && set.cardCount.official;
+    const jn = str(c.name);
+    // nome in inglese quando la carta è proprio quel Pokémon (anche Mega, X/Y, ex, V, GX…): altrimenti resta quello giapponese
+    const mm = en && ja ? jn.match(new RegExp('^(メガ)?' + ja.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([XY])?' + PKM_SUFFIX.source.replace('$', '?$'))) : null;
+    const nameEn = mm ? [mm[1] ? 'Mega' : '', en, mm[2] || '', mm[3] || ''].filter(Boolean).join(' ') : '';
+    const img = safeUrl(c.image);
+    return {name: nameEn || jn, set: set.name ? `${str(set.name)} (${sid})` : sid, setCode: sid.toUpperCase(), code: local + (off ? '/' + String(off).padStart(local.length, '0') : ''), rarity:'',
+      extra: '🇯🇵 ' + (nameEn ? jn : 'stampa giapponese'), img: img ? img + '/high.webp' : '', thumb: img ? img + '/low.webp' : '', ct:null, cm:null, src:'TCGdex', jp:true, tdId:id};
+  });
+}
+async function searchJapan(game, name){
+  if(game === 'ygo') return ygoJapan(name);
+  if(game === 'pkm') return pokemonJapan(name);
+  return [];
+}
+async function searchOnline(game, name, lang){
   name = str(name, 100);
+  if(lang === 'JP' && (game === 'ygo' || game === 'pkm')){
+    // prima le stampe giapponesi, poi quelle del catalogo CardTrader (se c'è l'accesso)
+    const [jp, ct] = await Promise.allSettled([searchJapan(game, name), CT_GAME[game] && sbSession ? catalogQuery(game, ctTerms(name)) : Promise.resolve([])]);
+    const a = jp.status === 'fulfilled' ? jp.value : [], b = ct.status === 'fulfilled' ? rankResults(ct.value, name) : [];
+    if(!a.length && !b.length){ const e = [jp, ct].find(x => x.status === 'rejected'); if(e) throw e.reason; }
+    return a.concat(b);
+  }
   if(CT_GAME[game] && sbSession) return rankResults(await catalogQuery(game, ctTerms(name)), name);
   if(game === 'pkm') return pokemonApi(name);
   if(CT_GAME[game]){ const e = new Error('auth'); e.auth = true; throw e; }
@@ -1434,13 +1520,14 @@ async function formSearch(){
   btn.disabled = true; btn.textContent = '⏳ Cerco…';
   box.classList.remove('hidden'); box.innerHTML = '<div class="mut small" style="grid-column:1/-1">Ricerca in corso…</div>';
   try{
-    lastResults = await searchOnline(game, name);
+    const lang = $('#f_lang') ? $('#f_lang').value : '';
+    lastResults = await searchOnline(game, name, lang);
     if(!$('#f_results')) return;
-    const src = lastResults[0] ? lastResults[0].src : '';
+    const src = [...new Set(lastResults.map(r => r.src))].join(' + ');
     box.innerHTML = lastResults.length ? `<div class="small mut" style="grid-column:1/-1">${lastResults.length}${lastResults.length >= 300 ? '+' : ''} stampe trovate (${esc(src)}): tocca quella giusta per espansione e rarità.</div>
       ${lastResults.length > 8 ? '<input type="search" id="f_rfilter" placeholder="Filtra per espansione, rarità o numero…" style="grid-column:1/-1">' : ''}` +
       lastResults.map((r, i) => `<button type="button" class="res" data-act="fPick" data-i="${i}" data-hay="${esc([r.name, r.set, r.setCode, r.code, r.rarity, r.extra].join(' ').toLowerCase())}">${art({name:r.name, game, img:r.thumb})}<div><b>${esc(r.name)}</b><br><span class="mut">${esc(r.set)}</span><br><span style="color:var(--ac)">${esc(r.rarity)}</span>${r.code ? ` <span class="dim mono">${esc(r.code)}</span>` : ''}${r.extra ? `<br><span class="dim">${esc(r.extra)}</span>` : ''}</div></button>`).join('')
-      : '<div class="mut small" style="grid-column:1/-1">Nessun risultato. Prova con il nome in inglese o con meno parole.</div>';
+      : `<div class="mut small" style="grid-column:1/-1">Nessun risultato. Prova con il nome in inglese o con meno parole.${lang !== 'JP' && (game === 'ygo' || game === 'pkm') ? ' Se la carta è giapponese, scegli la lingua 🇯🇵 JP e cerca di nuovo: trovo anche le espansioni che CardTrader non ha.' : ''}</div>`;
   }catch(e){
     if($('#f_results')) box.innerHTML = e && e.auth
       ? '<div class="small" style="grid-column:1/-1;color:var(--warn)">Per cercare nel catalogo CardTrader devi accedere con il tuo account dell\'archivio. <a href="#" data-act="sbLoginOpen">Accedi</a></div>'
@@ -1457,6 +1544,9 @@ function formPick(i){
   if(r.rarity) $('#f_rarity').value = r.rarity;
   if(r.img) $('#f_img').value = r.img;
   const w = topModal(); if(w){ w._ct = r.ct; w._cm = r.cm; }
+  if(r.jp && $('#f_lang')) $('#f_lang').value = 'JP';
+  if(r.tdId && !r.rarity && $('#f_rarity')) $('#f_rarity').value = '';
+  if(r.tdId && !r.rarity) jpJson(TD_API + 'cards/' + encodeURIComponent(r.tdId)).then(d => { const f = $('#f_rarity'); if(f && !f.value.trim() && d && d.rarity){ f.value = str(d.rarity); formPreview(); } }).catch(() => {});
   $('#f_results').classList.add('hidden');
   formPreview(); toast('Campi compilati: controlla lingua e condizione.', 'ok');
 }
