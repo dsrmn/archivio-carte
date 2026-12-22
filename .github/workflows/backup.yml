@@ -2,7 +2,7 @@ name: Backup settimanale
 
 # Ogni lunedì salva una copia cifrata di tutto l'archivio nel ramo "backup".
 # Servono due secret (Settings → Secrets and variables → Actions):
-#   SUPABASE_SERVICE_KEY  la chiave "service_role" del progetto Supabase
+#   SUPABASE_SERVICE_KEY  la chiave segreta del progetto Supabase (sb_secret_..., o la vecchia "service_role")
 #   BACKUP_PASSWORD       una password a tua scelta: serve per riaprire i backup
 # (SUPABASE_URL c'è già, la usa anche "Tieni sveglio Supabase").
 on:

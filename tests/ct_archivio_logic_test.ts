@@ -58,5 +58,37 @@ check(!d.orders.some((o: any) => o.ext === "2") && B.status === "coll" && B.qty 
 const d2 = base(); linkProducts(d2, products, true);
 const r3 = applyOrders(d2, [{ id: 5, code: "X", state: "paid", paid_at: "2026-12-12T10:00:00Z", order_items: [{ product_id: 9002, quantity: 3, seller_price: { cents: 900 }, name: "Ash" }] }], since, true);
 check(d2.sales[0].qty === 1 && /2 in più/.test(d2.orders[0].notes), "oversold quantity capped and noted");
+// --- doppioni (compito "stessa vendita due volte")
+{
+  // 1) lo stesso ordine due volte nella stessa risposta (pagine che si spostano)
+  const d3 = base(); linkProducts(d3, products, true);
+  const o9 = { id: 9, code: "DUP", state: "paid", paid_at: "2026-12-12T10:00:00Z", order_items: [{ product_id: 9001, quantity: 1, seller_price: { cents: 1100 }, name: "Ash" }] };
+  const rd = applyOrders(d3, [o9, structuredClone(o9)], since, false);
+  check(rd.changes === 1, "same order twice in one response: preview counts it once");
+  applyOrders(d3, [o9, structuredClone(o9)], since, true);
+  check(d3.orders.length === 1 && d3.sales.length === 1 && d3.cards.find((c: any) => c.id === "a").qty === 2, "same order twice in one response: one order, one sale, stock down by 1");
+  check(applyOrders(d3, [o9], since, true).changes === 0 && d3.sales.length === 1, "same order on the next run: nothing new");
+  // 2) ordine eliminato a mano nell'app (le vendite restano): non torna al giro dopo
+  d3.orders = []; d3.sales.forEach((x: any) => { x.order = ""; }); (d3 as any).settings = { ctSkip: ["9"] };
+  const rs = applyOrders(d3, [o9], since, true);
+  check(rs.changes === 0 && d3.sales.length === 1 && d3.orders.length === 0 && rs.items.some((x) => x.result.startsWith("ignorato")), "order deleted in the app is not registered again");
+  // 3) vendita CardTrader già registrata a mano: collegata all'ordine, non duplicata
+  const d4 = base(); linkProducts(d4, products, true);
+  const A4 = d4.cards.find((c: any) => c.id === "a"); A4.qty = 2;   // una copia già venduta a mano
+  d4.sales.push({ id: "m1", cardId: "a", date: "2026-12-11", qty: 1, unit: 11, platform: "CardTrader", fee: 0, shipIn: 0, shipOut: 0, cost: 10, lot: "", order: "", snap: { name: "Ash Blossom" } });
+  const rm = applyOrders(d4, [o9], since, true);
+  check(d4.sales.length === 1 && d4.sales[0].order === d4.orders[0].id && A4.qty === 2 && rm.items[0].result.startsWith("già registrata a mano"), "manual CardTrader sale linked to the order, stock untouched");
+  // 3b) a mano dentro un ordine creato a mano: lo stesso ordine prende il codice CardTrader
+  const d5 = base(); linkProducts(d5, products, true);
+  d5.orders.push({ id: "h1", date: "2026-12-12", platform: "CardTrader", buyer: "", status: "da_spedire", notes: "", ext: "" });
+  d5.sales.push({ id: "m2", cardId: "a", date: "2026-12-12", qty: 1, unit: 11, platform: "CardTrader", fee: 0.5, shipIn: 0, shipOut: 0, cost: 10, lot: "", order: "h1", snap: { name: "Ash Blossom" } });
+  applyOrders(d5, [{ ...o9, seller_fee_amount: { cents: 60 } }], since, true);
+  check(d5.orders.length === 1 && d5.orders[0].ext === "9" && d5.sales.length === 1 && d5.sales[0].order === "h1" && d5.sales[0].fee === 0.5, "hand-made order adopted, fee written by hand kept");
+  // una vendita a mano a prezzo diverso NON viene scambiata per la stessa
+  const d6 = base(); linkProducts(d6, products, true);
+  d6.sales.push({ id: "m3", cardId: "a", date: "2026-12-12", qty: 1, unit: 5, platform: "CardTrader", fee: 0, shipIn: 0, shipOut: 0, cost: 10, lot: "", order: "", snap: { name: "Ash Blossom" } });
+  applyOrders(d6, [o9], since, true);
+  check(d6.sales.length === 2, "manual sale with a different price is a different sale");
+}
 console.log(fails ? `FAILS ${fails}` : "FAILS 0");
 if (fails) (globalThis as any).process?.exit?.(1);

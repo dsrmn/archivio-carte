@@ -8,6 +8,9 @@ on:
       - "index.html"
       - "sw.js"
       - "scripts/**"
+      - "supabase/functions/**"
+      - "manifest.webmanifest"
+      - "icon.svg"
       - "tests/**"
       - ".github/workflows/controlli.yml"
   workflow_dispatch:

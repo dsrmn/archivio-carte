@@ -173,7 +173,7 @@ textarea{resize:vertical;min-height:70px}
 .results{grid-column:span 6;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));grid-auto-rows:max-content;align-items:start;gap:8px;max-height:min(460px,60vh);overflow:auto;padding:2px}
 .res{background:var(--bg);border:1px solid var(--line2);border-radius:9px;overflow:hidden;cursor:pointer;font-size:11px;text-align:left;padding:0;display:flex;flex-direction:column;height:auto}
 .res:hover{border-color:var(--ac)}
-.res img{width:100%;aspect-ratio:63/88;object-fit:cover;display:block;background:#000}
+.res .art{width:100%;flex:none}
 .res div{padding:5px 6px;line-height:1.3}
 .imgprev{width:70px;flex:none;border-radius:6px;overflow:hidden}
 .detail{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px}
@@ -616,6 +616,8 @@ function normDb(d){
   if(d.settings && typeof d.settings === 'object'){
     out.settings = {sort: str(d.settings.sort, 30), mode: d.settings.mode === 'list' ? 'list' : 'grid', group: d.settings.group !== false, sale: normSaleSettings(d.settings.sale)};
     if(d.settings.org && typeof d.settings.org === 'object') out.settings.org = d.settings.org;
+    // ordini CardTrader eliminati a mano: la sincronizzazione CardTrader non li registra di nuovo
+    if(Array.isArray(d.settings.ctSkip)) out.settings.ctSkip = d.settings.ctSkip.map(x => str(x, 40)).filter(Boolean).slice(-500);
   }
   return out;
 }
@@ -973,7 +975,9 @@ function renderResults(){
 }
 
 /* ---- stessa carta della stessa espansione (e rarità) in un'unica casella ---- */
-const grpKey = c => [c.game, fold(c.set), fold(c.name), fold(c.rarity)].join('|');
+/* stessa scritta anche con apostrofi tipografici (’), trattini diversi (‑ – —) o spazi doppi: arrivano dal catalogo CardTrader, dal telefono o da copia-incolla */
+const kfold = v => fold(v).replace(/[\u2018\u2019\u201B\u2032`\u00B4]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ');
+const grpKey = c => [c.game, kfold(c.set), kfold(c.name), kfold(c.rarity)].join('|');
 /* chi può stare nella stessa tasca: stessa carta E stessa "famiglia" di edizione (le prime edizioni non si mescolano con le altre) */
 const is1st = c => c.edition === '1st';
 const pocketKey = c => grpKey(c) + '|' + (is1st(c) ? '1st' : 'x');
@@ -1435,7 +1439,7 @@ async function formSearch(){
     const src = lastResults[0] ? lastResults[0].src : '';
     box.innerHTML = lastResults.length ? `<div class="small mut" style="grid-column:1/-1">${lastResults.length}${lastResults.length >= 300 ? '+' : ''} stampe trovate (${esc(src)}): tocca quella giusta per espansione e rarità.</div>
       ${lastResults.length > 8 ? '<input type="search" id="f_rfilter" placeholder="Filtra per espansione, rarità o numero…" style="grid-column:1/-1">' : ''}` +
-      lastResults.map((r, i) => `<button type="button" class="res" data-act="fPick" data-i="${i}" data-hay="${esc([r.name, r.set, r.setCode, r.code, r.rarity, r.extra].join(' ').toLowerCase())}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div><b>${esc(r.name)}</b><br><span class="mut">${esc(r.set)}</span><br><span style="color:var(--ac)">${esc(r.rarity)}</span>${r.code ? ` <span class="dim mono">${esc(r.code)}</span>` : ''}${r.extra ? `<br><span class="dim">${esc(r.extra)}</span>` : ''}</div></button>`).join('')
+      lastResults.map((r, i) => `<button type="button" class="res" data-act="fPick" data-i="${i}" data-hay="${esc([r.name, r.set, r.setCode, r.code, r.rarity, r.extra].join(' ').toLowerCase())}">${art({name:r.name, game, img:r.thumb})}<div><b>${esc(r.name)}</b><br><span class="mut">${esc(r.set)}</span><br><span style="color:var(--ac)">${esc(r.rarity)}</span>${r.code ? ` <span class="dim mono">${esc(r.code)}</span>` : ''}${r.extra ? `<br><span class="dim">${esc(r.extra)}</span>` : ''}</div></button>`).join('')
       : '<div class="mut small" style="grid-column:1/-1">Nessun risultato. Prova con il nome in inglese o con meno parole.</div>';
   }catch(e){
     if($('#f_results')) box.innerHTML = e && e.auth
@@ -2009,7 +2013,7 @@ function lotStats(l){
 }
 function aggregate(prefix, plat, P, all){
   const a = {n:0, copies:0, rev:0, fees:0, shipOut:0, cogs:0, net:0, missing:0, buy:0, exp:0, cash:0};
-  db.sales.forEach(x => { if(!x.date.startsWith(prefix) || (plat && x.platform !== plat)) return; a.n++; a.copies += x.qty; a.rev += saleRev(x); a.fees += x.fee; a.shipOut += x.shipOut; a.cogs += (x.cost ?? 0) * x.qty; a.net += saleNet(x); if(x.cost == null && !x.lot) a.missing++; });
+  db.sales.forEach(x => { if(!x.date.startsWith(prefix) || (plat && x.platform !== plat)) return; a.n++; a.copies += x.qty; a.rev += saleRev(x); a.fees += x.fee; a.shipOut += x.shipOut; a.cogs += x.lot ? 0 : (x.cost ?? 0) * x.qty; a.net += saleNet(x); if(x.cost == null && !x.lot) a.missing++; });
   (P || purchases()).forEach(x => { if(x.date.startsWith(prefix)) a.buy += x.amount; });
   db.expenses.forEach(x => { if(x.date.startsWith(prefix)) a.exp += x.amount; });
   a.cash = a.rev - a.fees - a.shipOut - a.buy - a.exp;
@@ -2176,6 +2180,7 @@ async function orderDelete(id){
   if(v === 'all'){ S.xs.forEach(restoreSaleCopies); const ids = new Set(S.xs.map(x => x.id)); db.sales = db.sales.filter(x => !ids.has(x.id)); }
   else S.xs.forEach(x => { x.order = ''; });
   db.orders = db.orders.filter(x => x.id !== id);
+  if(o.ext){ const sk = db.settings.ctSkip || (db.settings.ctSkip = []); if(!sk.includes(o.ext)) sk.push(o.ext); if(sk.length > 500) sk.splice(0, sk.length - 500); }
   save(); closeAll(); render(); toast('Ordine eliminato', 'ok');
 }
 
@@ -2451,7 +2456,7 @@ const ageTxt = d => d >= 365 ? `${Math.floor(d / 365)} ${Math.floor(d / 365) ===
 const pctTxt = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + Math.round(v) + '%';
 const median = a => { if(!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const hbar = (v, max) => `<div class="mbar"><i style="width:${max > 0 && v > 0 ? Math.max(2, v / max * 100) : 0}%"></i></div>`;
-const cardKey = o => [o.game, fold(o.set), fold(o.name), fold(o.rarity)].join('|');
+const cardKey = o => grpKey(o);
 function avgSoldUnit(){ const m = new Map(); db.sales.forEach(x => { const k = cardKey(x.snap); const a = m.get(k) || {q:0, v:0}; a.q += x.qty; a.v += x.unit * x.qty; m.set(k, a); }); return m; }
 function estUnit(c, avg){ if(c.sell != null) return c.sell; const a = avg.get(cardKey(c)); return a && a.q ? a.v / a.q : null; }
 function salesStats(game){
@@ -3373,7 +3378,7 @@ function planToRaw(plan, o={}){
   const GN = {ygo:'Yu-Gi-Oh!', pkm:'Pokémon', op:'One Piece', other:'Altro'};
   plan.rows.forEach((r, i) => {
     const game = r.game || o.game || 'other';
-    const k = [game, fold(r.set), fold(r.name), fold(r.rarity)].join('|');
+    const k = grpKey({game, set:r.set, name:r.name, rarity:r.rarity});
     if(!cards.has(k)) cards.set(k, {id:'i' + cards.size, game:GN[game], expansion:r.set, name:r.name, rarity:r.rarity, image_url:r.img || null, cm_id:r.cm || null, _ct:r.ct || null});
     let unit = r.unit;
     if(unit != null && (o.pct || o.ship)) unit = unit * (1 + (o.pct || 0) / 100) + (base ? (o.ship || 0) * r.unit / base : 0);
