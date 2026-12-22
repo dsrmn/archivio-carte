@@ -238,6 +238,8 @@ textarea{resize:vertical;min-height:70px}
 .tbl tr.click{cursor:pointer}.tbl tr.click:hover td{background:var(--panel2)}
 .tbl tr.empty td{color:var(--dim)}
 .pos{color:var(--ok)}.neg{color:var(--bad)}
+.lotproj{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px;padding:7px 10px;border-radius:10px;background:var(--panel2);font-size:13px}.lotproj b{font-size:15px;white-space:nowrap}
+.lotcalc{margin:0 0 14px}.lprow{display:grid;grid-template-columns:minmax(0,1fr) 100px 130px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.lprow input,.lprow select{width:100%}.lprow input.err{border-color:var(--bad)}@media (max-width:560px){.lprow{grid-template-columns:minmax(0,1fr) 84px;}.lprow select{grid-column:1/-1}}.lcrow{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:14px}.lcrow b{white-space:nowrap}.lcrow.tot{border-bottom:0;font-size:16px;padding-top:8px}.lcrow.tot b{font-size:18px}
 .lbal{display:inline-block;font-size:.88em;font-weight:800;padding:0 6px;border-radius:999px;white-space:nowrap;vertical-align:baseline;background:var(--panel2)}.lbal.pos{background:rgba(52,211,153,.14)}.lbal.neg{background:rgba(255,84,104,.14)}.lbal.zero{color:var(--mut)}
 .bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:130px;padding:10px 4px 0;border-bottom:1px solid var(--line2);position:relative}
 .bars .b{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer}
@@ -2099,7 +2101,12 @@ function lotStats(l){
   const copies = cards.reduce((t, c) => t + boughtQty(c, sm), 0);
   const sold = sales.reduce((t, x) => t + x.qty, 0), net = r2(sales.reduce((t, x) => t + saleNet(x), 0)), rev = r2(sales.reduce((t, x) => t + saleRev(x), 0));
   const left = cards.filter(placeable).reduce((t, c) => t + c.qty, 0);
-  return {cards, sales, copies, sold, left, net, rev, bal: r2(net - l.total), pct: l.total > 0 ? Math.round(net / l.total * 100) : null};
+  // guadagno previsto: le copie rimaste vendute ai prezzi impostati, meno le commissioni della piattaforma (una vendita per copia)
+  let pot = 0, priced = 0;
+  cards.filter(placeable).forEach(c => { if(c.sell > 0){ pot += c.qty * (c.sell - feeFor(c.plat, 1, c.sell)); priced += c.qty; } });
+  pot = r2(pot);
+  return {cards, sales, copies, sold, left, net, rev, bal: r2(net - l.total), pct: l.total > 0 ? Math.round(net / l.total * 100) : null,
+    pot, priced, unpriced: left - priced, proj: r2(net + pot - l.total)};
 }
 function aggregate(prefix, plat, P, all){
   const a = {n:0, copies:0, rev:0, fees:0, shipOut:0, cogs:0, net:0, missing:0, buy:0, exp:0, cash:0};
@@ -2661,16 +2668,38 @@ function viewLots(){
   ui.lotId = null;
   const q = fold(ui.lotsQ || ''), all = db.lots.slice().sort((a, b) => b.date.localeCompare(a.date) || cmpStr(a.desc, b.desc));
   const xs = q ? all.filter(x => fold(x.desc).includes(q)) : all;
-  const S = all.map(lotStats), paid = r2(all.reduce((t, x) => t + x.total, 0)), net = r2(S.reduce((t, x) => t + x.net, 0));
+  const S = all.map(lotStats), paid = r2(all.reduce((t, x) => t + x.total, 0)), net = r2(S.reduce((t, x) => t + x.net, 0)), proj = r2(S.reduce((t, x) => t + x.proj, 0)), anyPriced = S.some(x => x.priced > 0);
   const card = x => { const st = lotStats(x);
     return `<div class="panel lotcard" data-act="lotOpen" data-id="${esc(x.id)}">
       <div class="row" style="flex-wrap:nowrap"><span style="font-size:24px">📦</span><div style="min-width:0;flex:1"><div class="nm">${esc(x.desc)}</div><div class="small mut">${fmtD(x.date)} · pagato ${money(x.total)}</div></div>
         <div class="amt"><div class="${cls(st.bal)}" style="font-weight:800">${moneyS(st.bal)}</div><div class="small dim">saldo</div></div></div>
+      ${st.left ? (st.priced ? `<div class="lotproj"><span>Guadagno previsto <span class="dim">ai prezzi impostati</span></span><b class="${cls(st.proj)}">${moneyS(st.proj)}</b></div>${st.unpriced ? `<div class="small" style="color:var(--warn);margin-top:2px">${plural(st.unpriced, 'copia', 'copie')} senza prezzo di vendita</div>` : ''}` : `<div class="lotproj"><span class="mut">Guadagno previsto: imposta i prezzi di vendita</span><b class="dim">—</b></div>`) : ''}
       ${x.total > 0 ? `<div class="fill" style="margin:10px 0 6px"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
       <div class="small mut">${plural(st.copies, 'copia', 'copie')} · ${st.sold} vendute · ${st.left} da vendere · incassato netto ${money(st.net)}${st.pct != null ? ` · rientrato ${st.pct}%` : ''}</div></div>`; };
   return `<div class="row" style="margin-bottom:12px"><input type="search" id="lotsQ" placeholder="Cerca un lotto…" value="${esc(ui.lotsQ || '')}" style="max-width:360px"><span class="spacer"></span><button class="btn pri" data-act="lotNew">＋ Nuovo lotto</button></div>
-    ${all.length ? `<div class="stats" style="margin:0 0 14px"><div class="stat" style="--c:var(--ac)"><b>${all.length}</b><span>Lotti</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(paid)}</b><span>Pagati in tutto</span></div><div class="stat" style="--c:var(--ok)"><b>${money(net)}</b><span>Incassato netto dalle vendite</span></div><div class="stat" style="--c:${net - paid >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(net - paid)}">${moneyS(r2(net - paid))}</b><span>Saldo dei lotti</span></div></div>` : ''}
+    ${all.length ? `<div class="stats" style="margin:0 0 14px"><div class="stat" style="--c:var(--ac)"><b>${all.length}</b><span>Lotti</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(paid)}</b><span>Pagati in tutto</span></div><div class="stat" style="--c:var(--ok)"><b>${money(net)}</b><span>Incassato netto dalle vendite</span></div><div class="stat" style="--c:${net - paid >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(net - paid)}">${moneyS(r2(net - paid))}</b><span>Saldo dei lotti</span></div>${anyPriced ? `<div class="stat" style="--c:${proj >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(proj)}">${moneyS(proj)}</b><span>Guadagno previsto ai prezzi impostati</span></div>` : ''}</div>` : ''}
     ${xs.length ? `<div class="lotgrid">${xs.map(card).join('')}</div>` : `<div class="empty">${all.length ? 'Nessun lotto trovato.' : 'Nessun lotto. Crea il primo con “＋ Nuovo lotto”: descrizione, data e prezzo totale, poi aggiungi le carte.'}</div>`}`;
+}
+function lotPrices(id){
+  const l = lotById(id); if(!l) return;
+  const cards = db.cards.filter(c => c.lot === id && placeable(c)).sort(SORTS.name_asc.fn);
+  if(!cards.length){ toast('Nel lotto non restano copie da vendere.', 'warn'); return; }
+  const pl = SS().platforms.map(p => p.name), def = pl[0] || '';
+  openModal(`<div class="mh"><h2>💶 Prezzi di vendita · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
+    <div class="mb"><div class="small mut" style="margin-bottom:10px">Prezzo a copia e piattaforma di ogni carta rimasta: servono per il guadagno previsto del lotto, commissioni comprese. Lascia vuoto se non lo sai ancora.</div>
+    <div class="lpl">${cards.map(c => `<div class="lprow" data-id="${esc(c.id)}"><div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${plural(c.qty, 'copia', 'copie')}</div></div>
+      <input type="text" inputmode="decimal" class="lp_sell" aria-label="Prezzo a copia" value="${c.sell != null ? esc(String(c.sell).replace('.', ',')) : ''}" placeholder="€ a copia">
+      <select class="lp_plat" aria-label="Piattaforma">${opts([['', '—']].concat(pl.map(n => [n, n])), c.plat || def)}</select></div>`).join('')}</div></div>
+    <div class="mf"><button class="btn" data-act="close">Annulla</button><button class="btn pri" data-act="lotPricesSave" data-id="${esc(id)}">Salva prezzi</button></div>`);
+}
+function lotPricesSave(id){
+  const rows = $$('.mwrap .lprow'); let bad = false, n = 0;
+  rows.forEach(r => { const v = $('.lp_sell', r).value.trim(); if(v !== '' && (num(v) == null || num(v) < 0)){ bad = true; $('.lp_sell', r).classList.add('err'); } });
+  if(bad){ toast('Controlla i prezzi: usa numeri come 2,50', 'bad'); return; }
+  rows.forEach(r => { const c = db.cards.find(x => x.id === r.dataset.id); if(!c) return;
+    const v = $('.lp_sell', r).value.trim(), sell = v === '' ? null : r2(num(v)), plat = $('.lp_plat', r).value;
+    if(sell !== c.sell || (plat || '') !== (c.plat || '')){ c.sell = sell; c.plat = plat; c.updated = Date.now(); n++; } });
+  closeModal(); if(n){ save(); render(); toast(`Prezzi aggiornati (${n})`, 'ok'); }
 }
 function viewLot(l){
   const st = lotStats(l), sm = soldMap(), q = fold(ui.lotQ || '');
@@ -2684,7 +2713,14 @@ function viewLot(l){
   const sales = st.sales.slice().sort((a, b) => b.date.localeCompare(a.date));
   return `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="lotsBack">← Tutti i lotti</button><span class="spacer"></span><button class="btn sm" data-act="lotEdit" data-id="${esc(l.id)}">✎ Modifica lotto</button><button class="btn sm danger" data-act="lotDel" data-id="${esc(l.id)}">Elimina</button></div>
     <h1 style="margin:0 0 4px">📦 ${esc(l.desc)}${lotBalTag(l.id)}</h1><div class="mut" style="margin-bottom:12px">${fmtD(l.date)} · pagato ${money(l.total)}</div>
-    <div class="stats" style="margin:0 0 10px"><div class="stat" style="--c:var(--ac)"><b>${st.copies}</b><span>Copie comprate</span></div><div class="stat" style="--c:var(--ok)"><b>${st.sold}</b><span>Vendute · ne restano ${st.left}</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(st.net)}</b><span>Incassato netto</span></div><div class="stat" style="--c:${st.bal >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.bal)}">${moneyS(st.bal)}</b><span>${st.bal >= 0 ? 'Guadagno sul lotto' : 'Mancano per rientrare'}</span></div></div>
+    <div class="stats" style="margin:0 0 10px"><div class="stat" style="--c:var(--ac)"><b>${st.copies}</b><span>Copie comprate</span></div><div class="stat" style="--c:var(--ok)"><b>${st.sold}</b><span>Vendute · ne restano ${st.left}</span></div><div class="stat" style="--c:var(--ac2)"><b>${money(st.net)}</b><span>Incassato netto</span></div><div class="stat" style="--c:${st.bal >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.bal)}">${moneyS(st.bal)}</b><span>${st.bal >= 0 ? 'Guadagno sul lotto' : 'Mancano per rientrare'}</span></div>${st.left && st.priced ? `<div class="stat" style="--c:${st.proj >= 0 ? 'var(--ok)' : 'var(--bad)'}"><b class="${cls(st.proj)}">${moneyS(st.proj)}</b><span>Guadagno previsto</span></div>` : ''}</div>
+    ${st.left && !st.priced ? `<div class="panel lotcalc"><div class="row"><div style="flex:1;min-width:200px"><b>Guadagno previsto</b><div class="small mut">Imposta i prezzi di vendita delle copie rimaste: ti mostro quanto guadagnerai sul lotto, commissioni comprese.</div></div><button class="btn pri" data-act="lotPrices" data-id="${esc(l.id)}">💶 Imposta i prezzi</button></div></div>` : ''}
+    ${st.left && st.priced ? `<div class="panel lotcalc"><div class="small mut" style="margin-bottom:6px">Se vendi ${st.unpriced ? 'le ' + plural(st.priced, 'copia', 'copie') + ' con un prezzo' : st.left === 1 ? "l'ultima copia" : 'le ' + st.left + ' copie rimaste'} ai prezzi di vendita impostati:</div>
+      <div class="lcrow"><span>Già incassato (netto)</span><b>${money(st.net)}</b></div>
+      <div class="lcrow"><span>Da incassare ai prezzi impostati, meno commissioni</span><b class="pos">+${money(st.pot)}</b></div>
+      <div class="lcrow"><span>Pagato per il lotto</span><b class="neg">−${money(l.total)}</b></div>
+      <div class="lcrow tot"><span>Guadagno previsto</span><b class="${cls(st.proj)}">${moneyS(st.proj)}</b></div>
+      ${st.unpriced ? `<div class="small" style="color:var(--warn);margin-top:6px">${plural(st.unpriced, 'copia', 'copie')} senza prezzo di vendita: non ${st.unpriced === 1 ? 'è contata' : 'sono contate'}.</div>` : ''}<div style="margin-top:10px"><button class="btn sm" data-act="lotPrices" data-id="${esc(l.id)}">💶 ${st.unpriced ? 'Completa i prezzi' : 'Cambia i prezzi'}</button></div></div>` : ''}
     ${l.total > 0 ? `<div class="fill" style="margin:0 0 14px"><i style="width:${Math.max(0, Math.min(100, st.pct || 0))}%;background:linear-gradient(90deg,var(--ok),var(--ac))"></i></div>` : ''}
     <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="lotAddCard" data-id="${esc(l.id)}">＋ Nuova carta</button><button class="btn" data-act="lotBulk" data-id="${esc(l.id)}">⚡ Inserimento rapido</button><button class="btn" data-act="lotPick" data-id="${esc(l.id)}">⤵ Aggiungi dall'archivio</button></div>
     <div class="panel"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">Carte nel lotto · ${plural(own.reduce((t, c) => t + c.qty, 0), 'copia', 'copie')}</h2><span class="spacer"></span>${own.length > 8 ? `<input type="search" id="lotQ" placeholder="Cerca nel lotto…" value="${esc(ui.lotQ || '')}" style="max-width:240px">` : ''}</div>
@@ -3989,6 +4025,8 @@ document.addEventListener('click', async e => {
     case 'lotUnlink': lotUnlink(id); break;
     case 'lotCardEdit': { const c = db.cards.find(x => x.id === id); if(c) formCard(c); break; }
     case 'lotPick': lotPick(id); break;
+    case 'lotPrices': lotPrices(id); break;
+    case 'lotPricesSave': lotPricesSave(id); break;
     case 'lotPickSave': lotPickSave(); break;
     case 'lotPickTog': { if(e.target.closest('[data-act=lotPickQ]')) break; const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; if(w._pick.has(id)) w._pick.delete(id); else w._pick.set(id, c.qty); lotPickList(w); break; }
     case 'lotPickQ': { const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; const n = Math.max(0, Math.min(c.qty, (w._pick.get(id) || 0) + +el.dataset.d)); if(n) w._pick.set(id, n); else w._pick.delete(id); lotPickList(w); break; }
