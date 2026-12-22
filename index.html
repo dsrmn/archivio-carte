@@ -2684,12 +2684,14 @@ function lotPrices(id){
   const l = lotById(id); if(!l) return;
   const cards = db.cards.filter(c => c.lot === id && placeable(c)).sort(SORTS.name_asc.fn);
   if(!cards.length){ toast('Nel lotto non restano copie da vendere.', 'warn'); return; }
-  const pl = SS().platforms.map(p => p.name), def = pl[0] || '';
+  // piattaforma predefinita delle impostazioni; una piattaforma già scelta ma tolta dalle impostazioni resta nell'elenco (non si perde salvando)
+  const pl = SS().platforms.map(p => p.name), def = pl.includes(SS().def) ? SS().def : (pl[0] || '');
+  const platOpts = c => opts([['', '—']].concat(pl.map(n => [n, n]), c.plat && !pl.includes(c.plat) ? [[c.plat, c.plat]] : []), c.plat || (c.sell != null ? '' : def));
   openModal(`<div class="mh"><h2>💶 Prezzi di vendita · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
     <div class="mb"><div class="small mut" style="margin-bottom:10px">Prezzo a copia e piattaforma di ogni carta rimasta: servono per il guadagno previsto del lotto, commissioni comprese. Lascia vuoto se non lo sai ancora.</div>
     <div class="lpl">${cards.map(c => `<div class="lprow" data-id="${esc(c.id)}"><div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${plural(c.qty, 'copia', 'copie')}</div></div>
       <input type="text" inputmode="decimal" class="lp_sell" aria-label="Prezzo a copia" value="${c.sell != null ? esc(String(c.sell).replace('.', ',')) : ''}" placeholder="€ a copia">
-      <select class="lp_plat" aria-label="Piattaforma">${opts([['', '—']].concat(pl.map(n => [n, n])), c.plat || def)}</select></div>`).join('')}</div></div>
+      <select class="lp_plat" aria-label="Piattaforma">${platOpts(c)}</select></div>`).join('')}</div></div>
     <div class="mf"><button class="btn" data-act="close">Annulla</button><button class="btn pri" data-act="lotPricesSave" data-id="${esc(id)}">Salva prezzi</button></div>`);
 }
 function lotPricesSave(id){
@@ -2697,7 +2699,9 @@ function lotPricesSave(id){
   rows.forEach(r => { const v = $('.lp_sell', r).value.trim(); if(v !== '' && (num(v) == null || num(v) < 0)){ bad = true; $('.lp_sell', r).classList.add('err'); } });
   if(bad){ toast('Controlla i prezzi: usa numeri come 2,50', 'bad'); return; }
   rows.forEach(r => { const c = db.cards.find(x => x.id === r.dataset.id); if(!c) return;
-    const v = $('.lp_sell', r).value.trim(), sell = v === '' ? null : r2(num(v)), plat = $('.lp_plat', r).value;
+    const v = $('.lp_sell', r).value.trim(), sell = v === '' ? null : r2(num(v));
+    // senza prezzo la piattaforma proposta non viene scritta sulla carta
+    const plat = sell == null && !c.plat ? '' : $('.lp_plat', r).value;
     if(sell !== c.sell || (plat || '') !== (c.plat || '')){ c.sell = sell; c.plat = plat; c.updated = Date.now(); n++; } });
   closeModal(); if(n){ save(); render(); toast(`Prezzi aggiornati (${n})`, 'ok'); }
 }

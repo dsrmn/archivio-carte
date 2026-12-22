@@ -46,6 +46,12 @@ with sync_playwright() as p:
         check(st == [30.4, 8.4], f'{tag}: prices saved and projection updated {st}')
         check('Guadagno previsto' in pg.inner_text('.lotcalc'), f'{tag}: breakdown shown after setting prices')
         ow = ev("document.documentElement.scrollWidth - document.documentElement.clientWidth"); check(ow <= 0, f'{tag}: no overflow')
+        # salvare senza toccare nulla non cambia le piattaforme: una tolta dalle impostazioni resta, una carta senza prezzo non ne riceve una
+        ev("(()=>{const [k,a]=db.cards.filter(c=>c.lot===_L); k.plat='Pippo'; k.sell=5; a.sell=null; a.plat=''; save(); render();})()"); pg.wait_for_timeout(100)
+        pg.click('[data-act=lotPrices]'); pg.wait_for_timeout(150)
+        pg.click('[data-act=lotPricesSave]'); pg.wait_for_timeout(150)
+        pl = ev("db.cards.filter(c=>c.lot===_L).map(c=>[c.plat, c.sell])")
+        check(pl == [['Pippo', 5], ['', None]], f'{tag}: unchanged save keeps platforms {pl}')
         ctx.close()
     b.close()
 print('errors', errs); print('FAILS', len(fails), fails)
