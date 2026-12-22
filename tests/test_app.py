@@ -125,7 +125,7 @@ def run(viewport, tag):
         check(page.evaluate("!!sbSession && !localStorage.getItem('dsrArchive.sb').includes('good')"), f'{tag}: logged in, password not stored')
         page.click('#f_sbtn')
         page.wait_for_selector('.res')
-        names = [e.inner_text() for e in page.query_selector_all('.res b')]
+        names = [e.inner_text() for e in page.query_selector_all('.res > div > b')]
         check(len(names) == 4 and names[0] == 'Dark Magician' and names[-1] == 'Dark Magician Girl', f'{tag}: ct results ranked {names}')
         page.click('.res:has-text("Booster Pack Tin")')
         check(page.input_value('#f_code') == '001sec' and page.input_value('#f_set') == 'Booster Pack Tin' and page.input_value('#f_rarity') == 'Secret Rare', f'{tag}: pick fills set/rarity/code')
