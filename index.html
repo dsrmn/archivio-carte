@@ -456,6 +456,10 @@ button.gbar{width:100%;background:none;border:0;padding:4px 0;margin:2px 0;text-
   .setgrid{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.jprow{display:grid;grid-template-columns:22px 66px 66px minmax(0,1fr);gap:10px;align-items:start;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px}.jprow.off{opacity:.6}.jprow>input,.jptx input{width:18px;height:18px;accent-color:var(--ac)}.jprow>.jptx:nth-child(3){grid-column:3/-1}
+.jprow figure{margin:0}.jprow figcaption{font-size:11px;color:var(--mut);text-align:center;margin-top:3px}.jprow .art{border-radius:5px}.jprow .art .ph b{display:none}.jprow .art .ph span{font-size:9px;letter-spacing:0;font-weight:500}.jprow s{color:var(--dim)}.jprow .check{padding-top:6px;font-size:13px!important;align-items:flex-start}
+.jppick{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:92px;gap:8px;overflow-x:auto;padding-bottom:4px}.jppick button{background:none;border:2px solid var(--line2);border-radius:9px;padding:5px;color:var(--tx);display:block}.jppick button.on{border-color:var(--ac)}.jppick button>span{display:block;font-size:10px;line-height:1.2;margin-top:3px}
+@media (max-width:820px){.jprow{grid-template-columns:20px 54px 54px minmax(0,1fr);gap:8px;padding:8px}}
 </style>
 </head>
 <body>
@@ -992,6 +996,7 @@ function viewHome(){
   if(dup) al('dup', '', 'copies', plural(dup, 'gruppo di voci doppie', 'gruppi di voci doppie'), 'Stessa carta inserita più volte: puoi unirle sommando le copie.', b('go', 'Unisci', 'data-v="org"'));
   { const q6 = staleList(6, '').reduce((t, x) => t + x.c.qty, 0); if(q6) al('stale', '', 'clock', plural(q6, 'copia ferma', 'copie ferme') + ' da più di 6 mesi', 'Valuta se ribassarle o venderle in blocco.', b('goStale', 'Giacenze')); }
   if(noImg) al('img', '', 'image', plural(noImg, 'carta senza immagine', 'carte senza immagine'), sbSession ? 'Le cerco nel catalogo CardTrader, per espansione e rarità.' : 'Accedi al catalogo CardTrader (sezione Backup) per immagini esatte.', b('findImgs', 'Trova', ui.imgJob ? 'disabled' : '') + b('goArch', 'Vedi', 'data-k="miss" data-val="img"'));
+  { const nj = jpTodo().length; if(nj) al('jp', '', 'image', plural(nj, 'carta giapponese con immagine inglese', 'carte giapponesi con immagine inglese'), 'Ti mostro quella della stampa giapponese, con la rarità giusta.', b('jpImg', 'Guarda')); }
   { const nr = owned.filter(c => !c.rarity).length; if(nr) al('rar', '', 'pen', plural(nr, 'carta senza rarità', 'carte senza rarità'), 'Completale per ordinarle e venderle meglio.', b('goArch', 'Vedi', 'data-k="miss" data-val="rarity"')); }
   if(!alerts) alerts = `<div class="alert ok">${ic('ok')} <div class="spacer"><b>Tutto in ordine</b><div class="small mut">Niente da spedire, incassare o sistemare.</div></div></div>`;
   const cnt = (n, l, k, v, c) => `<button class="cnt" data-act="${k ? 'goArch' : 'archPage'}" ${k ? `data-k="${k}" data-val="${v}"` : `data-p="${v}"`} style="--c:${c}"><b>${n}</b><span>${l}</span></button>`;
@@ -1734,8 +1739,142 @@ async function ygoJapan(name){
     if(!/\{\{\s*CardTable2/i.test(text || '')) return;
     ygoJpSets(text).forEach(x => out.push({name:title, set:x.set, setCode:(x.code.split('-')[0] || '').toUpperCase(), code:x.code, rarity:x.rarity, extra:'🇯🇵 stampa giapponese', img:'', thumb:'', ct:null, cm:null, src:'Yugipedia', jp:true}));
   });
+  if(out.length) try{   // la scansione della stessa stampa, se c'è
+    const G = await ygJpPrints(out.map(x => x.name));
+    out.forEach(x => { const xs = (G.get(x.name) || []).filter(r => r.code === x.code && normTxt(r.rarity) === normTxt(x.rarity)), r = xs.find(y => normTxt(y.set) === normTxt(x.set)) || xs[0]; if(r) x.img = x.thumb = r.img; });
+  }catch(e){}
   return out;
 }
+/* ---- immagini delle stampe giapponesi di Yu-Gi-Oh! ----
+   Le gallerie di Yugipedia elencano ogni stampa: “CRMS-JP008; Crimson Crisis; C //extension::jpg”.
+   Il nome del file si ricava da carta, sigla e rarità; l'indirizzo dal suo md5 (regola di MediaWiki). */
+function md5(str8){
+  const s = unescape(encodeURIComponent(str8)), n = ((s.length + 8) >> 6) + 1, w = new Array(n * 16).fill(0), rol = (x, c) => (x << c) | (x >>> (32 - c));
+  for(let i = 0; i < s.length; i++) w[i >> 2] |= s.charCodeAt(i) << (i % 4 * 8);
+  w[s.length >> 2] |= 0x80 << (s.length % 4 * 8); w[n * 16 - 2] = s.length * 8;
+  const R = [7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21]; let a = 0x67452301, b = 0xefcdab89 | 0, c = 0x98badcfe | 0, d = 0x10325476;
+  for(let k = 0; k < w.length; k += 16){
+    const A = a, B = b, C = c, D = d;
+    for(let i = 0; i < 64; i++){
+      const q = i >> 4, f = q === 0 ? (b & c) | (~b & d) : q === 1 ? (d & b) | (~d & c) : q === 2 ? b ^ c ^ d : c ^ (b | ~d), g = q === 0 ? i : q === 1 ? (5 * i + 1) % 16 : q === 2 ? (3 * i + 5) % 16 : 7 * i % 16;
+      const t = (a + f + Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) + w[k + g]) | 0; a = d; d = c; c = b; b = (b + rol(t, R[q * 4 + i % 4])) | 0;
+    }
+    a = (a + A) | 0; b = (b + B) | 0; c = (c + C) | 0; d = (d + D) | 0;
+  }
+  return [a, b, c, d].map(x => [0, 8, 16, 24].map(k => ((x >>> k) & 255).toString(16).padStart(2, '0')).join('')).join('');
+}
+const YG_RAR = {C:'Common', NR:'Normal Rare', SP:'Short Print', R:'Rare', SR:'Super Rare', UR:'Ultra Rare', UtR:'Ultimate Rare', ScR:'Secret Rare', GR:'Ghost Rare', HGR:'Holographic Rare', CR:"Collector's Rare", GUR:'Gold Rare', GScR:'Gold Secret Rare', PGR:'Premium Gold Rare',
+  NPR:'Normal Parallel Rare', RPR:'Rare Parallel Rare', SPR:'Super Parallel Rare', UPR:'Ultra Parallel Rare', ScPR:'Secret Parallel Rare', EScR:'Extra Secret Rare', EScPR:'Extra Secret Parallel Rare', PScR:'Prismatic Secret Rare', '20ScR':'20th Secret Rare', QCScR:'Quarter Century Secret Rare', '10000ScR':'10000 Secret Rare',
+  DNPR:'Duel Terminal Normal Parallel Rare', DRPR:'Duel Terminal Rare Parallel Rare', DSPR:'Duel Terminal Super Parallel Rare', DUPR:'Duel Terminal Ultra Parallel Rare', DScPR:'Duel Terminal Secret Parallel Rare', MLR:'Millennium Rare', KCR:'Kaiba Corporation Rare', KCC:'Kaiba Corporation Common', KCUR:'Kaiba Corporation Ultra Rare', USR:'Ultra Secret Rare', ORR:'Over Rush Rare'};
+let ygAbbs = null;   // le gallerie scrivono la rarità a volte per esteso
+const ygAbb = v => { if(!ygAbbs) ygAbbs = Object.fromEntries(Object.entries(YG_RAR).map(([a, b]) => [normTxt(b), a])); return ygAbbs[normTxt(v)] || v; };
+const jpClean = v => normTxt(str(v).replace(/\((?:ocg|japanese|jp|ocg-jp)\)/gi, ''));
+function ygImg(name, code, rar, alt, ext, file){
+  const pre = code.replace(/\//g, '').split('-')[0], f = (file || [name.replace(/[\s#,.:'"’“”?!&@%=[\]<>/\\・☆★-]/g, ''), pre, 'JP', rar, alt].filter(Boolean).join('-')) + '.' + (ext || 'png'), h = md5(f);
+  return `https://img.yugipedia.com/${h[0]}/${h.slice(0, 2)}/${encodeURIComponent(f)}`;
+}
+/* righe di una galleria: byCard = pagina di una carta (codice; espansione; rarità), altrimenti pagina di un'espansione (codice; carta; rarità) */
+function ygRows(wiki, byCard, title){
+  const out = [], re = byCard ? /\{\{\s*Card gallery\s*\|([^\n]*)\n([\s\S]*?)\n\}\}/gi : /\{\{\s*Set gallery\s*\|([^\n]*)\n([\s\S]*?)\n\}\}/gi;
+  for(const m of String(wiki || '').matchAll(re)){
+    if(byCard && !/region\s*=\s*JP\b/i.test(m[1])) continue;
+    const def = str((m[1].match(/rarity\s*=\s*([^|]+)/) || [])[1]) || 'C';
+    m[2].split('\n').forEach(line => {
+      const [left, opt = ''] = line.split('//'); if(left.includes('::')) return;   // illustrazioni, carte dell'anime, prove di stampa
+      const p = left.split(';').map(x => x.trim()); if(p.length < 2 || !/\d/.test(p[0])) return;
+      const o = {}; opt.split(';').forEach(x => { const [k, v] = x.split('::'); if(v) o[k.trim()] = v.trim(); });
+      (p[2] || def).split(',').map(x => x.trim()).filter(Boolean).forEach(r0 => { const r = ygAbb(r0), name = byCard ? title : p[1].replace(/\s*\((?:card|original|Arkana|pre-errata)\)$/i, '');
+        out.push({code:p[0], name, set:byCard ? p[1] : title, rar:r, rarity:YG_RAR[r] || r, img:ygImg(name, p[0], r, p[3], o.extension, o.file)}); });
+    });
+  }
+  return out;
+}
+/* testo di più pagine di Yugipedia insieme: Map(titolo chiesto → testo) */
+async function ygPages(titles){
+  const out = new Map(), T = [...new Set(titles)];
+  for(let i = 0; i < T.length; i += 40){
+    const part = T.slice(i, i + 40), j = await jpJson(YP_API + 'action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&titles=' + encodeURIComponent(part.join('|'))), q = j.query || {};
+    const to = new Map([...(q.normalized || []), ...(q.redirects || [])].map(x => [x.from, x.to])), pg = new Map(Object.values(q.pages || {}).map(p => { const r = p.revisions && p.revisions[0]; return [p.title, r ? (r.slots && r.slots.main ? r.slots.main['*'] : r['*']) || '' : '']; }));
+    part.forEach(t => { let k = t; for(let n = 0; n < 3 && to.has(k); n++) k = to.get(k); out.set(t, pg.get(k) || ''); });
+  }
+  return out;
+}
+const ygTitle = n => str(n).replace(/[\u2018\u2019\u00B4`]/g, "'").replace(/[\u2010-\u2015]/g, '-').replace(/[#|[\]{}<>]/g, ' ').replace(/\s+/g, ' ').trim();
+/* stampe giapponesi di ogni nome: Map(nome → righe) */
+async function ygJpPrints(names){
+  const xs = [...new Set(names)], pages = await ygPages(xs.map(n => 'Card Gallery:' + ygTitle(n)));
+  return new Map(xs.map(n => [n, ygRows(pages.get('Card Gallery:' + ygTitle(n)), true, ygTitle(n))]));
+}
+const isJp = c => c.lang === 'JP' || /\((?:ocg|japanese|ocg-jp)\)/i.test(c.set || '');
+const codeNum = v => ((str(v).split('-').pop().match(/\d+/) || [''])[0]).replace(/^0+/, '');
+/* quale stampa è la carta c: how = ok (espansione e rarità giuste), fill (rarità non scritta, una sola possibile), rar (la rarità scritta in giapponese non esiste), pick (da scegliere), none */
+function jpMatch(c, rows){
+  if(!rows.length) return {how:'none', rows};
+  const k = jpClean(c.set), cd = codeNum(c.code); let xs = k ? rows.filter(r => jpClean(r.set) === k) : [];
+  if(!xs.length && k.length >= 4){ const near = rows.filter(r => jpClean(r.set).startsWith(k)); if(new Set(near.map(r => jpClean(r.set))).size === 1) xs = near; }   // “Extra” → “Extra Pack”
+  if(!xs.length) return {how:'pick', rows, noSet:true};
+  if(cd){ const n = xs.filter(r => codeNum(r.code) === cd); if(n.length) xs = n; }
+  const rr = normTxt(c.rarity); if(rr){ const e = xs.filter(r => normTxt(r.rarity) === rr || (rr === 'common' && r.rar === 'NR')); if(e.length) return {how:'ok', row:e[0], rows:xs}; }
+  return xs.length === 1 ? {how: rr ? 'rar' : 'fill', row:xs[0], rows:xs} : {how:'pick', rows:xs};
+}
+/* l'immagine c'è davvero? (alcune stampe sono in elenco ma senza scansione) */
+function imgOk(u, ms=12000){ return new Promise(res => { const i = new Image(), t = setTimeout(() => res(false), ms); i.referrerPolicy = 'no-referrer'; i.onload = () => { clearTimeout(t); res(i.naturalWidth > 40); }; i.onerror = () => { clearTimeout(t); res(false); }; i.src = u; }); }
+async function jpImage(c){ const m = jpMatch(c, (await ygJpPrints([c.name])).get(c.name) || []); return m.row && await imgOk(m.row.img) ? m.row : null; }
+/* nel modulo della carta: lingua giapponese → immagine della stampa giapponese */
+async function jpForm(){
+  const w = topModal(); if(!w || !$('#f_img', w) || $('#f_game').value !== 'ygo' || $('#f_lang').value !== 'JP') return;
+  const read = () => ({name:str($('#f_name').value), set:str($('#f_set').value), code:str($('#f_code').value), rarity:str($('#f_rarity').value)}), c = read(), old = $('#f_img').value;
+  if(!c.name || !c.set || /img\.yugipedia\.com/.test(old)) return;
+  let r = null; try{ r = await jpImage(c); }catch(e){ return; }
+  if(!r || topModal() !== w || $('#f_lang').value !== 'JP' || $('#f_img').value !== old || !same(read(), c)) return;
+  $('#f_img').value = r.img; if(!c.rarity) $('#f_rarity').value = r.rarity; if(!c.code) $('#f_code').value = r.code; formPreview();
+  toast(c.rarity && normTxt(c.rarity) !== normTxt(r.rarity) && r.rar !== 'NR' ? `Immagine giapponese trovata. In giapponese questa stampa è ${r.rarity}, non ${c.rarity}: controlla la rarità.` : 'Immagine della stampa giapponese trovata', c.rarity && normTxt(c.rarity) !== normTxt(r.rarity) && r.rar !== 'NR' ? 'warn' : 'ok', 5000);
+}
+
+/* ---- controllo delle carte giapponesi già in archivio: prima si guarda, poi si applica ---- */
+const jpTodo = () => db.cards.filter(c => c.game === 'ygo' && isJp(c) && !/img\.yugipedia\.com/.test(c.img));
+async function jpImgOpen(){
+  const xs = jpTodo(); if(!xs.length){ toast('Tutte le carte giapponesi hanno già la loro immagine.', 'ok'); return; }
+  const m = new Map(); xs.forEach(c => { const k = grpKey(c) + '|' + kfold(c.code); if(!m.has(k)) m.set(k, {c, ids:[]}); m.get(k).ids.push(c.id); });
+  const w = openModal(`<div class="mh"><h2>Immagini giapponesi</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack" id="jp_b"><div class="mut">Cerco ${plural(m.size, 'stampa', 'stampe')} nelle gallerie di Yugipedia…</div></div><div class="mf"><button class="btn pri" data-act="jpApply" id="jp_go" disabled>Applica</button></div>`, {wide:true, lock:true});
+  let P; try{ P = await ygJpPrints([...m.values()].map(x => x.c.name)); }catch(e){ if(modals.includes(w)) $('#jp_b', w).innerHTML = '<div class="empty">Non riesco a leggere Yugipedia: controlla la connessione e riprova.</div>'; return; }
+  if(!modals.includes(w)) return;
+  const ord = {rar:0, pick:1, fill:2, ok:3, none:4};
+  w._jp = [...m.values()].map(x => { const r = jpMatch(x.c, P.get(x.c.name) || []); return {...x, ...r, on:!!r.row, fix:r.how === 'rar' || r.how === 'fill'}; }).sort((a, b) => ord[a.how] - ord[b.how] || cmpStr(a.c.name, b.c.name));
+  jpDraw(w);
+}
+/* cosa cambia scrivendo i dati della stampa giapponese: rarità e, se manca o è di un'altra stampa, numero */
+function jpFix(x){ const c = x.c, r = x.row, o = {}; if(!r) return o; if(normTxt(c.rarity) !== normTxt(r.rarity) && !(r.rar === 'NR' && normTxt(c.rarity) === 'common')) o.rarity = r.rarity; if(!c.code || codeNum(c.code) !== codeNum(r.code)) o.code = r.code; return o; }
+function jpDraw(w){
+  const L = w._jp, g = GAMES.ygo.color, im = (u, l) => `<figure><div class="art" style="--g:${g}"><div class="ph"><span>${l}</span></div>${u ? `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</div><figcaption>${l}</figcaption></figure>`;
+  const T = {rar:['Da controllare', 'La rarità scritta non esiste nella stampa giapponese: probabilmente è quella occidentale.'], pick:['Scegli la stampa', 'In giapponese ce n\'è più di una: tocca quella che hai.'], fill:['Dati mancanti, stampa unica', 'Mancava la rarità: in giapponese ne esiste una sola.'], ok:['Stampa esatta', 'Stessa espansione e stessa rarità.'], none:['Non trovate', 'Resta l\'immagine di adesso.']};
+  $('#jp_b', w).innerHTML = Object.keys(T).filter(h => L.some(x => x.how === h)).map(h => `<section><h3>${T[h][0]} · ${L.filter(x => x.how === h).length}</h3><div class="small mut" style="margin-bottom:8px">${T[h][1]}</div><div class="list">${L.map((x, i) => { if(x.how !== h) return ''; const f = jpFix(x), n = x.ids.reduce((t, id) => { const c = db.cards.find(y => y.id === id); return t + (c ? c.qty : 0); }, 0);
+    const what = [f.rarity && `rarità ${x.c.rarity ? `<s>${esc(x.c.rarity)}</s> ` : ''}<b>${esc(f.rarity)}</b>`, f.code && `numero ${x.c.code ? `<s>${esc(x.c.code)}</s> ` : ''}<b>${esc(f.code)}</b>`].filter(Boolean).join(' · ');
+    return `<div class="jprow ${x.on || h === 'pick' ? '' : 'off'}"><input type="checkbox" data-jp="${i}" ${x.on ? 'checked' : ''} ${x.row ? '' : 'disabled'} aria-label="Cambia immagine di ${esc(x.c.name)}">${im(x.c.img, 'adesso')}${x.row ? im(x.row.img, 'giapponese') : ''}<div class="jptx"><b>${esc(x.c.name)}</b><div class="small mut">${esc(x.c.set)}${n > 1 ? ` · ${n} copie` : ''}</div>${x.row ? `<div class="small">${esc(x.row.code)} · ${esc(x.row.rarity)}</div>` : ''}${what ? `<label class="check small"><input type="checkbox" data-jpf="${i}" ${x.fix ? 'checked' : ''}> <span>scrivi anche ${what}</span></label>` : ''}</div>${h === 'pick' ? `<div class="jppick">${x.rows.slice(0, 14).map((r, j) => `<button class="${x.row === r ? 'on' : ''}" data-act="jpPick" data-i="${i}" data-j="${j}">${im(r.img, esc(r.rarity))}${x.noSet ? `<span class="small mut">${esc(r.set)}</span>` : ''}</button>`).join('')}</div>` : ''}</div>`; }).join('')}</div></section>`).join('');
+  const n = L.filter(x => x.on && x.row).reduce((t, x) => t + x.ids.length, 0), b = $('#jp_go', w); b.disabled = !n; b.textContent = n ? `Applica a ${plural(n, 'carta', 'carte')}` : 'Applica';
+}
+async function jpApply(w){
+  const b = $('#jp_go', w); b.disabled = true; b.textContent = 'Controllo le immagini…';
+  const L = w._jp.filter(x => x.on && x.row), good = await Promise.all(L.map(x => imgOk(x.row.img))); if(!modals.includes(w)) return;
+  let n = 0, miss = 0, data = 0; const now = Date.now();
+  L.forEach((x, i) => { const f = x.fix ? jpFix(x) : {}; if(!good[i]) miss++; x.ids.forEach(id => { const c = db.cards.find(y => y.id === id); if(!c) return; if(good[i]){ c.img = x.row.img; n++; } if(Object.keys(f).length){ Object.assign(c, f); data++; } if(good[i] || Object.keys(f).length) c.updated = now; }); });
+  if(n || data) save(); closeModal(); render();
+  toastU(`${plural(n, 'immagine giapponese messa', 'immagini giapponesi messe')}${data ? `, ${plural(data, 'carta corretta', 'carte corrette')}` : ''}${miss ? `. ${plural(miss, 'scansione non disponibile', 'scansioni non disponibili')}` : ''}`, miss ? 'warn' : 'ok', 8000);
+}
+
+/* ---- espansioni giapponesi: elenco, rarità e immagini della stampa giapponese ---- */
+const jpSet = (game, set, cards) => game === 'ygo' && (/\((?:ocg|japanese|ocg-jp)\)/i.test(set) || (cards.length > 0 && cards.every(c => c.lang === 'JP')));
+const jpSetTitle = set => 'Set Card Galleries:' + ygTitle(str(set).replace(/\((?:ocg|japanese|jp|ocg-jp)\)/gi, '')) + ' (OCG-JP)';
+const jpCat = r => ({ct_blueprint:null, expansion:r.set, name:r.name, version:'', rarity:r.rarity, number:r.code, image_url:r.img, cm_ids:[], jp:true});
+async function jpSetRows(set, cards){
+  const t = jpSetTitle(set); let rows = ygRows((await ygPages([t])).get(t), false, set);
+  if(!rows.length && cards.length){   // nome un po' diverso: lo prendo dalla galleria di una carta che hai
+    const c = cards[0], m = jpMatch(c, (await ygJpPrints([c.name])).get(c.name) || []), r = m.how !== 'none' && !m.noSet && m.rows[0];
+    if(r){ const t2 = jpSetTitle(r.set); rows = ygRows((await ygPages([t2])).get(t2), false, set); }
+  }
+  return rows.map(jpCat);
+}
+
 const TD_API = 'https://api.tcgdex.net/v2/ja/';
 const PKM_SUFFIX = /(VMAX|VSTAR|V-UNION|GX|EX|ex|V|BREAK)$/;
 async function pokemonJapan(name){
@@ -1828,13 +1967,14 @@ function formPick(i){
   if(r.tdId && !r.rarity && $('#f_rarity')) $('#f_rarity').value = '';
   if(r.tdId && !r.rarity) jpJson(TD_API + 'cards/' + encodeURIComponent(r.tdId)).then(d => { const f = $('#f_rarity'); if(f && !f.value.trim() && d && d.rarity){ f.value = str(d.rarity); formPreview(); } }).catch(() => {});
   $('#f_results').classList.add('hidden');
-  formPreview(); toast('Campi compilati: controlla lingua e condizione.', 'ok');
+  formPreview(); toast('Campi compilati: controlla lingua e condizione.', 'ok'); jpForm();
 }
 const normTxt = v => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 async function findImage(c){
   // restituisce {img, ct, cm} se trova la stampa giusta, '' se non sicuro, null se errore di rete/accesso
   try{
     if(!CT_GAME[c.game]) return '';
+    if(c.game === 'ygo' && isJp(c) && c.set){ const r = await jpImage(c).catch(() => null); if(r) return {img:r.img}; }   // stampa giapponese
     if(!sbSession){ if(c.game !== 'pkm') return null; const res = await pokemonApi(c.name); const nm = normTxt(c.name); const pool = res.filter(r => normTxt(r.name) === nm);
       const pick = (c.code && pool.find(r => normTxt(r.code.split('/')[0]) === normTxt(c.code.split('/')[0]) && (!c.set || normTxt(r.set) === normTxt(c.set)))) || (c.set && pool.filter(r => normTxt(r.set) === normTxt(c.set)).length === 1 && pool.find(r => normTxt(r.set) === normTxt(c.set)));
       return pick && pick.img ? {img:pick.img, ct:null, cm:null} : ''; }
@@ -4452,7 +4592,7 @@ function viewData(){
       ${sbSession ? `<div class="row small"><span>Stato: <b>${esc({off:'non attiva', ok:'sincronizzato', saving:'salvataggio…', pending:'modifiche da salvare', error:'errore', offline:'offline'}[sync.status] || sync.status)}</b>${sync.msg ? ' · ' + esc(sync.msg) : ''}</span><span class="spacer"></span><button class="btn sm" data-act="syncNow">${ic('sync')} Sincronizza ora</button></div>` : ''}
       <div class="row">${sbSession ? `<span>${ic('ok')} Collegato${sbSession.email ? ' come <b>' + esc(sbSession.email) + '</b>' : ''}</span><span class="spacer"></span><button class="btn sm" data-act="sbSwitch">${ic('swap')} Cambia account</button><button class="btn sm" data-act="sbLogout">Esci</button>` : `<span class="mut">Non collegato</span><span class="spacer"></span><button class="btn sm" data-act="sbSignupOpen">${ic('star')} Crea un account</button><button class="btn pri sm" data-act="sbLoginOpen">Accedi</button>`}</div>
       <div class="small dim">Ogni account ha il suo archivio separato: carte, album, lotti, vendite e vetrina. Un amico può crearsi un account qui e usare l'app con le sue carte, senza vedere le tue.</div>
-      <div><button class="btn" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>${ic('image')} Trova immagini mancanti</button></div>
+      <div><button class="btn" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>${ic('image')} Trova immagini mancanti</button> <button class="btn" data-act="jpImg">Immagini giapponesi</button></div>
       <div class="small dim">Per le carte senza espansione o con più stampe possibili non indovino: le scegli tu con “Cerca online”.</div></div>
     <div class="panel stack"><h2>CardTrader</h2>
       <div class="small mut">Collega le tue inserzioni CardTrader alle carte dell'archivio (stessa stampa, condizione e lingua): poi le vendite fatte su CardTrader si possono registrare da sole, con ordine, commissioni e spedizione. Prima di cambiare qualcosa ti mostro l'anteprima.</div>
@@ -4760,7 +4900,7 @@ function viewSets(){
   const xs = all.filter(x => (!g || x.game === g) && (!q || fold(x.set).includes(q))).sort(SET_SORT[s][1]), todo = all.filter(x => !x.tot).length, lim = ui.setLim || 80;
   return `<div class="toolbar"><input type="search" id="setQ" placeholder="Cerca un'espansione…" value="${esc(ui.setQ || '')}" style="flex:1;min-width:150px"><select data-setsort>${opts(Object.entries(SET_SORT).map(([k, v]) => [k, v[0]]), s)}</select></div>
   <div class="row" style="margin-bottom:12px"><div class="gchips"><button class="gchip ${!g ? 'on' : ''}" data-act="setG" data-g="">Tutte · ${all.length}</button>${GAME_ORDER.filter(k => all.some(x => x.game === k)).map(k => `<button class="gchip ${g === k ? 'on' : ''}" style="--g:${GAMES[k].color}" data-act="setG" data-g="${k}">${GAMES[k].name} · ${all.filter(x => x.game === k).length}</button>`).join('')}</div><span class="spacer"></span>${todo && sbSession ? `<button class="btn sm" data-act="setCalc" ${ui.setBusy ? 'disabled' : ''}>${ui.setBusy ? esc(ui.setBusy) : 'Calcola quanto sono complete'}</button>` : ''}</div>
-  <div class="setgrid">${xs.slice(0, lim).map(x => `<button class="setcard" style="--g:${GAMES[x.game].color}" data-act="setOpen" data-k="${esc(x.k)}"><b>${esc(x.set)}</b><span class="mut">${x.tot ? `${Math.min(x.n, x.tot)} carte su ${x.tot}` : plural(x.n, 'carta diversa', 'carte diverse')} · ${plural(x.copies, 'copia', 'copie')}</span><i class="pbar"><i style="width:${x.pct == null ? 0 : Math.max(2, x.pct)}%"></i></i>${x.pct != null ? `<em>${x.pct >= 100 ? 'completa' : Math.floor(x.pct) + '%'}</em>` : ''}</button>`).join('')}</div>${xs.length > lim ? `<div class="more"><button class="btn" data-act="setMore">Mostra altre (${xs.length - lim})</button></div>` : ''}${xs.length ? '' : '<div class="empty">Nessuna espansione con questo nome.</div>'}`;
+  <div class="setgrid">${xs.slice(0, lim).map(x => `<button class="setcard" style="--g:${GAMES[x.game].color}" data-act="setOpen" data-k="${esc(x.k)}"><b>${esc(x.set)}</b><span class="mut">${x.tot ? `${plural(Math.min(x.n, x.tot), 'carta', 'carte')} su ${x.tot}` : plural(x.n, 'carta diversa', 'carte diverse')} · ${plural(x.copies, 'copia', 'copie')}</span><i class="pbar"><i style="width:${x.pct == null ? 0 : Math.max(2, x.pct)}%"></i></i>${x.pct != null ? `<em>${x.pct >= 100 ? 'completa' : Math.floor(x.pct) + '%'}</em>` : ''}</button>`).join('')}</div>${xs.length > lim ? `<div class="more"><button class="btn" data-act="setMore">Mostra altre (${xs.length - lim})</button></div>` : ''}${xs.length ? '' : '<div class="empty">Nessuna espansione con questo nome.</div>'}`;
 }
 /* righe del catalogo di una o più espansioni (a pagine da 1000) */
 async function catalogSets(game, sets, cols, onPage){
@@ -4777,8 +4917,10 @@ async function setCalc(){
   const show = t => { ui.setBusy = t; const b = $('[data-act=setCalc]'); if(b){ b.disabled = !!t; b.textContent = t || 'Calcola quanto sono complete'; } };
   let done = 0; show(`Leggo il catalogo… 0/${todo.length}`);
   try{
+    const jp = todo.filter(x => jpSet(x.game, x.set, x.cards));
+    if(jp.length){ const pg = await ygPages(jp.map(x => jpSetTitle(x.set))); jp.forEach(x => { const p = [...new Set(ygRows(pg.get(jpSetTitle(x.set)), false, x.set).map(r => printKey(r.name, r.code)))]; SETTOT[x.k] = {n:p.length, at:Date.now(), p:p.join('\n')}; }); done += jp.length; }
     for(const game of Object.keys(CT_GAME)){
-      const xs = todo.filter(x => x.game === game);
+      const xs = todo.filter(x => x.game === game && !jp.includes(x));
       for(let i = 0; i < xs.length; i += 25){
         const part = xs.slice(i, i + 25), rows = await catalogSets(game, part.map(x => x.set), 'expansion,name,number'), m = new Map();
         rows.forEach(r => { if(!m.has(r.expansion)) m.set(r.expansion, new Set()); m.get(r.expansion).add(printKey(r.name, r.number)); });
@@ -4793,8 +4935,10 @@ async function setOpen(k){
   const i = k.indexOf('|'), game = k.slice(0, i), set = k.slice(i + 1), g = GAMES[game];
   const w = openModal(`<div class="mh"><span class="chip" style="color:${g.color};border-color:${g.color}">${g.short}</span><h2>${esc(set)}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb" id="so_b"><div class="mut">Leggo il catalogo…</div></div>`, {wide:true});
   const own = db.cards.filter(c => c.game === game && c.set === set && placeable(c)), S = w._set = {k, game, set, tab:'miss', rows:null, lim:120};
-  if(sbSession) try{
-    let rows = await catalogSets(game, [set], 'ct_blueprint,expansion,name,version,rarity,number,image_url,cm_ids');
+  S.jp = jpSet(game, set, own);
+  if(S.jp) try{ S.rows = await jpSetRows(set, own); }catch(e){ S.err = true; }
+  if(sbSession && !(S.rows && S.rows.length)) try{
+    S.err = false; let rows = await catalogSets(game, [set], 'ct_blueprint,expansion,name,version,rarity,number,image_url,cm_ids');
     if(!rows.length){   // nome diverso da quello del catalogo: lo trovo dalle carte già collegate
       const ct = own.find(c => c.ct); if(ct){ const r = await sbRest(`catalog?select=expansion&ct_blueprint=eq.${ct.ct}`); if(r.ok && r.data && r.data[0]) rows = await catalogSets(game, [r.data[0].expansion], 'ct_blueprint,expansion,name,version,rarity,number,image_url,cm_ids'); }
     }
@@ -4809,18 +4953,19 @@ function setGroups(S){
   own.forEach(c => { if(placeable(c) && c.ct && cat.has(c.ct)) byCt.set(c.ct, (byCt.get(c.ct) || 0) + c.qty); });
   matchPrints([...new Set(S.rows.map(r => printKey(r.name, r.number)))], own.filter(c => placeable(c) && !(c.ct && cat.has(c.ct)))).forEach((q, k) => byK.set(k, q));
   const wish = new Set(own.filter(c => c.status === 'wish').map(c => printKey(c.name, c.code))), m = new Map();
-  S.rows.forEach(r => { const k = printKey(r.name, r.number); let x = m.get(k); if(!x){ x = {k, name:str(r.name), code:str(r.number), img:'', vers:[], own:0, wish:wish.has(k)}; m.set(k, x); } const n = byCt.get(+r.ct_blueprint) || 0; x.vers.push({r, n}); x.own += n; if(!x.img || n) x.img = safeUrl(r.image_url) || x.img; });
+  S.rows.forEach(r => { const k = printKey(r.name, r.number); let x = m.get(k); if(!x){ x = {k, name:str(r.name), code:str(r.number), img:'', vers:[], own:0, wish:wish.has(k)}; m.set(k, x); } const n = r.jp ? own.reduce((t, c) => t + (placeable(c) && normTxt(c.name) === normTxt(r.name) && normTxt(c.rarity) === normTxt(r.rarity) ? c.qty : 0), 0) : byCt.get(+r.ct_blueprint) || 0; x.vers.push({r, n}); if(!r.jp) x.own += n; if(!x.img || n) x.img = safeUrl(r.image_url) || x.img; });
   m.forEach(x => { x.own += byK.get(x.k) || 0; });
   return [...m.values()].sort((a, b) => coll.compare(a.code, b.code) || cmpStr(a.name, b.name));
 }
 function setDraw(w){
   const S = w._set, b = $('#so_b', w);
-  if(!S.rows || !S.rows.length){ b.innerHTML = `<div class="empty">${!sbSession ? 'Accedi per vedere le carte che ti mancano.' : S.err ? 'Non riesco a leggere il catalogo: controlla la connessione e riprova.' : 'Questa espansione non è nel catalogo CardTrader, quindi non so quali carte la compongono.'}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="goArch" data-k="set" data-val="${esc(S.set)}">Vedi le tue carte</button></div>`; return; }
+  if(!S.rows || !S.rows.length){ b.innerHTML = `<div class="empty">${!sbSession ? 'Accedi per vedere le carte che ti mancano.' : S.jp && S.err ? 'Non riesco a leggere le gallerie giapponesi: controlla la connessione e riprova.' : S.err ? 'Non riesco a leggere il catalogo: controlla la connessione e riprova.' : 'Questa espansione non è nel catalogo CardTrader, quindi non so quali carte la compongono.'}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="goArch" data-k="set" data-val="${esc(S.set)}">Vedi le tue carte</button></div>`; return; }
   const gs = setGroups(S), have = gs.filter(x => x.own), miss = gs.filter(x => !x.own), xs = S.tab === 'miss' ? miss : S.tab === 'own' ? have : gs, pct = Math.floor(have.length / gs.length * 100);
   if(SETTOT){ SETTOT[S.k] = {n:gs.length, at:Date.now(), p:gs.map(x => x.k).join('\n')}; setTotSave(); }
   S.xs = xs;
-  b.innerHTML = `<div class="setcard big" style="--g:${GAMES[S.game].color}"><b>${have.length} carte su ${gs.length}</b><span class="mut">${miss.length ? `te ne mancano ${miss.length}` : 'le hai tutte'}</span><i class="pbar"><i style="width:${Math.max(1, pct)}%"></i></i><em>${pct}%</em></div>
+  b.innerHTML = `<div class="setcard big" style="--g:${GAMES[S.game].color}"><b>${plural(have.length, 'carta', 'carte')} su ${gs.length}</b><span class="mut">${miss.length ? `te ne mancano ${miss.length}` : 'le hai tutte'}</span><i class="pbar"><i style="width:${Math.max(1, pct)}%"></i></i><em>${pct}%</em></div>
   <div class="toolbar" style="margin:14px 0 10px"><div class="seg">${[['miss', 'Mancanti', miss.length], ['own', 'Le hai', have.length], ['all', 'Tutte', gs.length]].map(([k, l, n]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="setTab" data-t="${k}">${l} · ${n}</button>`).join('')}</div><span class="spacer"></span>${S.tab === 'miss' && miss.length ? `<button class="btn sm" data-act="setCopy">Copia la lista</button>` : ''}<button class="btn sm" data-act="goArch" data-k="set" data-val="${esc(S.set)}">Vedi nell'archivio</button></div>
+  ${S.jp && S.rows[0].jp ? '<div class="small dim" style="margin-bottom:8px">Elenco, rarità e immagini della stampa giapponese, dalle gallerie di Yugipedia.</div>' : ''}
   ${xs.length ? `<div class="cards mini">${xs.slice(0, S.lim).map((x, i) => `<div class="tile ${x.own ? '' : 'miss'}" style="--g:${GAMES[S.game].color}" data-act="setCard" data-i="${i}">${art({name:x.name, game:S.game, img:x.img}, (x.own ? `<span class="qty">×${x.own}</span>` : '') + (x.wish && !x.own ? '<span class="gtag">CERCO</span>' : ''))}<div class="bd"><div class="nm">${esc(x.name)}</div><div class="st">${esc([x.code, x.vers.length > 1 ? x.vers.length + ' versioni' : str(x.vers[0].r.rarity) || str(x.vers[0].r.version)].filter(Boolean).join(' · '))}</div></div></div>`).join('')}</div>${xs.length > S.lim ? `<div class="more"><button class="btn" data-act="setMoreIn">Mostra altre (${xs.length - S.lim})</button></div>` : ''}` : `<div class="empty">${S.tab === 'miss' ? 'Complimenti: espansione completa.' : 'Nessuna carta.'}</div>`}`;
 }
 /* tocco su una carta dell'espansione: scegli la versione e se la cerchi o ce l'hai già */
@@ -4833,7 +4978,7 @@ async function setCard(w, i){
     ${mine.length ? `<button class="btn" data-sv="open">Apri la tua copia</button>` : ''}</div><div class="mf"><button class="btn" data-sv="wish">La cerco</button><button class="btn pri" data-sv="add">Ce l'ho: aggiungila</button></div>`);
   $$('[data-sv]', box).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); const a = b.dataset.sv, v = x.vers[+($('[name=sv]:checked', box) || {value:0}).value];
     closeModal(); if(a === 'open'){ closeAll(); showCard(mine[0].id); return; }
-    const p = {game:S.game, set:S.set, code:x.code, rarity:str(v.r.rarity) || str(v.r.version), img:safeUrl(v.r.image_url), ct:+v.r.ct_blueprint || null, cm:Array.isArray(v.r.cm_ids) && v.r.cm_ids.length ? +v.r.cm_ids[0] : null, lang:lastLang(S.game)};
+    const p = {game:S.game, set:S.set, code:x.code, rarity:str(v.r.rarity) || str(v.r.version), img:safeUrl(v.r.image_url), ct:+v.r.ct_blueprint || null, cm:Array.isArray(v.r.cm_ids) && v.r.cm_ids.length ? +v.r.cm_ids[0] : null, lang:S.jp ? 'JP' : lastLang(S.game)};
     if(a === 'wish'){ db.cards.push(normCard({...p, name:x.name, status:'wish', qty:1})); save(); setDraw(w); toastU(`${x.name}: aggiunta alle carte che cerchi`); }
     else { formCard(null, p); $('#f_name').value = x.name; formPreview(); topModal()._onClose = () => { if(modals.includes(w)) setDraw(w); }; } }));
 }
@@ -4860,6 +5005,9 @@ document.addEventListener('click', async e => {
     case 'sortBy': ui.sort = ui.sort === el.dataset.a ? el.dataset.b : el.dataset.a; saveLocal(); rerenderArch(); break;
     case 'cardGo': cardStep(+el.dataset.d); break;
     case 'keys': keysHelp(); break;
+    case 'jpImg': jpImgOpen(); break;
+    case 'jpPick': { const w = topModal(), x = w._jp[+el.dataset.i]; x.row = x.rows[+el.dataset.j]; x.on = true; x.fix = true; const y = $('.modal', w).scrollTop; jpDraw(w); $('.modal', w).scrollTop = y; break; }
+    case 'jpApply': jpApply(topModal()); break;
     /* annunci */
     case 'adCard': if(modals.length) closeModal(); adOpen([id]); break;
     case 'adSel': adOpen(db.cards.filter(c => ui.sel.has(c.id)).map(c => c.id)); break;
@@ -5121,6 +5269,9 @@ document.addEventListener('change', e => {
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); sellHandVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_store'){ formLoc(); $('#f_page').value = ''; $('#f_slot').value = ''; return; }
   if(t.id === 'f_status'){ formLoc(); platVis(); wishVis(); return; }
+  if(t.id === 'f_lang'){ jpForm(); return; }
+  if(t.matches('[data-jp]')){ const w = topModal(); w._jp[+t.dataset.jp].on = t.checked; jpDraw(w); return; }
+  if(t.matches('[data-jpf]')){ topModal()._jp[+t.dataset.jpf].fix = t.checked; return; }
   if(t.id === 'f_plat'){ sellHint(); return; }
   if(t.id === 'f_lot'){ lotVis(); sellHint(); return; }
   if(t.id === 'cm_mode'){ cmDraw(); return; }
