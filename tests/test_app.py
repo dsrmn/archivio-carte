@@ -332,7 +332,8 @@ def run(viewport, tag):
         check(page.evaluate("!window.__x && !window.__y"), f'{tag}: no XSS')
         check(page.evaluate("db.cards.at(-1).img") == '', f'{tag}: unsafe img url dropped')
         page.keyboard.press('Escape')
-        # reload persistence
+        # reload persistence (prima aspetta che la cronologia del tasto Indietro sia allineata: una ricarica a pochi ms dalla chiusura si annulla)
+        page.wait_for_function('!NAV.busy && NAV.d === navDepth()')
         page.reload()
         check(len(ls(page)['cards']) == len(snapshot['cards']) + 1, f'{tag}: persisted after reload')
         page.click('#tabs button[data-v=home]')
