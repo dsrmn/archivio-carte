@@ -13,7 +13,7 @@ with sync_playwright() as p:
     pg.goto(APP)
     pg.click('text=Carica dati di esempio')
     # home stat click -> archive filter none
-    pg.click('.stat:has-text("Senza posto")')
+    pg.click('.cnt:has-text("senza posto")')
     n = pg.evaluate("filtered().length"); exp = pg.evaluate("db.cards.filter(c=>placeable(c)&&!validLoc(c)).length")
     check(n==exp and n>0, f'stat -> unplaced filter {n}/{exp}')
     # network blocked search shows message, no crash

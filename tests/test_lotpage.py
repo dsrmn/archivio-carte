@@ -56,7 +56,7 @@ with sync_playwright() as p:
         lk = pg.query_selector('.mwrap [data-act=lotOpen]')
         if lk: lk.click(); pg.wait_for_timeout(150)
         else: ev("lotOpen(_L)")
-        check(ev("ui.view") == 'sales' and ev("ui.reg.page") == 'lots' and '📦 Lotto fiera Milano' in pg.inner_text('#view') and not pg.query_selector('.mwrap'), f'{tag}: lot link opens the lot page')
+        check(ev("ui.view") == 'sales' and ev("ui.reg.page") == 'lots' and 'Lotto fiera Milano' in pg.inner_text('#view') and not pg.query_selector('.mwrap'), f'{tag}: lot link opens the lot page')
         check(ev("document.documentElement.scrollWidth <= innerWidth"), f'{tag}: no overflow')
         pg.screenshot(path=f'/tmp/lotpage_{tag}.png', full_page=True)
         ctx.close()

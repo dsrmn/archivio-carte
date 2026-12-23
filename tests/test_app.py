@@ -95,7 +95,7 @@ def run(viewport, tag):
         page.click('[data-act=clearAll]') if page.query_selector('[data-act=clearAll]') else None
         page.evaluate("ui.f={q:'',game:'',status:'',set:'',rarity:'',lang:'',cond:'',foil:'',ed:'',loc:''}; render()")
         page.select_option('[data-sort]', 'name_asc')
-        first = page.inner_text('.cards .tile .nm')
+        first = page.text_content('.cards .tile .nm')
         check(first.startswith('Ash'), f'{tag}: sort name asc first={first}')
         page.click('[data-act=mode][data-val=list]')
         check(page.query_selector('.list .lrow') is not None, f'{tag}: list mode')
