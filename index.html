@@ -969,6 +969,24 @@ function homeMoney(){
   <div class="moneyg"><div class="figs">${fig('Guadagno netto', `<span class="${cls(A.net)}">${moneyS(A.net)}</span>`, B && moneyS(B.net), 'main', p === 'a' ? `su ${plural(A.copies, 'copia venduta', 'copie vendute')}` : '')}${fig('Incassato', money(A.rev), B && money(B.rev))}${fig('Speso in carte', money(A.buy), B && money(B.buy))}${fig('Costi di gestione', money(man(A)), B && money(man(B)))}</div>${wide}</div>
   <div class="small dim">Costi di gestione: commissioni, spedizioni pagate e altre spese. Le carte da lotto contano come incasso: il costo si legge nel saldo del lotto.</div></section>`;
 }
+/* valore delle carte in vendita: prezzo richiesto × copie; netto = tolte le commissioni della piattaforma, una vendita per copia */
+function saleValue(){
+  const r = {gross:0, net:0, gain:0, gainQ:0, qty:0, priced:0, games:new Map()};
+  db.cards.forEach(c => {
+    if(c.status !== 'sale') return; r.qty += c.qty; if(!(c.sell > 0)) return;
+    const g = c.sell * c.qty, n = (c.sell - feeFor(c.plat, 1, c.sell)) * c.qty; r.priced += c.qty; r.gross += g; r.net += n; r.games.set(c.game, (r.games.get(c.game) || 0) + g);
+    if(!c.lot && c.buy != null){ r.gain += n - c.buy * c.qty; r.gainQ += c.qty; }
+  });
+  r.gross = r2(r.gross); r.net = r2(r.net); r.gain = r2(r.gain); r.miss = r.qty - r.priced; return r;
+}
+function homeValue(){
+  const v = saleValue(), all = db.cards.filter(placeable).reduce((t, c) => t + c.qty, 0), f = (l, b, e, c='') => `<div class="fig ${c}"><span>${l}</span><b>${b}</b><em>${e}</em></div>`;
+  const head = `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Valore in vendita</h2><span class="spacer"></span>${v.qty ? '<button class="btn sm" data-act="goArch" data-k="status" data-val="sale">Vedi le carte</button>' : ''}</div>`;
+  if(!v.qty) return `<section class="panel">${head}<div class="small mut">Nessuna carta in vendita. Metti lo stato “In vendita” e un prezzo richiesto: qui vedrai quanto valgono in tutto.</div></section>`;
+  return `<section class="panel">${head}<div class="figs">${f('Al prezzo richiesto', money(v.gross), `${plural(v.priced, 'copia', 'copie')} con prezzo`, 'main')}${f('Tolte commissioni', money(v.net), 'se le vendi tutte')}${f('Guadagno previsto', v.gainQ ? `<span class="${cls(v.gain)}">${moneyS(v.gain)}</span>` : '—', v.gainQ === v.priced ? 'tolto il costo' : `su ${plural(v.gainQ, 'copia', 'copie')} con costo`)}</div>
+  ${v.games.size > 1 ? `<div class="small mut" style="margin-top:12px">${GAME_ORDER.filter(g => v.games.has(g)).map(g => `<span style="color:${GAMES[g].color}">${GAMES[g].name}</span> ${money(r2(v.games.get(g)))}`).join(' · ')}</div>` : ''}
+  <div class="small dim" style="margin-top:10px">${v.miss ? `${plural(v.miss, 'copia in vendita è senza prezzo', 'copie in vendita sono senza prezzo')} e non ${v.miss === 1 ? 'è contata' : 'sono contate'}. ` : ''}Conta solo le carte in vendita: ${v.qty} copie su ${all} possedute.</div></section>`;
+}
 function viewHome(){
   const cs = db.cards;
   if(!cs.length) return `<div class="panel hero"><div class="big">🃏</div><h1>Il tuo archivio è vuoto</h1>
@@ -1005,6 +1023,7 @@ function viewHome(){
   ${!sbSession ? `<div class="alert warn" style="margin:0 0 14px">${ic('cloud')} <div class="spacer"><b>Non sei collegato</b><div class="small mut">I dati restano solo su questo dispositivo. Accedi per sincronizzarli con PC e telefono.</div></div><button class="btn sm pri" data-act="sbLoginOpen">Accedi</button></div>` : ''}
   <div class="homeg">
     <div class="stack">${homeMoney()}
+      ${homeValue()}
       <section class="panel"><h2>La collezione</h2><div class="cnts">${cnt(copies, 'copie', 'status', '', 'var(--ac)')}${cnt(owned.length, 'voci', 'status', '', 'var(--ygo)')}${cnt(sets, 'espansioni', '', 'sets', 'var(--pkm)')}${cnt(sale, 'in vendita', 'status', 'sale', 'var(--ok)')}${cnt(wish, 'che cerchi', '', 'wish', 'var(--ac2)')}${db.storages.length && unplaced ? cnt(unplaced, 'senza posto', 'loc', 'none', 'var(--warn)') : ''}</div>
       ${byGame.map(x => `<button class="gbar" data-act="goArch" data-k="game" data-val="${x.g}" style="--g:${GAMES[x.g].color}"><b>${GAMES[x.g].name}</b><span class="tr"><i style="width:${Math.max(2, x.n / max * 100)}%"></i></span><span class="mut">${x.n}</span></button>`).join('')}</section></div>
     <section class="panel todo"><h2>Da fare</h2>${alerts}${hid ? `<button class="btn sm ghost" data-act="alShow" style="margin-top:8px">Mostra ${plural(hid, 'avviso nascosto', 'avvisi nascosti')}</button>` : ''}</section>
