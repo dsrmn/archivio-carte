@@ -18,7 +18,7 @@ with sync_playwright() as p:
         pg.click('text=Carica dati di esempio'); pg.wait_for_timeout(3000); ev(SETUP)
         check(ev("db.orders[3].status") == 'consegnato', f'{tag}: in-person order is never "to ship"')
         ev("sellForm(_C)"); pg.wait_for_selector('#x_plat')
-        check(vis(pg, '#x_shipIn') and vis(pg, '#x_order') and not vis(pg, '#x_handnote'), f'{tag}: Cardmarket shows shipping and order')
+        check(not vis(pg, '#x_shipIn') and vis(pg, '#x_order') and vis(pg, '#x_status') and not vis(pg, '#x_handnote'), f'{tag}: Cardmarket hides shipping, keeps order')
         pg.select_option('#x_plat', 'Di persona')
         check(not vis(pg, '#x_shipIn') and not vis(pg, '#x_shipOut') and not vis(pg, '#x_order') and not vis(pg, '#x_status') and vis(pg, '#x_handnote') and vis(pg, '#x_buyer'), f'{tag}: in person hides shipping, order and status')
         check('facoltativo' in pg.inner_text('#x_buylbl').lower(), f'{tag}: buyer optional')

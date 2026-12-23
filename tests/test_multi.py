@@ -40,9 +40,9 @@ with sync_playwright() as p:
         pg.select_option('#mc_split','eq'); L=ev("mcCalc().L.map(x=>x.line)"); check(L==[18.6,6.2,6.2], f'{tag}: parti uguali {L}')
         pg.select_option('#mc_split','prop'); L=ev("mcCalc().L.map(x=>x.line)"); check(abs(sum(L)-31)<1e-6 and L[2]==0, f'{tag}: in proporzione ai prezzi {L}')
         pg.select_option('#mc_split','mar'); pg.fill('#mc_total','5'); L=ev("mcCalc().L.map(x=>x.line)"); check(min(L)>=0 and abs(sum(L)-5)<1e-6, f'{tag}: sotto costo nessun prezzo negativo {L}')
-        pg.fill('#mc_total','31'); pg.select_option('#mc_plat','Cardmarket'); pg.fill('#mc_shipIn','1,5'); pg.fill('#mc_shipOut','1,25'); pg.fill('#mc_buyer','mario88')
+        pg.fill('#mc_total','31'); pg.select_option('#mc_plat','Cardmarket'); check(not pg.is_visible('#mc_shipIn') and not pg.is_visible('#mc_shipOut') and pg.is_visible('#mc_status'), f'{tag}: Cardmarket senza spedizione, con stato ordine'); pg.fill('#mc_buyer','mario88')
         check(ev("mcCalc().fee")==1.55, f'{tag}: commissione 5% una volta sola sul totale')
-        net=ev("mcCalc().net"); check(net==18.7, f'{tag}: netto 31+1,5−1,55−1,25−11 = 18,70 ({net})')
+        net=ev("mcCalc().net"); check(net==18.45, f'{tag}: netto 31−1,55−11 = 18,45 ({net})')
         ov=ev("document.querySelector('.modal').scrollWidth-document.querySelector('.modal').clientWidth"); check(ov<=1, f'{tag}: finestra senza scorrimento laterale {ov}')
         pg.screenshot(path=f'{SHOTS}/multi_{tag}.png')
         # il conto resta se chiudi
@@ -51,7 +51,7 @@ with sync_playwright() as p:
         pg.click('[data-act=mcSave]')
         r=ev("({n:db.sales.length,o:db.orders.length,rev:r2(db.sales.reduce((t,x)=>t+saleRev(x),0)),net:r2(db.sales.reduce((t,x)=>t+saleNet(x),0)),st:db.cards.filter(c=>['1','2'].includes(c.id)).map(c=>c.status),lot:db.cards.find(c=>c.id==='3').qty,one:new Set(db.sales.map(x=>x.order)).size,fee:r2(db.sales.reduce((t,x)=>t+x.fee,0)),lotnull:db.sales.find(x=>x.lot).cost,ost:db.orders[0].status})")
         check(r['n']==3 and r['o']==1 and r['one']==1 and r['ost']=='da_spedire', f'{tag}: tre vendite in un solo ordine {r}')
-        check(r['rev']==32.5 and r['net']==18.7 and r['fee']==1.55, f'{tag}: registri uguali al riepilogo')
+        check(r['rev']==31 and r['net']==18.45 and r['fee']==1.55, f'{tag}: registri uguali al riepilogo')
         check(r['st']==['sold','sold'] and r['lot']==1 and r['lotnull'] is None, f'{tag}: copie scalate, carta da lotto senza costo singolo')
         check(ev("MC.rows.length")==0 and ev("ui.sel.size")==0, f'{tag}: conto svuotato')
         # di persona: niente ordine; acquirente già visto riconosciuto

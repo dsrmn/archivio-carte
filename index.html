@@ -599,8 +599,10 @@ function normOrder(x){
     tracking: str(x.tracking, 120), shipDate: vDate(x.shipDate), notes: str(x.notes, 1000), created: +x.created || Date.now(), ext: str(x.ext, 40)};
 }
 function normLot(x){ if(!x || typeof x !== 'object') return null; const desc = str(x.desc, 200); if(!desc) return null; return {id: str(x.id, 60) || uid(), desc, date: vDate(x.date) || today(), total: num(x.total) ?? 0}; }
+/* su Cardmarket conta solo la commissione, mai la spedizione */
+function isCm(pl){ return /^cardmarket$/i.test(String(pl || '').trim()); }
 function defaultSaleSettings(){ return {platforms:[
-  {id:'cm', name:'Cardmarket', pct:5, fix:0, ship:1.2},
+  {id:'cm', name:'Cardmarket', pct:5, fix:0, ship:0},
   {id:'ct', name:'CardTrader', pct:0, fix:0, ship:0},
   {id:'vin', name:'Vinted', pct:0, fix:0, ship:0},
   {id:'hand', name:'Di persona', pct:0, fix:0, ship:0},
@@ -699,7 +701,7 @@ function normExpense(x){
 function normSaleSettings(x){
   const d = defaultSaleSettings();
   if(!x || typeof x !== 'object') return d;
-  const ps = Array.isArray(x.platforms) ? x.platforms.map(p => p && str(p.name, 40) ? {id: str(p.id, 40) || uid(), name: str(p.name, 40), pct: Math.min(100, num(p.pct) || 0), fix: num(p.fix) || 0, ship: num(p.ship) || 0} : null).filter(Boolean) : [];
+  const ps = Array.isArray(x.platforms) ? x.platforms.map(p => p && str(p.name, 40) ? {id: str(p.id, 40) || uid(), name: str(p.name, 40), pct: Math.min(100, num(p.pct) || 0), fix: num(p.fix) || 0, ship: isCm(p.name) ? 0 : num(p.ship) || 0} : null).filter(Boolean) : [];
   const seen = new Set(); const plats = ps.filter(p => { const k = p.name.toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; });
   return {platforms: plats.length ? plats : d.platforms, def: str(x.def, 40) || d.def, margin: num(x.margin) ?? d.margin};
 }
@@ -3354,7 +3356,7 @@ function centSplit(total, weights){
 function mcCalc(){
   const L = MC.rows.map(r => ({r, c: mcCard(r.id)})).filter(x => x.c).map(x => ({...x, q: x.r.q, unit: num(x.r.unit), cost: x.c.lot ? 0 : (x.c.buy ?? 0)}));
   const copies = L.reduce((t, x) => t + x.q, 0), group = MC.total.trim() === '' ? null : num(MC.total);
-  const plat = MC.plat || SS().def, hand = isHand(plat), P = platByName(plat);
+  const plat = MC.plat || SS().def, hand = isHand(plat), noShip = hand || isCm(plat), P = platByName(plat);
   if(group != null && L.length){
     const base = L.map(x => x.cost * x.q), B = base.reduce((a, b) => a + b, 0), list = L.map(x => (x.unit || 0) * x.q);
     let w = L.map(x => x.q);                                                       // parti uguali per copia
@@ -3364,9 +3366,9 @@ function mcCalc(){
   } else L.forEach(x => { x.line = x.unit == null ? null : r2(x.unit * x.q); });
   const rev = r2(L.reduce((t, x) => t + (x.line || 0), 0)), missing = L.filter(x => x.line == null).length;
   const fee = MC.fee != null ? (num(MC.fee) || 0) : (rev > 0 ? feeFor(plat, 1, rev) : 0);
-  const shipIn = hand ? 0 : (num(MC.shipIn) || 0), shipOut = hand ? 0 : MC.shipOut != null ? (num(MC.shipOut) || 0) : (P ? P.ship : 0);
+  const shipIn = noShip ? 0 : (num(MC.shipIn) || 0), shipOut = noShip ? 0 : MC.shipOut != null ? (num(MC.shipOut) || 0) : (P ? P.ship : 0);
   const cogs = r2(L.reduce((t, x) => t + x.cost * x.q, 0));
-  return {L, copies, group, plat, hand, rev, missing, fee, shipIn, shipOut, cogs, net: r2(rev + shipIn - fee - shipOut - cogs), lots: L.some(x => x.c.lot), noCost: L.filter(x => !x.c.lot && x.c.buy == null).length};
+  return {L, copies, group, plat, hand, noShip, rev, missing, fee, shipIn, shipOut, cogs, net: r2(rev + shipIn - fee - shipOut - cogs), lots: L.some(x => x.c.lot), noCost: L.filter(x => !x.c.lot && x.c.buy == null).length};
 }
 function mcBuyers(){ const m = new Map(); db.orders.forEach(o => { const k = kfold(o.buyer); if(!k) return; const a = m.get(k) || {name:o.buyer, n:0, rev:0}; a.n++; a.rev += orderSum(o).rev; m.set(k, a); }); return m; }
 function mcOpen(){
@@ -3386,7 +3388,7 @@ function mcOpen(){
       <div class="f m3 mc_ship"><label>Sped. dal cliente (€)</label><input type="text" inputmode="decimal" id="mc_shipIn" value="${esc(MC.shipIn)}" placeholder="0"></div>
       <div class="f m3 mc_ship"><label>Sped. pagata da te (€)</label><input type="text" inputmode="decimal" id="mc_shipOut"></div>
       <div class="f m3"><label>Commissioni (€)</label><input type="text" inputmode="decimal" id="mc_fee"></div>
-      <div class="f m3 mc_ship"><label>Stato</label><select id="mc_status">${['da_spedire','da_pagare','spedito','consegnato'].map(k => `<option value="${k}" ${k === (MC.status || 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
+      <div class="f m3 mc_stat"><label>Stato</label><select id="mc_status">${['da_spedire','da_pagare','spedito','consegnato'].map(k => `<option value="${k}" ${k === (MC.status || 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
       <div class="f6"><div class="sum" id="mc_sum"></div></div>
     </form></div></div>
   <div class="mf"><b id="mc_tot" style="margin-right:auto;font-size:18px"></b><button class="btn pri" data-act="mcSave" id="mc_go">Registra vendita</button></div>`, {wide:true, lock:true, onClose:() => { if(ui.view === 'sales') render(); }});
@@ -3425,17 +3427,17 @@ function mcSums(from){
     el.innerHTML = k.group != null ? `→ <b>${money(r2(x.line / x.q))}</b>${x.q > 1 ? ' cad.' : ''}` : x.q > 1 && x.line != null ? money(x.line) : '';
     i.classList.toggle('mcoff', k.group != null); });
   $('#mc_split').disabled = k.group == null;
-  $$('.mc_ship').forEach(e => { e.style.display = k.hand ? 'none' : ''; });
+  $$('.mc_ship').forEach(e => { e.style.display = k.noShip ? 'none' : ''; }); $$('.mc_stat').forEach(e => { e.style.display = k.hand ? 'none' : ''; });
   if(from !== 'mc_fee' || MC.fee == null){ const f = $('#mc_fee'); if(from !== 'mc_fee') f.value = inTxt(MC.fee ?? k.fee); f.placeholder = inTxt(k.fee); }
   if(from !== 'mc_shipOut') $('#mc_shipOut').value = inTxt(MC.shipOut ?? k.shipOut);
   const b = mcBuyers().get(kfold(MC.buyer)); $('#mc_bh').textContent = b ? `⭐ Ha già comprato: ${plural(b.n, 'ordine', 'ordini')}, ${money(r2(b.rev))}` : '';
-  $('#mc_sum').innerHTML = `<span class="mut">Carte</span><b>${money(k.rev)}</b>${k.hand ? '' : `<span class="mut">+ Spedizione dal cliente</span><b>${money(k.shipIn)}</b>`}<span class="mut">− Commissioni</span><b>${money(k.fee)}</b>${k.hand ? '' : `<span class="mut">− Spedizione pagata</span><b>${money(k.shipOut)}</b>`}<span class="mut">− Costo carte${k.lots ? ' (lotti esclusi)' : ''}${k.noCost ? ` (${k.noCost} senza costo)` : ''}</span><b>${money(k.cogs)}</b><span><b>Guadagno netto</b></span><b class="${cls(k.net)}" style="font-size:16px">${moneyS(k.net)}</b>`;
+  $('#mc_sum').innerHTML = `<span class="mut">Carte</span><b>${money(k.rev)}</b>${k.noShip ? '' : `<span class="mut">+ Spedizione dal cliente</span><b>${money(k.shipIn)}</b>`}<span class="mut">− Commissioni</span><b>${money(k.fee)}</b>${k.noShip ? '' : `<span class="mut">− Spedizione pagata</span><b>${money(k.shipOut)}</b>`}<span class="mut">− Costo carte${k.lots ? ' (lotti esclusi)' : ''}${k.noCost ? ` (${k.noCost} senza costo)` : ''}</span><b>${money(k.cogs)}</b><span><b>Guadagno netto</b></span><b class="${cls(k.net)}" style="font-size:16px">${moneyS(k.net)}</b>`;
   $('#mc_tot').textContent = k.copies ? money(r2(k.rev + k.shipIn)) : '';
   $('#mc_go').disabled = !k.copies;
 }
 function mcSave(){
   const bad = v => v != null && String(v).trim() !== '' && (num(v) == null || num(v) < 0);
-  if(MC.rows.some(r => bad(r.unit)) || [MC.total, MC.fee, MC.shipIn, MC.shipOut].some(bad)){ toast('Controlla gli importi: usa numeri, es. 1,50', 'bad'); return; }
+  if(MC.rows.some(r => bad(r.unit)) || [MC.total, MC.fee, ...(mcCalc().noShip ? [] : [MC.shipIn, MC.shipOut])].some(bad)){ toast('Controlla gli importi: usa numeri, es. 1,50', 'bad'); return; }
   if(!vDate(MC.date)){ toast('Data non valida.', 'bad'); return; }
   const had = MC.rows.length; mcClean();
   if(MC.rows.length !== had){ toast('Alcune carte non sono più disponibili: le ho tolte dal conto. Ricontrolla e conferma.', 'warn', 5000); mcRows(); return; }
@@ -3533,17 +3535,18 @@ function sellForm(cardId, saleId, preOrder){
     <div class="f m3"><label>Commissioni (€)</label><div class="row" style="flex-wrap:nowrap">${inp('x_fee', d.fee)}<button type="button" class="btn sm icon" data-act="feeAuto" title="Ricalcola dalle impostazioni">↻</button></div></div>
     <div class="f m3 x_ship"><label>Spedizione pagata dal cliente (€)</label>${inp('x_shipIn', d.shipIn)}</div>
     <div class="f m3 x_ship"><label>Spedizione pagata da te (€)</label>${inp('x_shipOut', d.shipOut)}</div>
+    <div class="f6 small mut" id="x_cmnote" style="display:none">Su Cardmarket conta solo la commissione: la spedizione non entra nei conti.</div>
     <div class="f6 small" id="x_handnote" style="display:none;color:var(--ok)">🤝 Vendita di persona: niente spedizione e niente ordine da seguire.</div>
     <div class="f m3"><label>Costo d'acquisto cad. (€)</label>${(sale ? sale.lot : c.lot) ? `<input type="text" id="x_cost" value="" disabled placeholder="nel prezzo del lotto">` : inp('x_cost', d.cost, 'placeholder="sconosciuto"')}</div>
     <div class="f m3"><label>Note</label><input type="text" id="x_notes" value="${esc(d.notes)}" maxlength="1000" placeholder="es. n. ordine"></div>
     ${sale ? (sale.order && orderById(sale.order) ? `<div class="f6 small">Fa parte dell'ordine <a href="#" data-act="ordOpen" data-id="${esc(sale.order)}">${esc(orderById(sale.order).platform)} del ${fmtD(orderById(sale.order).date)}</a> ${ostatBadge(orderById(sale.order).status)}</div>` : '') : `
-    <div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
+    <div class="f2" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
     <div class="f2 m3" id="x_stbox"><label>Spedizione</label><select id="x_status">${OSTAT_ORDER.filter(k => k !== 'reso' && k !== 'perso').map(k => `<option value="${k}" ${k === (isHand(plat) ? 'consegnato' : 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
-    <div class="f2 m3" id="x_buybox" style="grid-column:span 1"><label id="x_buylbl">Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
+    <div class="f2 m3" id="x_buybox"><label id="x_buylbl">Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
     <div class="f6"><div class="sum" id="x_sum"></div></div>
   </form></div>
   <div class="mf">${sale ? `<button class="btn danger" data-act="saleDel" data-id="${esc(sale.id)}">Elimina</button><span class="spacer"></span>` : ''}<button class="btn pri" data-act="sellSave">${sale ? 'Salva' : 'Registra vendita'}</button></div>`, {lock:true});
-  w._sell = {cardId: c ? c.id : null, saleId: sale ? sale.id : null, feeManual: !!sale};
+  w._sell = {cardId: c ? c.id : null, saleId: sale ? sale.id : null, feeManual: !!sale, keepShip: !!(sale && isCm(sale.platform) && (sale.shipIn || sale.shipOut))};
   sellOrderVis(); sellHandVis(); sellSum();
   focusLater(() => { const u = $('#x_unit'); if(u && !sale) u.focus(); });
 }
@@ -3551,8 +3554,9 @@ function sellOrderVis(){ const o = $('#x_order'); if(!o) return; const ex = o.va
 /* vendita di persona: niente spedizione, niente ordine (resta solo un nome facoltativo dell'acquirente, salvato nelle note) */
 function sellHandVis(){
   const pl = $('#x_plat'); if(!pl) return; const o = $('#x_order'), ex = o && o.value && orderById(o.value), h = isHand(pl.value) && !ex;
-  $$('.x_ship').forEach(e => e.style.display = h ? 'none' : '');
-  if(h){ $('#x_shipIn').value = '0'; $('#x_shipOut').value = '0'; }
+  const w = topModal(), cm = isCm(pl.value) && !(w && w._sell && w._sell.keepShip), ns = h || cm;   // vendite vecchie con spedizione: i campi restano, per poterle correggere
+  $$('.x_ship').forEach(e => e.style.display = ns ? 'none' : ''); const cn = $('#x_cmnote'); if(cn) cn.style.display = cm ? '' : 'none';
+  if(ns){ $('#x_shipIn').value = '0'; $('#x_shipOut').value = '0'; }
   const n = $('#x_handnote'); if(n) n.style.display = h ? '' : 'none';
   const ob = $('#x_ordbox'), sb = $('#x_stbox'), bl = $('#x_buylbl');
   if(ob) ob.style.display = h ? 'none' : ''; if(sb) sb.style.display = h || ex ? 'none' : '';
@@ -3562,8 +3566,8 @@ function sellRead(){ return {qty: int($('#x_qty').value, 1, 9999, 1), unit: num(
 function sellSum(){
   const x = sellRead(); const box = $('#x_sum'); if(!box) return;
   const rev = r2((x.unit || 0) * x.qty + x.shipIn), cogs = r2((x.cost || 0) * x.qty);
-  const net = r2(rev - x.fee - x.shipOut - cogs);
-  box.innerHTML = `<span class="mut">Incasso (carte + spedizione)</span><b>${money(rev)}</b><span class="mut">− Commissioni</span><b>${money(x.fee)}</b><span class="mut">− Spedizione pagata</span><b>${money(x.shipOut)}</b><span class="mut">− Costo carte${$('#x_cost').disabled ? ' (nel lotto)' : x.cost == null ? ' (sconosciuto)' : ''}</span><b>${money(cogs)}</b><span><b>Guadagno netto</b></span><b class="${cls(net)}" style="font-size:16px">${moneyS(net)}</b>`;
+  const net = r2(rev - x.fee - x.shipOut - cogs), sh = $('.x_ship'), ns = !!sh && sh.style.display === 'none';
+  box.innerHTML = `<span class="mut">Incasso${ns ? '' : ' (carte + spedizione)'}</span><b>${money(rev)}</b><span class="mut">− Commissioni</span><b>${money(x.fee)}</b>${ns ? '' : `<span class="mut">− Spedizione pagata</span><b>${money(x.shipOut)}</b>`}<span class="mut">− Costo carte${$('#x_cost').disabled ? ' (nel lotto)' : x.cost == null ? ' (sconosciuto)' : ''}</span><b>${money(cogs)}</b><span><b>Guadagno netto</b></span><b class="${cls(net)}" style="font-size:16px">${moneyS(net)}</b>`;
 }
 function sellAutoFee(){ const x = sellRead(); $('#x_fee').value = String(feeFor(x.plat, x.qty, x.unit || 0)).replace('.', ','); }
 async function sellSave(){
@@ -3630,7 +3634,7 @@ function expSave(){
 }
 function saleSettingsForm(){
   const S = SS();
-  const rowH = (p, i) => `<div class="titem" data-pi="${i}" style="flex-wrap:wrap"><input type="text" class="p_name" value="${esc(p.name)}" maxlength="40" style="flex:2;min-width:120px" placeholder="Nome"><label class="small mut" style="display:flex;align-items:center;gap:4px">%<input type="text" inputmode="decimal" class="p_pct" value="${String(p.pct).replace('.', ',')}" style="width:62px"></label><label class="small mut" style="display:flex;align-items:center;gap:4px">+€<input type="text" inputmode="decimal" class="p_fix" value="${String(p.fix).replace('.', ',')}" style="width:62px"></label><label class="small mut" style="display:flex;align-items:center;gap:4px">sped. €<input type="text" inputmode="decimal" class="p_ship" value="${String(p.ship).replace('.', ',')}" style="width:62px"></label><button type="button" class="btn sm icon danger" data-act="platDel" title="Rimuovi">✕</button></div>`;
+  const rowH = (p, i) => `<div class="titem" data-pi="${i}" style="flex-wrap:wrap"><input type="text" class="p_name" value="${esc(p.name)}" maxlength="40" style="flex:2;min-width:120px" placeholder="Nome"><label class="small mut" style="display:flex;align-items:center;gap:4px">%<input type="text" inputmode="decimal" class="p_pct" value="${String(p.pct).replace('.', ',')}" style="width:62px"></label><label class="small mut" style="display:flex;align-items:center;gap:4px">+€<input type="text" inputmode="decimal" class="p_fix" value="${String(p.fix).replace('.', ',')}" style="width:62px"></label><label class="small mut" style="display:flex;align-items:center;gap:4px">sped. €<input type="text" inputmode="decimal" class="p_ship" ${isCm(p.name) ? 'disabled title="Su Cardmarket la spedizione non viene conteggiata"' : ''} value="${String(p.ship).replace('.', ',')}" style="width:62px"></label><button type="button" class="btn sm icon danger" data-act="platDel" title="Rimuovi">✕</button></div>`;
   const w = openModal(`<div class="mh"><h2>Impostazioni vendita</h2><button class="x" data-act="close">×</button></div>
   <div class="mb stack">
     <div><h3>Piattaforme e commissioni</h3><div class="small mut" style="margin-bottom:8px">Per ogni piattaforma: commissione in % sul prezzo delle carte, quota fissa per vendita e costo di spedizione che paghi di solito. Servono a calcolare in automatico commissioni e guadagno netto (puoi sempre correggerli nella singola vendita). Verifica le tariffe attuali sul tuo account: cambiano nel tempo.</div>
@@ -4776,9 +4780,9 @@ function sampleData(){
     C('ygo','Nibiru, the Primal Being','Toon Chaos','TOCH-EN033','Ultra Rare',{edition:'1st', buy:4, status:'sold', buySrc:'CardTrader'})
   ].map((c, i) => normCard({...c, id:uid(), added: now - (17 - i) * 3600e3, buyDate: c.buyDate || (c.buy != null ? daysAgo(40 + i * 9) : '')}));
   const by = n => cards.find(c => c.name === n);
-  const S = (n, days, qty, unit, platform, o = {}) => { const c = by(n); return normSale({cardId:c.id, date:daysAgo(days), qty, unit, platform, fee: feeFor(platform, qty, unit), shipOut: platform === 'Cardmarket' ? 1.2 : 0, cost:c.buy, snap:snapOf(c), ...o}); };
+  const S = (n, days, qty, unit, platform, o = {}) => { const c = by(n); return normSale({cardId:c.id, date:daysAgo(days), qty, unit, platform, fee: feeFor(platform, qty, unit), shipOut:0, cost:c.buy, snap:snapOf(c), ...o}); };
   const sales = [
-    S('Accesscode Talker', 70, 1, 14, 'Cardmarket', {shipIn:1.2}),
+    S('Accesscode Talker', 70, 1, 14, 'Cardmarket'),
     S('Pikachu ex', 35, 1, 6.5, 'Vinted'),
     S('Pikachu', 12, 2, 0.5, 'Di persona'),
     S('Nibiru, the Primal Being', 3, 1, 7.5, 'CardTrader')
