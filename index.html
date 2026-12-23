@@ -86,6 +86,9 @@ h3{font-size:14px;margin:0 0 8px}
 .gbar .tr{height:10px;background:var(--bg);border-radius:99px;overflow:hidden;border:1px solid var(--line)}
 .gbar .tr i{display:block;height:100%;background:var(--g);box-shadow:0 0 12px var(--g);border-radius:99px}
 .alert{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);margin-top:8px}
+.alert.tap{cursor:pointer}.alert.tap:active{filter:brightness(1.25)}@media (hover:hover){.alert.tap:hover{border-color:var(--ac)}}
+.plink{background:none;border:0;padding:4px 0;color:inherit;font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--mut);text-underline-offset:3px}
+.spot{outline:2px solid var(--ac);outline-offset:4px;border-radius:12px}
 .alert.warn{border-color:rgba(255,197,61,.4);background:rgba(255,197,61,.06)}
 .alert.bad{border-color:rgba(255,84,104,.45);background:rgba(255,84,104,.06)}
 .alert.ok{border-color:rgba(61,255,154,.35);background:rgba(61,255,154,.05)}
@@ -954,6 +957,12 @@ function go(view){
   if(view !== 'arch'){ ui.selMode = false; ui.sel.clear(); }
   render(); window.scrollTo(0, 0);
 }
+/* porta al riquadro giusto dentro la pagina e lo evidenzia un momento */
+function spot(id){
+  const e = document.getElementById(id); if(!e) return;
+  const hd = $('header'); window.scrollTo(0, Math.max(0, e.getBoundingClientRect().top + scrollY - (hd ? hd.offsetHeight : 0) - 12));
+  e.classList.add('spot'); setTimeout(() => e.classList.remove('spot'), 2600);
+}
 
 /* ============ HOME ============ */
 /* avvisi della Home: quelli che non ti interessano si possono nascondere (su questo dispositivo, per 60 giorni) */
@@ -1002,21 +1011,21 @@ function viewHome(){
   const byGame = GAME_ORDER.map(g => ({g, n: sum(owned.filter(c => c.game === g))})).filter(x => x.n > 0), max = Math.max(1, ...byGame.map(x => x.n));
   const recent = cs.filter(c => c.status !== 'wish').sort((a, b) => b.added - a.added).slice(0, 12);
   const H = hideLoad(); let hid = 0, alerts = '';
-  const al = (key, kind, icon, title, sub, btn, fixed) => { if(!fixed && H[key]){ hid++; return; } alerts += `<div class="alert ${kind}">${ic(icon)} <div class="spacer"><b>${title}</b><div class="small mut">${sub}</div></div>${btn}${fixed ? '' : `<button class="x hidex" data-act="alHide" data-k="${key}" aria-label="Nascondi questo avviso" title="Nascondi per 60 giorni">×</button>`}</div>`; };
+  const al = (key, kind, icon, title, sub, btn, fixed) => { if(!fixed && H[key]){ hid++; return; } alerts += `<div class="alert ${kind} tap" data-act="alGo">${ic(icon)} <div class="spacer"><b>${title}</b><div class="small mut">${sub}</div></div>${btn}${fixed ? '' : `<button class="x hidex" data-act="alHide" data-k="${key}" aria-label="Nascondi questo avviso" title="Nascondi per 60 giorni">×</button>`}</div>`; };
   const b = (act, label, extra='') => `<button class="btn sm" data-act="${act}" ${extra}>${label}</button>`;
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   if(nShip) al('ship', 'warn', 'truck', plural(nShip, 'ordine da spedire', 'ordini da spedire'), 'Segnali come spediti quando li porti in posta.', b('goOrders', 'Apri'), true);
   if(nPay) al('pay', 'warn', 'euro', plural(nPay, 'ordine da pagare', 'ordini da pagare'), 'In attesa che l\'acquirente paghi.', b('goOrders', 'Apri', 'data-st="da_pagare"'), true);
   if(V.newCount) al('req', 'warn', 'bag', `${plural(V.newCount, 'nuova richiesta', 'nuove richieste')} dalla vetrina`, 'Qualcuno è interessato alle tue carte.', b('goVetrina', 'Apri'), true);
   { const n = checkLoad().length; if(n) al('check', 'warn', 'merge', plural(n, 'voce da ricontrollare', 'voci da ricontrollare'), 'Cambiate su due dispositivi nello stesso momento.', b('checkView', 'Vedi'), true); }
-  if(conf) al('conf', 'bad', 'warn', plural(conf, 'tasca con più carte diverse', 'tasche con più carte diverse'), 'Un riordino risolve i conflitti.', b('go', 'Vedi', 'data-v="org"'));
+  if(conf) al('conf', 'bad', 'warn', plural(conf, 'tasca con più carte diverse', 'tasche con più carte diverse'), 'Un riordino risolve i conflitti.', b('goSpot', 'Vedi', 'data-v="org" data-to="orgConf"'));
   const ofN = overfull().length;
-  if(ofN) al('full', 'warn', 'book', plural(ofN, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie'), `In una tasca stanno al massimo ${POCKET_MAX} copie.`, b('go', 'Vedi', 'data-v="org"'));
-  if(unplaced && db.storages.length) al('place', '', 'box', plural(unplaced, 'carta senza posto', 'carte senza posto'), 'Assegnale a un raccoglitore o una scatola.', b('go', 'Sistema', 'data-v="org"'));
+  if(ofN) al('full', 'warn', 'book', plural(ofN, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie'), `In una tasca stanno al massimo ${POCKET_MAX} copie.`, b('goSpot', 'Vedi', 'data-v="org" data-to="orgFull"'));
+  if(unplaced && db.storages.length) al('place', '', 'box', plural(unplaced, 'carta senza posto', 'carte senza posto'), 'Assegnale a un raccoglitore o una scatola.', b('goArch', 'Vedi', 'data-k="loc" data-val="none" data-main') + b('goSpot', 'Sistema', 'data-v="org" data-to="orgGo"'));
   if(!db.storages.length) al('store', '', 'book', 'Nessun contenitore', 'Crea un raccoglitore o una scatola per tenere traccia di dove sono le carte.', b('storeNew', 'Crea'));
-  if(dup) al('dup', '', 'copies', plural(dup, 'gruppo di voci doppie', 'gruppi di voci doppie'), 'Stessa carta inserita più volte: puoi unirle sommando le copie.', b('go', 'Unisci', 'data-v="org"'));
+  if(dup) al('dup', '', 'copies', plural(dup, 'gruppo di voci doppie', 'gruppi di voci doppie'), 'Stessa carta inserita più volte: puoi unirle sommando le copie.', b('goSpot', 'Unisci', 'data-v="org" data-to="orgDup"'));
   { const q6 = staleList(6, '').reduce((t, x) => t + x.c.qty, 0); if(q6) al('stale', '', 'clock', plural(q6, 'copia ferma', 'copie ferme') + ' da più di 6 mesi', 'Valuta se ribassarle o venderle in blocco.', b('goStale', 'Giacenze')); }
-  if(noImg) al('img', '', 'image', plural(noImg, 'carta senza immagine', 'carte senza immagine'), sbSession ? 'Le cerco nel catalogo CardTrader, per espansione e rarità.' : 'Accedi al catalogo CardTrader (sezione Backup) per immagini esatte.', b('findImgs', 'Trova', ui.imgJob ? 'disabled' : '') + b('goArch', 'Vedi', 'data-k="miss" data-val="img"'));
+  if(noImg) al('img', '', 'image', plural(noImg, 'carta senza immagine', 'carte senza immagine'), sbSession ? 'Le cerco nel catalogo CardTrader, per espansione e rarità.' : 'Accedi al catalogo CardTrader (sezione Backup) per immagini esatte.', b('findImgs', 'Trova', ui.imgJob ? 'disabled' : '') + b('goArch', 'Vedi', 'data-k="miss" data-val="img" data-st="all" data-main'));
   { const nj = jpTodo().length; if(nj) al('jp', '', 'image', plural(nj, 'carta giapponese con immagine inglese', 'carte giapponesi con immagine inglese'), 'Ti mostro quella della stampa giapponese, con la rarità giusta.', b('jpImg', 'Guarda')); }
   { const nr = owned.filter(c => !c.rarity).length; if(nr) al('rar', '', 'pen', plural(nr, 'carta senza rarità', 'carte senza rarità'), 'Completale per ordinarle e venderle meglio.', b('goArch', 'Vedi', 'data-k="miss" data-val="rarity"')); }
   if(!alerts) alerts = `<div class="alert ok">${ic('ok')} <div class="spacer"><b>Tutto in ordine</b><div class="small mut">Niente da spedire, incassare o sistemare.</div></div></div>`;
@@ -2097,7 +2106,7 @@ function viewStoreDetail(s){
     const bp = ui.store.boxPage = Math.min(Math.max(1, ui.store.boxPage), pages);
     const ff = firstFree(s);
     body = `<div class="row" style="margin:10px 0"><span class="mut">${entries.length}/${cap} posizioni occupate${ff >= 0 ? ` · primo posto libero: <b>${ff + 1}</b>` : ' · <b style="color:var(--bad)">scatola piena</b>'}</span><span class="spacer"></span>${ff >= 0 ? `<button class="btn sm" data-act="slotEmpty" data-i="${ff}">＋ Inserisci al pos. ${ff + 1}</button>` : ''}</div>
-      ${entries.length ? `<div class="list">${entries.slice((bp - 1) * per, bp * per).map(([i, list]) => { const c = list[0], sp = slotParts(list); return `<div class="lrow boxr" style="--g:${GAMES[c.game].color};${ui.highlight && list.some(x => x.id === ui.highlight) ? 'box-shadow:0 0 0 2px var(--ac)' : ''}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><div class="mono" style="font-weight:800;color:var(--ac);text-align:center">${i + 1}</div>${art(sp.same.find(x => x.img) || c)}<div style="min-width:0"><div class="nm">${esc(c.name)}${sp.same.length > 1 ? ` <span class="small" style="color:var(--ac)">· ${sp.same.length} versioni</span>` : ''}${sp.others ? ` <span class="chip" style="color:var(--bad)">+${sp.others} in conflitto</span>` : ''}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${sp.same.length > 1 ? '' : chips(c)}</div><div class="hide-m"></div><div><b>×${sp.qty}</b></div></div>`; }).join('')}</div>` : '<div class="empty">Scatola vuota.</div>'}
+      ${entries.length ? `<div class="list">${entries.slice((bp - 1) * per, bp * per).map(([i, list]) => { const c = list[0], sp = slotParts(list); return `<div class="lrow boxr ${ui.highlight && list.some(x => x.id === ui.highlight) ? 'hl' : ''}" style="--g:${GAMES[c.game].color};${ui.highlight && list.some(x => x.id === ui.highlight) ? 'box-shadow:0 0 0 2px var(--ac)' : ''}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><div class="mono" style="font-weight:800;color:var(--ac);text-align:center">${i + 1}</div>${art(sp.same.find(x => x.img) || c)}<div style="min-width:0"><div class="nm">${esc(c.name)}${sp.same.length > 1 ? ` <span class="small" style="color:var(--ac)">· ${sp.same.length} versioni</span>` : ''}${sp.others ? ` <span class="chip" style="color:var(--bad)">+${sp.others} in conflitto</span>` : ''}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${sp.same.length > 1 ? '' : chips(c)}</div><div class="hide-m"></div><div><b>×${sp.qty}</b></div></div>`; }).join('')}</div>` : '<div class="empty">Scatola vuota.</div>'}
       ${pages > 1 ? `<div class="pager"><button class="btn" data-act="bpg" data-d="-1" ${bp <= 1 ? 'disabled' : ''}>◀</button><span class="mut">${bp} / ${pages}</span><button class="btn" data-act="bpg" data-d="1" ${bp >= pages ? 'disabled' : ''}>▶</button></div>` : ''}`;
   }
   return `<div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="storeBack">← Contenitori</button><span class="spacer"></span><button class="btn sm" data-act="storeEdit" data-id="${esc(s.id)}">${ic('pen')} Modifica</button></div>
@@ -2483,7 +2492,7 @@ function viewOrg(){
       ${keySel(0, 'Ordina per')}${keySel(1, 'poi per')}${keySel(2, 'poi per')}
       <label class="titem" style="margin-top:10px"><input type="checkbox" data-oc="newPage" ${o.newPage ? 'checked' : ''}><span class="grow">Ogni espansione inizia su una pagina nuova <span class="dim small">(lascia spazio per le carte future)</span></span></label>
     </div></div>
-  <div class="row" style="margin:16px 0"><button class="btn pri" data-act="plan" data-m="full">${ic('sort')} Calcola riordino completo</button><button class="btn" data-act="plan" data-m="fill" ${un.length ? '' : 'disabled'}>${ic('box')} Sistema solo le carte senza posto</button>${db.undo ? `<span class="spacer"></span><button class="btn ghost" data-act="undo">${ic('undo')} Annulla ultimo riordino (${fmtDate(db.undo.at)})</button>` : ''}</div>
+  <div class="row" id="orgGo" style="margin:16px 0"><button class="btn pri" data-act="plan" data-m="full">${ic('sort')} Calcola riordino completo</button><button class="btn" data-act="plan" data-m="fill" ${un.length ? '' : 'disabled'}>${ic('box')} Sistema solo le carte senza posto</button>${db.undo ? `<span class="spacer"></span><button class="btn ghost" data-act="undo">${ic('undo')} Annulla ultimo riordino (${fmtDate(db.undo.at)})</button>` : ''}</div>
   <div class="small dim" style="margin:-8px 0 14px">“Sistema solo le carte senza posto” non sposta nulla di ciò che è già al suo posto: mette le nuove nei primi posti liberi. Le copie della stessa voce stanno nella stessa tasca.</div>`;
   if(ui.plan) h += viewPlan(ui.plan);
   h += orgCleanup(conf, dups);
@@ -2516,10 +2525,10 @@ function viewPlan(p){
 }
 function orgCleanup(conf, dups){
   const of = overfull();
-  const ofHtml = of.length ? `<div class="alert warn" style="margin-top:12px">${ic('book')} <div class="spacer"><b>${plural(of.length, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie')}</b><div class="small mut">${of.slice(0, 10).map(x => esc(locText(indexToLoc(x.s, x.i))) + ' (' + x.q + ')').join(' · ')}${of.length > 10 ? '…' : ''}. Un riordino le divide nelle tasche successive.</div></div></div>` : '';
+  const ofHtml = of.length ? `<div class="alert warn" id="orgFull" style="margin-top:12px">${ic('book')} <div class="spacer"><b>${plural(of.length, 'tasca con più di ' + POCKET_MAX + ' copie', 'tasche con più di ' + POCKET_MAX + ' copie')}</b><div class="small mut">${of.slice(0, 10).map(x => `<button class="plink" data-act="showInStore" data-id="${esc(x.list[0].id)}">${esc(locText(indexToLoc(x.s, x.i)))} (${x.q})</button>`).join(' · ')}${of.length > 10 ? '…' : ''}. Un riordino le divide nelle tasche successive.</div></div></div>` : '';
   return ofHtml + `<div class="grid2" style="margin-top:4px">
-    <div class="panel"><h2>Voci doppie</h2>${dups.length ? `<div class="small mut" style="margin-bottom:8px">Stessa carta, lingua, condizione e stato, comprata allo stesso prezzo, nello stesso lotto e nella stessa data, inserita più volte. Unendole le copie si sommano (resta la posizione della prima).</div>${dups.slice(0, 20).map(g => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(g[0].name)}</b> <span class="dim small">${esc(g[0].set)} · ${langTag(g[0].lang)} · ${g[0].cond}</span><br><span class="small mut">${g.length} voci · ${g.reduce((a, c) => a + c.qty, 0)} copie</span></span><button class="btn sm" data-act="merge" data-k="${esc(dupKey(g[0]))}">Unisci</button></div>`).join('')}${dups.length > 1 ? `<button class="btn sm" data-act="mergeAll">Unisci tutte (${dups.length})</button>` : ''}` : '<div class="mut">Nessuna voce doppia. 👍</div>'}</div>
-    <div class="panel"><h2>Tasche in conflitto</h2>${conf.length ? `<div class="small mut" style="margin-bottom:8px">Carte diverse registrate nello stesso posto. Più copie della stessa carta nella stessa tasca vanno bene, fino a ${POCKET_MAX} per tasca nei raccoglitori.</div>${conf.slice(0, 20).map(x => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(locText(indexToLoc(x.s, x.i)))}</b><br><span class="small mut">${x.list.map(c => esc(c.name)).join(' · ')}</span></span><button class="btn sm" data-act="fixConf" data-s="${esc(x.s.id)}" data-i="${x.i}">Risolvi</button></div>`).join('')}` : '<div class="mut">Nessun conflitto. 👍</div>'}</div>
+    <div class="panel" id="orgDup"><h2>Voci doppie</h2>${dups.length ? `<div class="small mut" style="margin-bottom:8px">Stessa carta, lingua, condizione e stato, comprata allo stesso prezzo, nello stesso lotto e nella stessa data, inserita più volte. Unendole le copie si sommano (resta la posizione della prima).</div>${dups.slice(0, 20).map(g => `<div class="titem" style="margin-bottom:6px"><span class="grow"><b>${esc(g[0].name)}</b> <span class="dim small">${esc(g[0].set)} · ${langTag(g[0].lang)} · ${g[0].cond}</span><br><span class="small mut">${g.length} voci · ${g.reduce((a, c) => a + c.qty, 0)} copie</span></span><button class="btn sm" data-act="merge" data-k="${esc(dupKey(g[0]))}">Unisci</button></div>`).join('')}${dups.length > 1 ? `<button class="btn sm" data-act="mergeAll">Unisci tutte (${dups.length})</button>` : ''}` : '<div class="mut">Nessuna voce doppia. 👍</div>'}</div>
+    <div class="panel" id="orgConf"><h2>Tasche in conflitto</h2>${conf.length ? `<div class="small mut" style="margin-bottom:8px">Carte diverse registrate nello stesso posto. Più copie della stessa carta nella stessa tasca vanno bene, fino a ${POCKET_MAX} per tasca nei raccoglitori.</div>${conf.slice(0, 20).map(x => `<div class="titem" style="margin-bottom:6px"><span class="grow"><button class="plink" data-act="showInStore" data-id="${esc(x.list[0].id)}"><b>${esc(locText(indexToLoc(x.s, x.i)))}</b></button><br><span class="small mut">${x.list.map(c => esc(c.name)).join(' · ')}</span></span><button class="btn sm" data-act="fixConf" data-s="${esc(x.s.id)}" data-i="${x.i}">Risolvi</button></div>`).join('')}` : '<div class="mut">Nessun conflitto. 👍</div>'}</div>
   </div>`;
 }
 function mergeGroup(g){
@@ -5085,10 +5094,12 @@ document.addEventListener('click', async e => {
   if(el.matches('a[href="#"]')) e.preventDefault();   // niente voci in più nella cronologia
   switch(act){
     case 'go': go(el.dataset.v); break;
-    case 'goArch': if(el.dataset.k === 'lot'){ closeAll(); } ui.f = emptyF(); $('#q').value = ''; ui.f[el.dataset.k] = el.dataset.val; ui.limit = 60; ui.archPage = 'cards'; closeAll(); go('arch'); break;
+    case 'goArch': if(el.dataset.k === 'lot'){ closeAll(); } ui.f = emptyF(); $('#q').value = ''; ui.f[el.dataset.k] = el.dataset.val; if(el.dataset.st) ui.f.status = el.dataset.st; ui.limit = 60; ui.archPage = 'cards'; closeAll(); go('arch'); break;
     case 'close': closeModal(); break;
     case 'add': closeAll(); formCard(null, db.storages.length === 1 ? {loc: nextLoc({loc:{s:db.storages[0].id}})} : null); break;
     case 'homeP': ui.homeP = el.dataset.p; render(); break;
+    case 'alGo': { const t = el.querySelector('[data-main]') || el.querySelector('.btn'); if(t) t.click(); break; }
+    case 'goSpot': go(el.dataset.v); spot(el.dataset.to); break;
     case 'alHide': hideSet(el.dataset.k); render(); toast('Avviso nascosto per 60 giorni', 'ok'); break;
     case 'alShow': hideSet(''); render(); break;
     case 'goMonth': ui.reg.year = +el.dataset.y; ui.reg.month = +el.dataset.m; ui.reg.plat = ''; ui.reg.page = 'reg'; go('sales'); break;
@@ -5143,7 +5154,7 @@ document.addEventListener('click', async e => {
     case 'showInStore': { const c = db.cards.find(x => x.id === id); if(!c || !validLoc(c)) break; const s = storeById(c.loc.s);
       closeAll(); ui.store.id = s.id; if(s.type === 'binder') ui.store.page = c.loc.p; else ui.store.boxPage = Math.floor((Array.from(occupancy(s.id).keys()).sort((a, b) => a - b).indexOf(slotIndex(s, c.loc))) / 60) + 1;
       ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = c.id; $('#view').innerHTML = viewStore(); ui.highlight = null;
-      setTimeout(() => { const h = $('.slot.hl'); if(h) h.scrollIntoView({block:'center', behavior:'smooth'}); }, 50); break; }
+      setTimeout(() => { const h = $('.slot.hl, .boxr.hl'); if(h) h.scrollIntoView({block:'center', behavior:'smooth'}); }, 50); break; }
     case 'autoPlace': { const c = db.cards.find(x => x.id === id); if(!c) break; let r = null;
       const twin = sameCardLoc(c, c.id); if(twin) r = placeCard(c, twin);
       if(!r || r.full) for(const s of storesFor(c.game, true)){ const i = firstFree(s, c.id); if(i >= 0){ r = placeCard(c, indexToLoc(s, i)); if(!r.full) break; } }
