@@ -15,6 +15,8 @@
 - `test_stats.py` – Statistiche (tempi di vendita, margini, espansioni, piattaforme, lotti) e Giacenze (carte ferme, filtri, stima)
 - `test_files.py` – backup cifrati del workflow settimanale, Excel (tracker), CSV di Cardmarket (acquisto e vendita) e degli ordini CardTrader, ordini e spedizioni
 
+- `test_multi.py` – vendita di più carte insieme (prezzo di gruppo diviso al centesimo), prezzi in blocco con annulla, tasto Indietro
+
 `fixtures/` contiene i file di prova (estratto del catalogo Cardmarket, un ordine Cardmarket e uno CardTrader, un tracker Excel); `xlsx.full.min.js` è la libreria Excel (SheetJS, licenza Apache 2.0) usata dai test al posto di quella scaricata da internet.
 
 In locale: `pip install playwright && python -m playwright install chromium && python tests/run_tests.py`

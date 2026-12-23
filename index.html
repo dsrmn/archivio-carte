@@ -321,6 +321,11 @@ body.dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .lrowx{grid-template-columns:42px minmax(0,1fr) auto auto !important;align-items:center}
 .lotqty{display:flex;align-items:center;gap:6px;white-space:nowrap}.lotqty b{min-width:22px;text-align:center}
 .lotact{display:flex;gap:6px}
+.mcgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+.mcres{max-height:250px;overflow:auto;margin-top:8px}.mcres:empty{display:none}
+.mcgroup{background:var(--bg2);border:1px solid var(--line2);border-radius:12px;padding:10px 12px}
+.mcrow{grid-template-columns:34px minmax(0,1fr) auto 84px 24px !important;cursor:default}.mcp{text-align:right}.mcp input{text-align:right;padding:6px 8px}.mcp .small{display:block;margin-top:2px;white-space:nowrap}.mcoff{opacity:.45}
+@media (max-width:820px){.mcgrid{grid-template-columns:minmax(0,1fr)}.mcrow{grid-template-columns:34px minmax(0,1fr) 28px !important}.mcrow .lotqty{grid-column:1 / 3;grid-row:2}.mcrow .mcp{grid-column:2 / 4;grid-row:2;justify-self:end;display:flex;align-items:center;gap:8px}.mcrow .mcp input{width:86px;order:2}.mcrow .x{grid-column:3;grid-row:1}.mcrow .lotqty{justify-self:start}}
 .lpick{grid-template-columns:42px minmax(0,1fr) auto !important;cursor:pointer}.lpick.on{border-color:var(--ac);box-shadow:inset 3px 0 0 var(--ac)}
 @media (max-width:600px){.lrowx{grid-template-columns:38px minmax(0,1fr) auto !important}.lrowx .lotact{grid-column:2 / -1;justify-content:flex-end}}
 #dropOut{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + var(--safe-b));z-index:999;padding:14px 22px;border-radius:14px;border:2px dashed var(--warn);background:rgba(20,16,8,.92);color:var(--warn);font-weight:800;pointer-events:none;white-space:nowrap}
@@ -794,7 +799,7 @@ function setLine(c){ return [c.set, c.code, c.rarity].filter(Boolean).map(esc).j
 
 function fitPlaceholder(){ const q = document.querySelector('#q'); if(q && q.dataset.short){ q._long = q._long || q.placeholder; q.placeholder = innerWidth < 500 ? q.dataset.short : q._long; } }
 addEventListener('resize', fitPlaceholder);
-function render(){ LOTBAL = null; fitPlaceholder();
+function render(){ LOTBAL = null; fitPlaceholder(); navSoon();
   try{ renderInner(); }
   catch(err){ console.error(err); $('#view').innerHTML = `<div class="alert bad">Si è verificato un errore di visualizzazione. I dati sono salvi: prova a ricaricare la pagina.<br><span class="small mono">${esc(err && err.message)}</span></div>`; }
 }
@@ -921,6 +926,7 @@ function viewArch(){
       <select data-sort>${opts(Object.entries(SORTS).map(([k, v]) => [k, v.label]), ui.sort)}</select>
       <div class="seg"><button class="${ui.mode === 'grid' ? 'on' : ''}" data-act="mode" data-val="grid" title="Griglia">▦</button><button class="${ui.mode === 'list' ? 'on' : ''}" data-act="mode" data-val="list" title="Lista">☰</button></div>
       <button class="btn sm ${ui.group ? 'pri' : ''}" data-act="grpToggle" title="Copie della stessa carta e espansione in un'unica casella">${ui.group ? '▣ Raggruppate' : '▢ Una per versione'}</button>
+      ${ui.lastPrice ? `<button class="btn sm" data-act="bpUndo" title="Rimetti i prezzi com'erano">↶ Annulla prezzi (${ui.lastPrice.length})</button>` : ''}
       <button class="btn sm ${ui.selMode ? 'pri' : ''}" data-act="selMode">${ui.selMode ? 'Fine' : 'Seleziona'}</button>
     </div>
     <div id="results"></div>
@@ -969,6 +975,8 @@ function renderResults(){
   if(ui.selMode){
     const n = ui.sel.size;
     h += `<div class="selbar"><b>${n} selezionate</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
+      <button class="btn sm pri" data-act="mcFromSel" ${n ? '' : 'disabled'}>🛒 Vendi insieme</button>
+      <button class="btn sm" data-act="bpOpen" ${n ? '' : 'disabled'}>💶 Prezzi</button>
       <select id="bulkStatus" style="width:auto"><option value="">Cambia stato…</option>${STATUS_ORDER.map(s => `<option value="${s}">${STATUS[s]}</option>`).join('')}</select>
       <button class="btn sm" data-act="bulkUnplace" ${n ? '' : 'disabled'}>Togli posto</button>
       <button class="btn sm danger" data-act="bulkDel" ${n ? '' : 'disabled'}>Elimina</button></div>`;
@@ -2161,7 +2169,7 @@ function viewSales(){
   }
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   const top = `<div class="row" style="margin-bottom:12px"><div><h1>Vendite e registri</h1><div class="mut">Ordini e spedizioni, incassi, costi e guadagni per mese, anno e piattaforma.</div></div><span class="spacer"></span>
-    <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="lotNew">📦 Nuovo lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
+    <button class="btn pri" data-act="sellPickOpen">💶 Registra vendita</button><button class="btn" data-act="mcOpen">🛒 Vendi più carte${mcCount() ? ` <b>(${mcCount()})</b>` : ''}</button><button class="btn" data-act="lotNew">📦 Nuovo lotto</button><button class="btn" data-act="expNew">🧾 Spesa</button><button class="btn" data-act="saleSettings">⚙ Impostazioni</button></div>
   <div class="seg" style="margin-bottom:14px"><button class="${R.page === 'reg' ? 'on' : ''}" data-act="regPage" data-p="reg">📊 Registri</button><button class="${R.page === 'lots' ? 'on' : ''}" data-act="regPage" data-p="lots">📦 Lotti</button><button class="${R.page === 'ord' ? 'on' : ''}" data-act="regPage" data-p="ord">🚚 Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}</button><button class="${R.page === 'vet' ? 'on' : ''}" data-act="regPage" data-p="vet">🛍️ Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}</button><button class="${R.page === 'stat' ? 'on' : ''}" data-act="regPage" data-p="stat">📈 Statistiche</button><button class="${R.page === 'stale' ? 'on' : ''}" data-act="regPage" data-p="stale">⏳ Giacenze</button></div>`;
   if(R.page === 'lots') return top + viewLots();
   if(R.page === 'ord') return top + viewOrders();
@@ -2686,12 +2694,12 @@ function lotPrices(id){
   if(!cards.length){ toast('Nel lotto non restano copie da vendere.', 'warn'); return; }
   // piattaforma predefinita delle impostazioni; una piattaforma già scelta ma tolta dalle impostazioni resta nell'elenco (non si perde salvando)
   const pl = SS().platforms.map(p => p.name), def = pl.includes(SS().def) ? SS().def : (pl[0] || '');
-  const platOpts = c => opts([['', '—']].concat(pl.map(n => [n, n]), c.plat && !pl.includes(c.plat) ? [[c.plat, c.plat]] : []), c.plat || (c.sell != null ? '' : def));
+  const lpPlatOpts = c => opts([['', '—']].concat(pl.map(n => [n, n]), c.plat && !pl.includes(c.plat) ? [[c.plat, c.plat]] : []), c.plat || (c.sell != null ? '' : def));
   openModal(`<div class="mh"><h2>💶 Prezzi di vendita · ${esc(l.desc)}</h2><button class="x" data-act="close">×</button></div>
     <div class="mb"><div class="small mut" style="margin-bottom:10px">Prezzo a copia e piattaforma di ogni carta rimasta: servono per il guadagno previsto del lotto, commissioni comprese. Lascia vuoto se non lo sai ancora.</div>
     <div class="lpl">${cards.map(c => `<div class="lprow" data-id="${esc(c.id)}"><div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${plural(c.qty, 'copia', 'copie')}</div></div>
       <input type="text" inputmode="decimal" class="lp_sell" aria-label="Prezzo a copia" value="${c.sell != null ? esc(String(c.sell).replace('.', ',')) : ''}" placeholder="€ a copia">
-      <select class="lp_plat" aria-label="Piattaforma">${platOpts(c)}</select></div>`).join('')}</div></div>
+      <select class="lp_plat" aria-label="Piattaforma">${lpPlatOpts(c)}</select></div>`).join('')}</div></div>
     <div class="mf"><button class="btn" data-act="close">Annulla</button><button class="btn pri" data-act="lotPricesSave" data-id="${esc(id)}">Salva prezzi</button></div>`);
 }
 function lotPricesSave(id){
@@ -2847,10 +2855,205 @@ function platOpts(cur, withEmpty){
 }
 function sellPicker(orderId){
   const list = db.cards.filter(placeable).sort(SORTS.name_asc.fn);
-  openModal(`<div class="mh"><h2>Quale carta hai venduto?</h2><button class="x" data-act="close">×</button></div>
-  <div class="mb">${list.length ? `<input type="search" id="unq" placeholder="Cerca nome, espansione, numero…" style="margin-bottom:8px"><div class="list" id="unlist" style="max-height:60vh;overflow:auto">${list.map(c => `<div class="lrow" style="--g:${GAMES[c.game].color}" data-act="sellPick" data-id="${esc(c.id)}" data-hay="${esc((c.name + ' ' + c.set + ' ' + c.code + ' ' + c.rarity).toLowerCase())}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${chips(c)}</div><div class="hide-m small mut">${c.sell != null ? money(c.sell) : ''}</div><div>×${c.qty}</div></div>`).join('')}</div>` : '<div class="mut">Non ci sono carte possedute da vendere.</div>'}</div>`, {wide:true});
-  topModal()._pickOrder = orderId || '';
+  const w = openModal(`<div class="mh"><h2>Quale carta hai venduto?</h2><button class="x" data-act="close">×</button></div>
+  <div class="mb">${list.length ? `<input type="search" id="unq" placeholder="Cerca nome, espansione, numero…" style="margin-bottom:8px"><div class="list" id="unlist" style="max-height:60vh;overflow:auto"></div>` : '<div class="mut">Non ci sono carte possedute da vendere.</div>'}</div>`, {wide:true});
+  w._pickOrder = orderId || ''; w._cands = list;
+  sellPickList(w);
   focusLater(() => { const q = $('#unq'); if(q) q.focus(); });
+}
+/* parole in qualsiasi ordine, senza badare ad accenti e trattini */
+function cardHits(list, text, limit){
+  const nz = v => kfold(v).replace(/[^a-z0-9]+/g, ' '), ws = nz(text).split(' ').filter(Boolean), out = [];
+  let more = 0;
+  for(const c of list){ if(ws.length){ const h = nz([c.name, c.set, c.code, c.rarity].join(' ')); if(!ws.every(x => h.includes(x))) continue; } if(out.length < limit) out.push(c); else more++; }
+  return {xs:out, more};
+}
+function sellPickList(w){
+  const box = $('#unlist'); if(!box) return;
+  const {xs, more} = cardHits(w._cands, $('#unq').value, 80);
+  box.innerHTML = xs.map(c => `<div class="lrow" style="--g:${GAMES[c.game].color}" data-act="sellPick" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${chips(c)}</div><div class="hide-m small mut">${c.sell != null ? money(c.sell) : ''}</div><div>×${c.qty}</div></div>`).join('') + (more ? `<div class="small dim">E altre ${more}: scrivi per restringere.</div>` : '') || '<div class="mut small">Nessuna carta trovata.</div>';
+}
+
+/* ============ VENDITA DI PIÙ CARTE INSIEME (un solo ordine, prezzo di gruppo) ============ */
+/* il conto resta in memoria se chiudi la finestra: lo ritrovi finché non registri la vendita o lo svuoti */
+const MC = {rows:[], total:'', split:'mar', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''};
+const mcCard = id => { const c = db.cards.find(x => x.id === id); return c && placeable(c) ? c : null; };
+const inTxt = v => v == null ? '' : String(v).replace('.', ',');
+function mcClean(){ MC.rows = MC.rows.filter(r => { const c = mcCard(r.id); if(c) r.q = Math.max(1, Math.min(c.qty, r.q)); return c; }); }
+function mcCount(){ return MC.rows.reduce((t, r) => t + (mcCard(r.id) ? r.q : 0), 0); }
+function mcReset(){ Object.assign(MC, {rows:[], total:'', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''}); }
+function mcAdd(id, q=1){
+  const c = mcCard(id); if(!c) return false;
+  const r = MC.rows.find(x => x.id === id);
+  if(r){ if(r.q >= c.qty) return false; r.q = Math.min(c.qty, r.q + q); return true; }
+  MC.rows.push({id, q: Math.min(c.qty, q), unit: inTxt(c.sell)}); return true;
+}
+/* divide un importo (in centesimi) secondo i pesi: la somma torna sempre al centesimo */
+function centSplit(total, weights){
+  const T = Math.round(total * 100), W = weights.reduce((a, b) => a + b, 0), ws = W > 0 ? weights : weights.map(() => 1), S = W > 0 ? W : ws.length;
+  const raw = ws.map(w => T * w / S), out = raw.map(Math.floor); let rest = T - out.reduce((a, b) => a + b, 0);
+  raw.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if(rest > 0){ out[i]++; rest--; } });
+  return out.map(v => v / 100);
+}
+function mcCalc(){
+  const L = MC.rows.map(r => ({r, c: mcCard(r.id)})).filter(x => x.c).map(x => ({...x, q: x.r.q, unit: num(x.r.unit), cost: x.c.lot ? 0 : (x.c.buy ?? 0)}));
+  const copies = L.reduce((t, x) => t + x.q, 0), group = MC.total.trim() === '' ? null : num(MC.total);
+  const plat = MC.plat || SS().def, hand = isHand(plat), P = platByName(plat);
+  if(group != null && L.length){
+    const base = L.map(x => x.cost * x.q), B = base.reduce((a, b) => a + b, 0), list = L.map(x => (x.unit || 0) * x.q);
+    let w = L.map(x => x.q);                                                       // parti uguali per copia
+    if(MC.split === 'prop' && list.some(v => v > 0)) w = list;                     // in proporzione ai prezzi
+    else if(MC.split === 'mar') w = group >= B ? base.map((b, i) => b + (group - B) / copies * L[i].q) : base;   // costo + stesso guadagno per copia
+    centSplit(group, w).forEach((v, i) => { L[i].line = v; });
+  } else L.forEach(x => { x.line = x.unit == null ? null : r2(x.unit * x.q); });
+  const rev = r2(L.reduce((t, x) => t + (x.line || 0), 0)), missing = L.filter(x => x.line == null).length;
+  const fee = MC.fee != null ? (num(MC.fee) || 0) : (rev > 0 ? feeFor(plat, 1, rev) : 0);
+  const shipIn = hand ? 0 : (num(MC.shipIn) || 0), shipOut = hand ? 0 : MC.shipOut != null ? (num(MC.shipOut) || 0) : (P ? P.ship : 0);
+  const cogs = r2(L.reduce((t, x) => t + x.cost * x.q, 0));
+  return {L, copies, group, plat, hand, rev, missing, fee, shipIn, shipOut, cogs, net: r2(rev + shipIn - fee - shipOut - cogs), lots: L.some(x => x.c.lot), noCost: L.filter(x => !x.c.lot && x.c.buy == null).length};
+}
+function mcBuyers(){ const m = new Map(); db.orders.forEach(o => { const k = kfold(o.buyer); if(!k) return; const a = m.get(k) || {name:o.buyer, n:0, rev:0}; a.n++; a.rev += orderSum(o).rev; m.set(k, a); }); return m; }
+function mcOpen(){
+  mcClean(); if(!MC.date) MC.date = today(); if(!MC.plat) MC.plat = SS().def;
+  const w = openModal(`<div class="mh"><h2>🛒 Vendi più carte insieme</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
+  <div class="mb"><div class="mcgrid"><div>
+      <input type="search" id="mc_q" placeholder="Cerca e tocca le carte da aggiungere…" autocomplete="off">
+      <div class="list mcres" id="mc_res"></div>
+      <div class="row" style="margin:14px 0 6px"><h3 style="margin:0" id="mc_n"></h3><span class="spacer"></span><button class="btn sm ghost" data-act="mcClear">Svuota</button></div>
+      <div class="list" id="mc_rows"></div></div>
+    <form class="form mcside" onsubmit="return false">
+      <div class="f6 mcgroup"><label>Prezzo totale del gruppo (€)</label><input type="text" inputmode="decimal" id="mc_total" value="${esc(MC.total)}" placeholder="vuoto = somma dei prezzi">
+        <label style="margin-top:8px">Come dividerlo</label><select id="mc_split">${opts([['mar','Stesso guadagno per ogni copia'],['prop','In proporzione ai prezzi'],['eq','Parti uguali']], MC.split)}</select></div>
+      <div class="f m3"><label>Piattaforma</label><select id="mc_plat">${platOpts(MC.plat)}</select></div>
+      <div class="f m3"><label>Data</label><input type="date" id="mc_date" value="${esc(MC.date)}"></div>
+      <div class="f6"><label>Acquirente</label><input type="text" id="mc_buyer" maxlength="120" list="mc_bl" value="${esc(MC.buyer)}" autocomplete="off"><datalist id="mc_bl">${[...mcBuyers().values()].sort((a, b) => b.n - a.n).slice(0, 200).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><div class="small mut" id="mc_bh"></div></div>
+      <div class="f m3 mc_ship"><label>Sped. dal cliente (€)</label><input type="text" inputmode="decimal" id="mc_shipIn" value="${esc(MC.shipIn)}" placeholder="0"></div>
+      <div class="f m3 mc_ship"><label>Sped. pagata da te (€)</label><input type="text" inputmode="decimal" id="mc_shipOut"></div>
+      <div class="f m3"><label>Commissioni (€)</label><input type="text" inputmode="decimal" id="mc_fee"></div>
+      <div class="f m3 mc_ship"><label>Stato</label><select id="mc_status">${['da_spedire','da_pagare','spedito','consegnato'].map(k => `<option value="${k}" ${k === (MC.status || 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
+      <div class="f6"><div class="sum" id="mc_sum"></div></div>
+    </form></div></div>
+  <div class="mf"><b id="mc_tot" style="margin-right:auto;font-size:18px"></b><button class="btn pri" data-act="mcSave" id="mc_go">Registra vendita</button></div>`, {wide:true, lock:true, onClose:() => { if(ui.view === 'sales') render(); }});
+  w._mc = true;
+  w.addEventListener('input', e => {
+    const t = e.target, v = t.value;
+    if(t.id === 'mc_q'){ mcResults(); return; }
+    if(t.dataset.mcu){ const r = MC.rows.find(x => x.id === t.dataset.mcu); if(r) r.unit = v; }
+    else if(t.id === 'mc_total') MC.total = v; else if(t.id === 'mc_buyer') MC.buyer = v; else if(t.id === 'mc_shipIn') MC.shipIn = v;
+    else if(t.id === 'mc_shipOut') MC.shipOut = v.trim() === '' ? null : v; else if(t.id === 'mc_fee') MC.fee = v.trim() === '' ? null : v;
+    else if(t.id === 'mc_date') MC.date = v; else if(t.id === 'mc_split') MC.split = v; else if(t.id === 'mc_status') MC.status = v;
+    else if(t.id === 'mc_plat'){ MC.plat = v; MC.fee = null; MC.shipOut = null; } else return;
+    mcSums(t.id);
+  });
+  mcResults(); mcRows();
+  focusLater(() => { if(!MC.rows.length && $('#mc_q')) $('#mc_q').focus(); });
+}
+function mcResults(){
+  const q = $('#mc_q').value, box = $('#mc_res'); if(!q.trim()){ box.innerHTML = ''; return; }
+  const {xs, more} = cardHits(db.cards.filter(placeable).sort(SORTS.name_asc.fn), q, 30);
+  box.innerHTML = xs.map(c => { const r = MC.rows.find(x => x.id === c.id);
+    return `<div class="srow lpick ${r ? 'on' : ''}" style="--g:${GAMES[c.game].color}" data-act="mcPick" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}</div></div><div class="amt">${c.sell != null ? money(c.sell) : ''}<div class="small ${r ? '' : 'dim'}">${r ? r.q + ' / ' + c.qty : '×' + c.qty}</div></div></div>`; }).join('') + (more ? `<div class="small dim">E altre ${more}: scrivi per restringere.</div>` : '') || '<div class="mut small">Nessuna carta trovata.</div>';
+}
+function mcRows(){
+  $('#mc_rows').innerHTML = MC.rows.map(r => { const c = mcCard(r.id); if(!c) return '';
+    return `<div class="srow mcrow" style="--g:${GAMES[c.game].color}">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)} · ${langTag(c.lang)} · ${c.cond}${c.lot ? ' · 📦 lotto' : c.buy != null ? ' · pagata ' + money(c.buy) : ''}</div></div>
+      <div class="lotqty"><button type="button" class="btn sm icon" data-act="mcQ" data-id="${esc(c.id)}" data-d="-1" aria-label="Una copia in meno">−</button><b>${r.q}</b><span class="dim">/${c.qty}</span><button type="button" class="btn sm icon" data-act="mcQ" data-id="${esc(c.id)}" data-d="1" ${r.q >= c.qty ? 'disabled' : ''} aria-label="Una copia in più">＋</button></div>
+      <div class="mcp"><input type="text" inputmode="decimal" data-mcu="${esc(c.id)}" value="${esc(r.unit)}" placeholder="€ cad." aria-label="Prezzo a copia di ${esc(c.name)}"><span class="small" data-mcl="${esc(c.id)}"></span></div>
+      <button type="button" class="x" data-act="mcDel" data-id="${esc(c.id)}" aria-label="Togli ${esc(c.name)}">×</button></div>`; }).join('') || '<div class="mut small">Il conto è vuoto. Cerca una carta qui sopra e toccala: ogni tocco aggiunge una copia.</div>';
+  mcSums();
+}
+function mcSums(from){
+  const k = mcCalc(); if(!$('#mc_sum')) return;
+  $('#mc_n').textContent = k.copies ? `${plural(k.L.length, 'carta', 'carte')} · ${plural(k.copies, 'copia', 'copie')}` : 'Conto';
+  k.L.forEach(x => { const el = $(`[data-mcl="${CSS.escape(x.c.id)}"]`), i = $(`[data-mcu="${CSS.escape(x.c.id)}"]`); if(!el) return;
+    el.innerHTML = k.group != null ? `→ <b>${money(r2(x.line / x.q))}</b>${x.q > 1 ? ' cad.' : ''}` : x.q > 1 && x.line != null ? money(x.line) : '';
+    i.classList.toggle('mcoff', k.group != null); });
+  $('#mc_split').disabled = k.group == null;
+  $$('.mc_ship').forEach(e => { e.style.display = k.hand ? 'none' : ''; });
+  if(from !== 'mc_fee' || MC.fee == null){ const f = $('#mc_fee'); if(from !== 'mc_fee') f.value = inTxt(MC.fee ?? k.fee); f.placeholder = inTxt(k.fee); }
+  if(from !== 'mc_shipOut') $('#mc_shipOut').value = inTxt(MC.shipOut ?? k.shipOut);
+  const b = mcBuyers().get(kfold(MC.buyer)); $('#mc_bh').textContent = b ? `⭐ Ha già comprato: ${plural(b.n, 'ordine', 'ordini')}, ${money(r2(b.rev))}` : '';
+  $('#mc_sum').innerHTML = `<span class="mut">Carte</span><b>${money(k.rev)}</b>${k.hand ? '' : `<span class="mut">+ Spedizione dal cliente</span><b>${money(k.shipIn)}</b>`}<span class="mut">− Commissioni</span><b>${money(k.fee)}</b>${k.hand ? '' : `<span class="mut">− Spedizione pagata</span><b>${money(k.shipOut)}</b>`}<span class="mut">− Costo carte${k.lots ? ' (lotti esclusi)' : ''}${k.noCost ? ` (${k.noCost} senza costo)` : ''}</span><b>${money(k.cogs)}</b><span><b>Guadagno netto</b></span><b class="${cls(k.net)}" style="font-size:16px">${moneyS(k.net)}</b>`;
+  $('#mc_tot').textContent = k.copies ? money(r2(k.rev + k.shipIn)) : '';
+  $('#mc_go').disabled = !k.copies;
+}
+function mcSave(){
+  const bad = v => v != null && String(v).trim() !== '' && (num(v) == null || num(v) < 0);
+  if(MC.rows.some(r => bad(r.unit)) || [MC.total, MC.fee, MC.shipIn, MC.shipOut].some(bad)){ toast('Controlla gli importi: usa numeri, es. 1,50', 'bad'); return; }
+  if(!vDate(MC.date)){ toast('Data non valida.', 'bad'); return; }
+  const had = MC.rows.length; mcClean();
+  if(MC.rows.length !== had){ toast('Alcune carte non sono più disponibili: le ho tolte dal conto. Ricontrolla e conferma.', 'warn', 5000); mcRows(); return; }
+  const k = mcCalc(); if(!k.copies) return;
+  if(k.missing){ toast(`${plural(k.missing, 'carta è', 'carte sono')} senza prezzo: scrivilo (anche 0) oppure metti un prezzo totale.`, 'bad', 4500); return; }
+  const buyer = str(MC.buyer, 120), order = k.hand ? null : newOrderFor(k.plat, MC.date, buyer, MC.status || 'da_spedire'), W = k.L.map(x => x.line || 0);
+  const fees = centSplit(k.fee, W), ins = centSplit(k.shipIn, W), outs = centSplit(k.shipOut, W), now = Date.now();
+  k.L.forEach((x, i) => { const c = x.c;
+    db.sales.push(normSale({cardId:c.id, date:MC.date, qty:x.q, unit: x.line / x.q, platform:k.plat, shipIn:ins[i], shipOut:outs[i], fee:fees[i], cost: c.lot ? null : c.buy, lot:c.lot, order: order ? order.id : '', notes: k.hand && buyer ? 'Acquirente: ' + buyer : '', created: now + i, snap:snapOf(c)}));
+    if(x.q >= c.qty){ c.status = 'sold'; c.loc = {s:null, p:null, sl:null}; } else c.qty -= x.q;
+    c.updated = now; });
+  mcReset(); ui.sel.clear(); ui.selMode = false;
+  save(); closeModal(); render(); toast(`Vendita registrata: ${plural(k.copies, 'copia', 'copie')}, ${money(k.rev)} (${moneyS(k.net)} netti)`, 'ok', 5000);
+}
+
+/* ============ PREZZI IN BLOCCO ============ */
+function roundTo(v, mode){
+  if(mode === '99'){ const f = Math.floor(v); return r2([f - .01, f + .49, f + .99].filter(x => x > 0).reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a)); }
+  if(mode === '10') return Math.max(.1, r2(Math.round(v * 10) / 10));
+  if(mode === '1') return Math.max(1, Math.round(v));
+  return r2(v);
+}
+const BP_BASE = {sell:'Prezzo di vendita attuale', avg:'Media delle tue vendite', buy:'Prezzo d\'acquisto', fix:'Prezzo fisso'};
+function bpBase(c, base, avg){ if(base === 'sell') return c.sell; if(base === 'buy') return c.lot ? null : c.buy; if(base === 'avg'){ const a = avg.get(cardKey(c)); return a && a.q ? a.v / a.q : null; } return null; }
+function bpOpen(){
+  const cards = db.cards.filter(c => ui.sel.has(c.id) && placeable(c)).sort(SORTS.name_asc.fn);
+  if(!cards.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); return; }
+  const avg = avgSoldUnit(), n = b => cards.filter(c => bpBase(c, b, avg) != null).length;
+  const def = ['sell', 'avg', 'buy'].find(n) || 'fix';
+  const w = openModal(`<div class="mh"><h2>💶 Prezzi in blocco · ${plural(cards.length, 'voce', 'voci')}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
+  <div class="mb"><form class="form" onsubmit="return false">
+    <div class="f"><label>Parti da</label><select id="bp_base">${opts(Object.keys(BP_BASE).map(b => [b, BP_BASE[b] + (b === 'fix' ? '' : ` (${n(b)} su ${cards.length})`)]), def)}</select></div>
+    <div class="f m3"><label id="bp_vl">Variazione %</label><input type="text" inputmode="decimal" id="bp_v" placeholder="es. -10 o 25"></div>
+    <div class="f m3"><label>Arrotonda</label><select id="bp_r">${opts([['99','a ,49 / ,99'],['10','ai 10 centesimi'],['1','all\'euro'],['','no']], '99')}</select></div>
+    <div class="f m3"><label>Prezzo minimo (€)</label><input type="text" inputmode="decimal" id="bp_min" placeholder="facoltativo"></div>
+    <div class="f m3"><label>Piattaforma</label><select id="bp_plat"><option value="">non cambiare</option>${platOpts('')}</select></div>
+    <label class="f6 row" style="flex-wrap:nowrap;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px"><input type="checkbox" id="bp_sale" style="width:auto" checked> <span>Metti in vendita le carte che ricevono un prezzo</span></label>
+  </form><div id="bp_prev" style="margin-top:14px"></div></div>
+  <div class="mf"><button class="btn" data-act="close">Annulla</button><button class="btn pri" data-act="bpGo" id="bp_go">Applica</button></div>`, {wide:true, lock:true});
+  w._bp = {cards, avg};
+  w.addEventListener('input', () => bpPreview(w)); bpPreview(w);
+  focusLater(() => $('#bp_v').focus());
+}
+function bpPlan(w){
+  const base = $('#bp_base').value, v = num($('#bp_v').value), raw = $('#bp_v').value.trim(), min = num($('#bp_min').value), mode = $('#bp_r').value, plat = $('#bp_plat').value, sale = $('#bp_sale').checked;
+  const signed = parseFloat(raw.replace(/\s|%/g, '').replace(',', '.')), pct = raw === '' ? 0 : signed;
+  const err = base === 'fix' ? (v == null || v <= 0 ? 'Scrivi il prezzo da mettere.' : '') : raw !== '' && !isFinite(pct) ? 'La variazione deve essere un numero, es. -10.' : pct <= -100 ? 'La variazione deve essere sopra −100%.' : '';
+  const out = [], skip = [];
+  if(!err) w._bp.cards.forEach(c => { let nv;
+    if(base === 'fix') nv = r2(v); else { const b = bpBase(c, base, w._bp.avg); if(b == null){ skip.push(c); return; } nv = roundTo(b * (1 + pct / 100), mode); }
+    if(min != null && nv < min) nv = r2(min);
+    nv = Math.max(.01, nv);
+    if(nv !== c.sell || (plat && plat !== c.plat) || (sale && c.status !== 'sale')) out.push({c, nv, plat: plat || c.plat, status: sale ? 'sale' : c.status}); });
+  return {out, skip, err, base};
+}
+function bpPreview(w){
+  const k = bpPlan(w), q = k.out.reduce((t, x) => t + x.c.qty, 0);
+  $('#bp_vl').textContent = k.base === 'fix' ? 'Prezzo (€)' : 'Variazione %'; $('#bp_v').placeholder = k.base === 'fix' ? 'es. 1,50' : 'es. -10 o 25'; $('#bp_r').disabled = k.base === 'fix';
+  $('#bp_go').disabled = !k.out.length; $('#bp_go').textContent = k.out.length ? `Applica a ${plural(k.out.length, 'voce', 'voci')}` : 'Applica';
+  $('#bp_prev').innerHTML = k.err ? `<div class="mut small">${k.err}</div>` : `<div class="small mut" style="margin-bottom:8px">${plural(q, 'copia', 'copie')} per un totale di <b>${money(r2(k.out.reduce((t, x) => t + x.nv * x.c.qty, 0)))}</b>${k.skip.length ? ` · <span style="color:var(--warn)">${plural(k.skip.length, 'voce saltata', 'voci saltate')}: ${k.base === 'buy' ? 'senza prezzo d\'acquisto o da lotto' : k.base === 'avg' ? 'mai vendute finora' : 'senza prezzo di vendita'}</span>` : ''}</div>
+    <div class="list" style="max-height:38vh;overflow:auto">${k.out.slice(0, 80).map(x => `<div class="srow" style="--g:${GAMES[x.c.game].color};cursor:default">${art(x.c)}<div style="min-width:0"><div class="nm">${esc(x.c.name)}</div><div class="st">${setLine(x.c)} · ×${x.c.qty}</div></div><div class="amt"><span class="dim">${x.c.sell != null ? money(x.c.sell) : '—'} →</span> <b>${money(x.nv)}</b></div></div>`).join('')}${k.out.length > 80 ? `<div class="small dim">E altre ${k.out.length - 80} voci.</div>` : ''}</div>`;
+}
+function bpGo(){
+  const w = topModal(); if(!w || !w._bp) return; const k = bpPlan(w); if(!k.out.length) return;
+  const minTxt = $('#bp_min').value.trim(); if(minTxt && num(minTxt) == null){ toast('Il prezzo minimo deve essere un numero.', 'bad'); return; }
+  const undo = [];
+  k.out.forEach(x => { const c = db.cards.find(y => y.id === x.c.id); if(!c || !placeable(c)) return;
+    undo.push({id:c.id, sell:c.sell, plat:c.plat, status:c.status, now:x.nv}); c.sell = x.nv; c.plat = x.plat; c.status = x.status; c.updated = Date.now(); });
+  ui.lastPrice = undo.length ? undo : null; ui.selMode = false; ui.sel.clear();
+  save(); closeModal(); render(); toast(`Prezzi aggiornati: ${plural(undo.length, 'voce', 'voci')}. Puoi annullare dal pulsante sopra l'elenco.`, 'ok', 5000);
+}
+function bpUndo(){
+  let n = 0; (ui.lastPrice || []).forEach(u => { const c = db.cards.find(x => x.id === u.id); if(!c || !placeable(c) || c.sell !== u.now) return; c.sell = u.sell; c.plat = u.plat; c.status = u.status; c.updated = Date.now(); n++; });
+  ui.lastPrice = null; save(); render(); toast(`Prezzi rimessi com'erano: ${plural(n, 'voce', 'voci')}`, 'ok');
 }
 function sellForm(cardId, saleId, preOrder){
   const sale = saleId ? db.sales.find(x => x.id === saleId) : null;
@@ -3864,6 +4067,7 @@ function sampleData(){
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if(!el) return;
   const act = el.dataset.act, id = el.dataset.id;
+  if(el.matches('a[href="#"]')) e.preventDefault();   // niente voci in più nella cronologia
   switch(act){
     case 'go': go(el.dataset.v); break;
     case 'goArch': if(el.dataset.k === 'lot'){ closeAll(); } ui.f = {q:'', game:'', status:'', set:'', rarity:'', lang:'', cond:'', foil:'', ed:'', loc:'', plat:'', lot:''}; $('#q').value = ''; ui.f[el.dataset.k] = el.dataset.val; ui.limit = 60; closeAll(); go('arch'); break;
@@ -4036,6 +4240,16 @@ document.addEventListener('click', async e => {
     case 'lotPickQ': { const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; const n = Math.max(0, Math.min(c.qty, (w._pick.get(id) || 0) + +el.dataset.d)); if(n) w._pick.set(id, n); else w._pick.delete(id); lotPickList(w); break; }
     case 'lotBulkSave': lotBulkSave(); break;
     case 'goSalesNow': { const d = new Date(); ui.reg.year = d.getFullYear(); ui.reg.month = d.getMonth() + 1; ui.reg.plat = ''; go('sales'); break; }
+    case 'mcOpen': closeAll(); mcOpen(); break;
+    case 'mcFromSel': { const xs = db.cards.filter(c => ui.sel.has(c.id) && placeable(c)); if(!xs.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); break; } xs.forEach(c => { if(!MC.rows.some(r => r.id === c.id)) mcAdd(c.id); }); mcOpen(); break; }
+    case 'mcPick': if(!mcAdd(id)) toast('Non ne hai altre copie.', 'warn'); mcResults(); mcRows(); break;
+    case 'mcQ': { const r = MC.rows.find(x => x.id === id), c = mcCard(id); if(!r || !c) break; r.q += +el.dataset.d; if(r.q < 1) MC.rows = MC.rows.filter(x => x !== r); else r.q = Math.min(c.qty, r.q); mcResults(); mcRows(); break; }
+    case 'mcDel': MC.rows = MC.rows.filter(x => x.id !== id); mcResults(); mcRows(); break;
+    case 'mcClear': if(!MC.rows.length || await confirmBox('Svuotare il conto?', 'Svuota')){ mcReset(); closeModal(); mcOpen(); } break;
+    case 'mcSave': mcSave(); break;
+    case 'bpOpen': bpOpen(); break;
+    case 'bpGo': bpGo(); break;
+    case 'bpUndo': bpUndo(); break;
     case 'sellPickOpen': closeAll(); sellPicker(); break;
     case 'sellPick': { const po = topModal() && topModal()._pickOrder; closeModal(); sellForm(id, null, po || ''); if(po && topModal()) topModal()._sell.backToOrder = true; break; }
     case 'sell': closeModal(); sellForm(id); break;
@@ -4113,7 +4327,7 @@ document.addEventListener('input', e => {
   if(t.id === 'gq'){ clearTimeout(qTimer); qTimer = setTimeout(() => { G.q = t.value; const pos = t.selectionStart; guestRender(); const n = $('#gq'); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(e){} } }, 200); return; }
   if(t.id === 'b_text'){ const r = bulkParse(t.value); $('#b_prev').innerHTML = r.length ? `Verranno aggiunte <b>${plural(r.length, 'voce', 'voci')}</b> (${r.reduce((a, x) => a + x.qty, 0)} copie)` + (r.some(x => !x.set) ? ' · <span class="dim">senza espansione l\'immagine non si cerca in automatico</span>' : '') : ''; return; }
   if(t.id === 'f_rfilter'){ const terms = t.value.toLowerCase().split(/\s+/).filter(Boolean); $$('#f_results .res').forEach(r => r.classList.toggle('hidden', !terms.every(x => r.dataset.hay.includes(x)))); return; }
-  if(t.id === 'unq'){ const q = t.value.toLowerCase().trim(); $$('#unlist [data-hay]').forEach(r => r.classList.toggle('hidden', !!q && !r.dataset.hay.includes(q))); return; }
+  if(t.id === 'unq'){ sellPickList(topModal()); return; }
 });
 document.addEventListener('keydown', e => {
   if(e.key === 'Escape'){ if(modals.length){ const w = topModal(); if(!w._lock) closeModal(); else if(!$('input:focus,textarea:focus,select:focus', w)) closeModal(); } else if(ui.filtersOpen){ ui.filtersOpen = false; const f = $('#filters'); if(f) f.classList.remove('open'); } return; }
@@ -4122,6 +4336,48 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && e.target.id === 'q'){ e.target.blur(); }
   if(e.key === '/' && !modals.length && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){ e.preventDefault(); $('#q').focus(); }
 });
+/* ============ TASTO INDIETRO ============
+ * Indietro chiude la finestra aperta, poi torna alla sezione da cui si è partiti e solo dalla Home esce dal sito.
+ * La cronologia del browser ha tante voci quanti sono i "livelli" aperti: qui si tengono allineate. */
+const NAV = {on:false, d:0, busy:false, to:0, t:null};
+function navDepth(){ return modals.length + (ui.filtersOpen ? 1 : 0) + (ui.selMode ? 1 : 0) + (ui.view === 'home' ? 0 : 1) + (ui.view === 'store' && ui.store.id ? 1 : 0) + (ui.view === 'sales' && ui.reg.page === 'lots' && ui.lotId ? 1 : 0); }
+function navPop(){
+  if(modals.length){
+    const w = topModal();
+    if(w._lock && w._dirty && !w._mc){ confirmBox('Chiudere senza salvare quello che hai scritto?', 'Chiudi', true).then(ok => { if(ok && topModal() === w) closeModal(); navSoon(); }); return false; }
+    closeModal();
+  }
+  else if(ui.filtersOpen){ ui.filtersOpen = false; const f = $('#filters'); if(f) f.classList.remove('open'); }
+  else if(ui.selMode){ ui.selMode = false; ui.sel.clear(); rerenderArch(); }
+  else if(ui.view === 'store' && ui.store.id){ ui.store.id = null; render(); scrollTo(0, 0); }
+  else if(ui.view === 'sales' && ui.reg.page === 'lots' && ui.lotId){ ui.lotId = null; render(); scrollTo(0, 0); }
+  else if(ui.view !== 'home') go('home');
+  return true;
+}
+function navSync(){
+  if(!NAV.on || NAV.busy) return; const want = navDepth();
+  while(NAV.d < want) history.pushState({dsr:++NAV.d}, '');
+  if(NAV.d > want){
+    // la risposta può arrivare tardi (telefono lento): finché non arriva, quel "popstate" è nostro e non un Indietro dell'utente
+    NAV.busy = true; let n = 0; const done = () => ((history.state && history.state.dsr) || 0) === want;
+    const wait = () => { if(!NAV.busy || NAV.to !== want) return; if(done() || ++n > 20){ NAV.busy = false; NAV.d = (history.state && history.state.dsr) || 0; navSoon(); } else setTimeout(wait, 500); };
+    NAV.to = want; history.go(want - NAV.d); setTimeout(wait, 500);
+  }
+}
+function navSoon(){ clearTimeout(NAV.t); NAV.t = setTimeout(navSync, 0); }
+function navStart(){
+  try{ history.scrollRestoration = 'manual'; history.replaceState({dsr:0}, ''); }catch(err){ return; }
+  NAV.on = true;
+  window.addEventListener('popstate', e => {
+    NAV.d = (e.state && e.state.dsr) || 0;
+    if(NAV.busy){ NAV.busy = false; navSoon(); return; }
+    for(let i = 0; i < 12 && navDepth() > NAV.d; i++) if(!navPop()) break;
+    navSoon();
+  });
+  ['click', 'keyup', 'change'].forEach(ev => document.addEventListener(ev, navSoon));
+  document.addEventListener('input', e => { const w = e.target.closest && e.target.closest('.mwrap'); if(w && e.target.type !== 'search') w._dirty = true; });
+  new MutationObserver(navSoon).observe(document.body, {childList:true});   // finestre aperte o chiuse dopo un'attesa
+}
 window.addEventListener('storage', e => { if(e.key === KEY && !modals.length){ load(); render(); } });
 
 window.addEventListener('error', ev => { if(ev.target && ev.target.tagName === 'IMG') return; toast('Errore imprevisto: ' + (ev.message || '') + '. I dati salvati non sono stati toccati.', 'bad', 6000); });
@@ -4135,6 +4391,7 @@ sbLoad();
 syncLoadMeta();
 load();
 render();
+navStart();
 renderSyncBadge();
 syncStart().then(() => vLoad());
 window.addEventListener('hashchange', () => { if(GUEST_RE.test(location.hash)) location.reload(); });

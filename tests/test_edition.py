@@ -24,7 +24,7 @@ with sync_playwright() as p:
         check(n == 5 and w == {'none':'1st1+1st1+x1+x1+x1', '1:8':'1st2'}, f'{tag}: mixed pockets emptied, clean pockets untouched ({n}) {w}')
         check(ev("db.cards.find(c=>c.name==='Pot').loc.sl") == 9, f'{tag}: other cards untouched')
         # load path: mixed data in storage -> cleaned on open, with notice
-        ev(SETUP); ev("saveLocal()"); pg.reload(); pg.wait_for_timeout(900)
+        ev(SETUP); ev("saveLocal()"); pg.wait_for_function('!NAV.busy && NAV.d === navDepth()'); pg.reload(); pg.wait_for_timeout(900)
         ev("window._B=db.storages[0].id; window._K=grpKey(db.cards.find(c=>c.name==='Junk Warrior'))")
         check(ev(WHERE).get('none') == '1st1+1st1+x1+x1+x1' and 'copie tolte' in pg.inner_text('body'), f'{tag}: cleaned when the app opens, with notice')
         # gather keeps families apart
