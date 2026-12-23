@@ -460,6 +460,7 @@ button.gbar{width:100%;background:none;border:0;padding:4px 0;margin:2px 0;text-
 .jprow figure{margin:0}.jprow figcaption{font-size:11px;color:var(--mut);text-align:center;margin-top:3px}.jprow .art{border-radius:5px}.jprow .art .ph b{display:none}.jprow .art .ph span{font-size:9px;letter-spacing:0;font-weight:500}.jprow s{color:var(--dim)}.jprow .check{padding-top:6px;font-size:13px!important;align-items:flex-start}
 .jppick{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:92px;gap:8px;overflow-x:auto;padding-bottom:4px}.jppick button{background:none;border:2px solid var(--line2);border-radius:9px;padding:5px;color:var(--tx);display:block}.jppick button.on{border-color:var(--ac)}.jppick button>span{display:block;font-size:10px;line-height:1.2;margin-top:3px}
 @media (max-width:820px){.jprow{grid-template-columns:20px 54px 54px minmax(0,1fr);gap:8px;padding:8px}}
+@media (max-width:820px){.selbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}.selbar>*{flex:none}.selbar .spacer{display:none}}
 </style>
 </head>
 <body>
@@ -1174,6 +1175,7 @@ function renderResults(){
     const n = ui.sel.size;
     h += `<div class="selbar"><b>${n} selezionate</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
       <button class="btn sm pri" data-act="mcFromSel" ${n ? '' : 'disabled'}>${ic('cart')} Vendi insieme</button>
+      <button class="btn sm" data-act="moveOpen" ${n ? '' : 'disabled'}>${ic('pin')} Sposta in…</button>
       <button class="btn sm" data-act="bpOpen" ${n ? '' : 'disabled'}>${ic('euro')} Prezzi</button>
       <button class="btn sm" data-act="adSel" ${n ? '' : 'disabled'}>${ic('horn')} Annuncio</button>
       <select id="bulkStatus" style="width:auto"><option value="">Cambia stato…</option>${STATUS_ORDER.map(s => `<option value="${s}">${STATUS[s]}</option>`).join('')}</select>
@@ -4998,6 +5000,63 @@ async function setCard(w, i){
 /* lingua usata più di recente per quel gioco */
 function lastLang(game){ let b = null; db.cards.forEach(c => { if(c.game === game && (!b || c.added > b.added)) b = c; }); return b ? b.lang : 'IT'; }
 
+/* ============ SPOSTA IN BLOCCO: le carte selezionate dentro un contenitore ============
+   Stesse regole del riordino: carte uguali insieme (al massimo POCKET_MAX per tasca), le altre nei primi posti liberi. Le carte già lì non si toccano. */
+function movePlan(cards, s, page, sort){
+  const there = cards.filter(c => validLoc(c) && c.loc.s === s.id), ids = new Set(there.map(c => c.id)), list = cards.filter(c => !ids.has(c.id)), used = new Map(), twins = new Map(), cap = capacity(s), start = s.type === 'binder' ? (page - 1) * s.perPage : page - 1;
+  if(SORTS[sort]) list.sort(SORTS[sort].fn);
+  const room = i => s.type === 'binder' ? POCKET_MAX - (used.get(i) || 0) : Infinity, put = (i, c, q) => { used.set(i, (used.get(i) || 0) + q); const k = pocketKey(c); if(!twins.has(k)) twins.set(k, []); if(!twins.get(k).includes(i)) twins.get(k).push(i); };
+  const mixed = new Map(); db.cards.forEach(c => { if(placeable(c) && validLoc(c) && c.loc.s === s.id){ const i = slotIndex(s, c.loc), k = pocketKey(c); if(mixed.has(i) && mixed.get(i) !== k) mixed.set(i, '*'); else mixed.set(i, k); put(i, c, c.qty); } });
+  twins.forEach((l, k) => twins.set(k, l.filter(i => mixed.get(i) !== '*')));
+  let cur = Math.max(0, start), left = 0; const parts = [], over = [], pos = new Set();
+  list.forEach(c => {
+    let q = c.qty; const mine = [];
+    while(q > 0){
+      let i = (twins.get(pocketKey(c)) || []).find(x => x >= start && room(x) > 0);
+      if(i == null){ while(cur < cap && used.has(cur)) cur++; if(cur >= cap) break; i = cur; }
+      const n = Math.min(q, room(i)); put(i, c, n); mine.push({loc:indexToLoc(s, i), qty:n}); pos.add(i); q -= n;
+    }
+    if(mine.length) parts.push({c, mine, rest:q}); if(q > 0){ over.push(c); left += q; }
+  });
+  const at = [...pos].sort((a, b) => a - b), sum = parts.reduce((t, p) => t + p.mine.reduce((u, m) => u + m.qty, 0), 0);
+  return {parts, over, left, there:there.length, copies:sum, slots:at.length, first:at.length ? indexToLoc(s, at[0]) : null, last:at.length ? indexToLoc(s, at[at.length - 1]) : null, other: s.game ? list.filter(c => c.game !== s.game).length : 0};
+}
+function moveOpen(){
+  const all = db.cards.filter(c => ui.sel.has(c.id)), cards = all.filter(placeable);
+  if(!cards.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); return; }
+  if(!db.storages.length){ toast('Prima crea un raccoglitore o una scatola in “Contenitori”.', 'warn', 4500); return; }
+  const best = db.storages.find(s => s.id === ui.lastMove) || db.storages.find(s => s.game && cards.every(c => c.game === s.game)) || db.storages[0];
+  const w = openModal(`<div class="mh"><h2>Sposta ${plural(cards.length, 'voce', 'voci')}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
+    <div><label class="lbl" for="mv_s">Contenitore</label><select id="mv_s">${db.storages.map(s => { const u = occupancy(s.id).size; return `<option value="${esc(s.id)}" ${s === best ? 'selected' : ''}>${esc(s.name)} · ${plural(Math.max(0, capacity(s) - u), s.type === 'binder' ? 'tasca libera' : 'posto libero', s.type === 'binder' ? 'tasche libere' : 'posti liberi')}</option>`; }).join('')}</select></div>
+    <div class="row nowrap"><div style="flex:1"><label class="lbl" for="mv_p" id="mv_pl"></label><input type="number" id="mv_p" min="1" value="1" inputmode="numeric"></div><div style="flex:2"><label class="lbl" for="mv_o">In quale ordine</label><select id="mv_o">${opts([['set', 'Per espansione'], ['name_asc', 'Per nome'], ['rarity', 'Per rarità'], ['', 'Come nell\'elenco']], 'set')}</select></div></div>
+    <div id="mv_i" class="stack"></div>${all.length > cards.length ? `<div class="small mut">${plural(all.length - cards.length, 'voce venduta o cercata esclusa', 'voci vendute o cercate escluse')}: non occupano posto.</div>` : ''}</div>
+    <div class="mf"><button class="btn pri" id="mv_go" data-act="moveGo">Sposta</button></div>`);
+  const seq = new Map(RES.ids.map((x, i) => [x, i])); cards.sort((a, b) => (seq.get(a.id) ?? 1e9) - (seq.get(b.id) ?? 1e9));
+  w._ids = cards.map(c => c.id); w.addEventListener('input', e => { if(e.target.id === 'mv_s') $('#mv_p', w).value = 1; moveDraw(w); }); moveDraw(w);
+}
+function moveCalc(w){
+  const s = storeById($('#mv_s', w).value); if(!s) return null; const max = s.type === 'binder' ? s.pages : s.capacity, page = int($('#mv_p', w).value, 1, max, 1), m = new Map(db.cards.map(c => [c.id, c]));
+  return {s, max, ...movePlan(w._ids.map(id => m.get(id)).filter(c => c && placeable(c)), s, page, $('#mv_o', w).value)};
+}
+function moveDraw(w){
+  const r = moveCalc(w); if(!r) return; const bin = r.s.type === 'binder', al = (k, i, t) => `<div class="alert ${k}">${ic(i)} <div class="spacer">${t}</div></div>`;
+  $('#mv_pl', w).textContent = bin ? `Dalla pagina (1–${r.max})` : `Dal posto (1–${r.max})`; $('#mv_p', w).max = r.max;
+  $('#mv_i', w).innerHTML = (r.copies ? al('ok', 'pin', `<b>${plural(r.copies, 'copia', 'copie')} in ${plural(r.slots, bin ? 'tasca' : 'posto', bin ? 'tasche' : 'posti')}</b><div class="small mut">Da ${esc(locText(r.first))}${r.slots > 1 ? ` a ${esc(locText(r.last))}` : ''}. Le carte che sono già lì non si spostano.</div>`) : '')
+    + (r.left ? al('warn', 'warn', `<b>${plural(r.left, 'copia non ci sta', 'copie non ci stanno')}</b><div class="small mut">Restano dove sono adesso.</div>`) : '') + (r.there ? al('', 'ok', `${plural(r.there, 'voce è già', 'voci sono già')} in questo contenitore: non cambia.`.replace('non cambia', r.there > 1 ? 'non cambiano' : 'non cambia')) : '')
+    + (r.other ? al('warn', 'warn', `${plural(r.other, 'voce è di un altro gioco', 'voci sono di un altro gioco')}: questo contenitore è per ${GAMES[r.s.game].name}.`) : '');
+  const b = $('#mv_go', w); b.disabled = !r.copies; b.textContent = r.copies ? `Sposta ${plural(r.copies, 'copia', 'copie')}` : 'Niente da spostare';
+}
+function moveGo(w){
+  const r = moveCalc(w); if(!r || !r.copies) return; const now = Date.now();
+  r.parts.forEach(({c, mine, rest}) => {
+    const old = {...c.loc}; let at = db.cards.indexOf(c); c.qty = mine[0].qty; c.loc = {...mine[0].loc}; c.updated = now;
+    const add = (qty, loc) => db.cards.splice(++at, 0, normCard({...c, id:uid(), qty, loc:{...loc}, updated:now}));
+    mine.slice(1).forEach(m => add(m.qty, m.loc)); if(rest) add(rest, old);
+  });
+  ui.lastMove = r.s.id; ui.plan = null; ui.selMode = false; ui.sel.clear(); save(); closeModal(); rerenderArch();
+  toastU(`${plural(r.copies, 'copia spostata', 'copie spostate')} in ${r.s.name}${r.left ? ` · ${r.left} non ci ${r.left === 1 ? 'stava' : 'stavano'}` : ''}`, r.left ? 'warn' : 'ok');
+}
+
 /* ============ EVENTI ============ */
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if(!el) return;
@@ -5083,6 +5142,8 @@ document.addEventListener('click', async e => {
     case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); setTimeout(() => { const n = $('#f_name'); if(n){ n.value = c.name; formPreview(); } }, 0); break; }
     case 'moreRes': moreResults(); break;
     case 'selMode': ui.selMode = !ui.selMode; ui.sel.clear(); rerenderArch(); break;
+    case 'moveOpen': moveOpen(); break;
+    case 'moveGo': moveGo(topModal()); break;
     case 'selAll': filtered().forEach(c => ui.sel.add(c.id)); selPaint(); break;
     case 'bulkDel': { const n = ui.sel.size; if(!n) break; if(await confirmBox(`Eliminare ${plural(n, 'voce selezionata', 'voci selezionate')}?`, 'Elimina', true)){ db.cards = db.cards.filter(c => !ui.sel.has(c.id)); ui.sel.clear(); save(); rerenderArch(); toastU('Eliminate'); } break; }
     case 'bulkUnplace': { let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id) && c.loc.s){ c.loc = {s:null, p:null, sl:null}; n++; } }); save(); rerenderArch(); toastU(`Posto tolto a ${plural(n, 'carta', 'carte')}.`); break; }
