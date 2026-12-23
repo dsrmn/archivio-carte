@@ -84,6 +84,13 @@ with sync_playwright() as p:
         pg.click('.mwrap >> nth=-1 >> [data-r="0"]'); W(); check(pg.input_value('#x_unit')=='9', f'{tag}: annullando i dati restano')
         ev("history.back()"); W(); pg.click('.mwrap >> nth=-1 >> [data-r="1"]'); W(); check(ev("modals.length")==0 and ev("NAV.d")==1, f'{tag}: confermando si chiude')
         ev("go('sales')"); W(); ev("lotOpen('L1')"); W(); ev("history.back()"); W(); check(ev("ui.view")=='sales' and ev("ui.lotId") is None, f'{tag}: dal lotto si torna all\'elenco dei lotti')
+        # telefono lento: il riallineamento della cronologia arriva tardi e non deve chiudere la finestra aperta nel frattempo
+        ev("closeAll(); go('arch')"); W(); ev("window._go=history.go.bind(history); history.go=n=>setTimeout(()=>_go(n),1500); 0")
+        pg.click('.cards .tile >> nth=0'); W(); pg.click('.mh [data-act=close]'); pg.wait_for_timeout(900)
+        pg.click('.cards .tile >> nth=0'); pg.wait_for_timeout(1600)
+        check(ev("modals.length")==1, f'{tag}: cronologia lenta: la finestra aperta resta aperta'); ev("history.go=_go; 0"); W()
+        check(ev("NAV.d")==ev("navDepth()") and not ev("NAV.busy"), f'{tag}: cronologia lenta: poi si riallinea')
+        ev("history.back()"); pg.wait_for_timeout(300); check(ev("modals.length")==0 and ev("ui.view")=='arch', f'{tag}: cronologia lenta: Indietro funziona ancora')
         ctx.close()
     b.close()
 print('errors', errs); print('FAILS', len(fails) + len(errs), fails)

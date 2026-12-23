@@ -4335,7 +4335,7 @@ document.addEventListener('keydown', e => {
 /* ============ TASTO INDIETRO ============
  * Indietro chiude la finestra aperta, poi torna alla sezione da cui si è partiti e solo dalla Home esce dal sito.
  * La cronologia del browser ha tante voci quanti sono i "livelli" aperti: qui si tengono allineate. */
-const NAV = {on:false, d:0, busy:false, t:null};
+const NAV = {on:false, d:0, busy:false, to:0, t:null};
 function navDepth(){ return modals.length + (ui.filtersOpen ? 1 : 0) + (ui.selMode ? 1 : 0) + (ui.view === 'home' ? 0 : 1) + (ui.view === 'store' && ui.store.id ? 1 : 0) + (ui.view === 'sales' && ui.reg.page === 'lots' && ui.lotId ? 1 : 0); }
 function navPop(){
   if(modals.length){
@@ -4353,7 +4353,12 @@ function navPop(){
 function navSync(){
   if(!NAV.on || NAV.busy) return; const want = navDepth();
   while(NAV.d < want) history.pushState({dsr:++NAV.d}, '');
-  if(NAV.d > want){ NAV.busy = true; history.go(want - NAV.d); setTimeout(() => { if(NAV.busy){ NAV.busy = false; NAV.d = (history.state && history.state.dsr) || 0; } }, 600); }
+  if(NAV.d > want){
+    // la risposta può arrivare tardi (telefono lento): finché non arriva, quel "popstate" è nostro e non un Indietro dell'utente
+    NAV.busy = true; let n = 0; const done = () => ((history.state && history.state.dsr) || 0) === want;
+    const wait = () => { if(!NAV.busy || NAV.to !== want) return; if(done() || ++n > 20){ NAV.busy = false; NAV.d = (history.state && history.state.dsr) || 0; navSoon(); } else setTimeout(wait, 500); };
+    NAV.to = want; history.go(want - NAV.d); setTimeout(wait, 500);
+  }
 }
 function navSoon(){ clearTimeout(NAV.t); NAV.t = setTimeout(navSync, 0); }
 function navStart(){

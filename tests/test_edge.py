@@ -49,9 +49,9 @@ with sync_playwright() as p:
     pg.click('#tabs button[data-v=home]')
     check('Nessun contenitore' in pg.inner_text('#view'), 'home suggests storage')
     # corrupted localStorage
-    pg.evaluate("localStorage.setItem('dsrArchive.v2','{garbage')"); pg.reload()
+    pg.evaluate("localStorage.setItem('dsrArchive.v2','{garbage')"); pg.wait_for_function('!NAV.busy && NAV.d === navDepth()'); pg.reload()
     check('vuoto' in pg.inner_text('#view'), 'corrupted storage handled')
-    pg.evaluate("localStorage.setItem('dsrArchive.v2', JSON.stringify({cards:[{name:'A',qty:-5,cond:'ZZ',loc:null},{nope:1},null], storages:[{name:'S',perPage:7}]}))"); pg.reload()
+    pg.evaluate("localStorage.setItem('dsrArchive.v2', JSON.stringify({cards:[{name:'A',qty:-5,cond:'ZZ',loc:null},{nope:1},null], storages:[{name:'S',perPage:7}]}))"); pg.wait_for_function('!NAV.busy && NAV.d === navDepth()'); pg.reload()
     check(pg.evaluate("db.cards.length===1 && db.cards[0].qty===1 && db.cards[0].cond==='NM' && db.storages[0].perPage===9"), 'malformed data normalized')
     # big data performance
     t = pg.evaluate("""(()=>{ const t0=performance.now(); for(let i=0;i<5000;i++) db.cards.push(normCard({name:'Card '+i, game:['ygo','pkm','op'][i%3], set:'Set '+(i%40), code:String(i)})); db.storages.push(normStore({name:'Big',type:'box',capacity:20000})); save(); ui.view='arch'; render(); return performance.now()-t0 })()""")

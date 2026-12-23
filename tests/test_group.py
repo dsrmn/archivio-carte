@@ -46,7 +46,7 @@ with sync_playwright() as p:
         # toggle off
         pg.click('[data-act=grpToggle]')
         check(len(pg.query_selector_all('.cards .tile')) == 5 and pg.inner_text('#count').startswith('5 voci'), f'{tag}: one tile per version when off')
-        pg.reload(); pg.click('#tabs button[data-v=arch]')
+        pg.wait_for_function('!NAV.busy && NAV.d === navDepth()'); pg.reload(); pg.click('#tabs button[data-v=arch]')
         check(ev("ui.group") is False, f'{tag}: choice remembered')
         pg.click('[data-act=grpToggle]')
         # filters still on versions: condition PL -> group with 1 version shown as normal tile

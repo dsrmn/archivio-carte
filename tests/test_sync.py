@@ -63,7 +63,7 @@ with sync_playwright() as p:
     B.wait_for_function("sync.status==='ok' && !sync.dirty", timeout=10000)
     check(B.evaluate("db.cards[3].notes") == 'dal pc', 'B: took cloud version')
     # reload keeps sync state
-    B.reload(); B.wait_for_function("sync.status==='ok'", timeout=10000)
+    B.wait_for_function('!NAV.busy && NAV.d === navDepth()'); B.reload(); B.wait_for_function("sync.status==='ok'", timeout=10000)
     check(B.evaluate("db.cards.length") == 17, 'B: data after reload')
     # wipe on A propagates
     A.click('#tabs button[data-v=data]'); A.click('[data-act=wipe]')
