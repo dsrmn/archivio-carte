@@ -461,6 +461,8 @@ button.gbar{width:100%;background:none;border:0;padding:4px 0;margin:2px 0;text-
 .jppick{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:92px;gap:8px;overflow-x:auto;padding-bottom:4px}.jppick button{background:none;border:2px solid var(--line2);border-radius:9px;padding:5px;color:var(--tx);display:block}.jppick button.on{border-color:var(--ac)}.jppick button>span{display:block;font-size:10px;line-height:1.2;margin-top:3px}
 @media (max-width:820px){.jprow{grid-template-columns:20px 54px 54px minmax(0,1fr);gap:8px;padding:8px}}
 @media (max-width:820px){.selbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}.selbar>*{flex:none}.selbar .spacer{display:none}}
+.lrow.boxr{grid-template-columns:44px 46px minmax(0,2fr) minmax(0,1.4fr) auto auto}.lrow.boxr .art{width:46px}
+@media (max-width:820px){.lrow.boxr{grid-template-columns:36px 44px minmax(0,1fr) auto}.lrow.boxr .art{width:44px}}
 </style>
 </head>
 <body>
@@ -2095,7 +2097,7 @@ function viewStoreDetail(s){
     const bp = ui.store.boxPage = Math.min(Math.max(1, ui.store.boxPage), pages);
     const ff = firstFree(s);
     body = `<div class="row" style="margin:10px 0"><span class="mut">${entries.length}/${cap} posizioni occupate${ff >= 0 ? ` · primo posto libero: <b>${ff + 1}</b>` : ' · <b style="color:var(--bad)">scatola piena</b>'}</span><span class="spacer"></span>${ff >= 0 ? `<button class="btn sm" data-act="slotEmpty" data-i="${ff}">＋ Inserisci al pos. ${ff + 1}</button>` : ''}</div>
-      ${entries.length ? `<div class="list">${entries.slice((bp - 1) * per, bp * per).map(([i, list]) => { const c = list[0], sp = slotParts(list); return `<div class="lrow" style="--g:${GAMES[c.game].color};${ui.highlight && list.some(x => x.id === ui.highlight) ? 'box-shadow:0 0 0 2px var(--ac)' : ''}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><div class="mono" style="font-weight:800;color:var(--ac);text-align:center">${i + 1}</div><div style="min-width:0"><div class="nm">${esc(c.name)}${sp.same.length > 1 ? ` <span class="small" style="color:var(--ac)">· ${sp.same.length} versioni</span>` : ''}${sp.others ? ` <span class="chip" style="color:var(--bad)">+${sp.others} in conflitto</span>` : ''}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${sp.same.length > 1 ? '' : chips(c)}</div><div class="hide-m"></div><div><b>×${sp.qty}</b></div></div>`; }).join('')}</div>` : '<div class="empty">Scatola vuota.</div>'}
+      ${entries.length ? `<div class="list">${entries.slice((bp - 1) * per, bp * per).map(([i, list]) => { const c = list[0], sp = slotParts(list); return `<div class="lrow boxr" style="--g:${GAMES[c.game].color};${ui.highlight && list.some(x => x.id === ui.highlight) ? 'box-shadow:0 0 0 2px var(--ac)' : ''}" ${sp.same.length > 1 ? `data-act="grp" data-k="${esc(sp.key)}"` : `data-act="card" data-id="${esc(c.id)}"`}><div class="mono" style="font-weight:800;color:var(--ac);text-align:center">${i + 1}</div>${art(sp.same.find(x => x.img) || c)}<div style="min-width:0"><div class="nm">${esc(c.name)}${sp.same.length > 1 ? ` <span class="small" style="color:var(--ac)">· ${sp.same.length} versioni</span>` : ''}${sp.others ? ` <span class="chip" style="color:var(--bad)">+${sp.others} in conflitto</span>` : ''}</div><div class="st">${setLine(c)}</div></div><div class="hide-m">${sp.same.length > 1 ? '' : chips(c)}</div><div class="hide-m"></div><div><b>×${sp.qty}</b></div></div>`; }).join('')}</div>` : '<div class="empty">Scatola vuota.</div>'}
       ${pages > 1 ? `<div class="pager"><button class="btn" data-act="bpg" data-d="-1" ${bp <= 1 ? 'disabled' : ''}>◀</button><span class="mut">${bp} / ${pages}</span><button class="btn" data-act="bpg" data-d="1" ${bp >= pages ? 'disabled' : ''}>▶</button></div>` : ''}`;
   }
   return `<div class="row" style="margin-bottom:6px"><button class="btn sm" data-act="storeBack">← Contenitori</button><span class="spacer"></span><button class="btn sm" data-act="storeEdit" data-id="${esc(s.id)}">${ic('pen')} Modifica</button></div>
@@ -5044,7 +5046,7 @@ function moveOpen(){
   const all = db.cards.filter(c => ui.sel.has(c.id)), cards = all.filter(placeable);
   if(!cards.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); return; }
   if(!db.storages.length){ toast('Prima crea un raccoglitore o una scatola in “Contenitori”.', 'warn', 4500); return; }
-  const best = db.storages.find(s => s.id === ui.lastMove) || db.storages.find(s => s.game && cards.every(c => c.game === s.game)) || db.storages[0];
+  const best = db.storages.find(s => s.id === ui.lastStore) || db.storages.find(s => s.game && cards.every(c => c.game === s.game)) || db.storages[0];
   const w = openModal(`<div class="mh"><h2>Sposta ${plural(cards.length, 'voce', 'voci')}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
     <div><label class="lbl" for="mv_s">Contenitore</label><select id="mv_s">${db.storages.map(s => { const u = occupancy(s.id).size; return `<option value="${esc(s.id)}" ${s === best ? 'selected' : ''}>${esc(s.name)} · ${plural(Math.max(0, capacity(s) - u), s.type === 'binder' ? 'tasca libera' : 'posto libero', s.type === 'binder' ? 'tasche libere' : 'posti liberi')}</option>`; }).join('')}</select></div>
     <div class="row nowrap"><div style="flex:1"><label class="lbl" for="mv_p" id="mv_pl"></label><input type="number" id="mv_p" min="1" value="1" inputmode="numeric"></div><div style="flex:2"><label class="lbl" for="mv_o">In quale ordine</label><select id="mv_o">${opts([['set', 'Per espansione'], ['name_asc', 'Per nome'], ['rarity', 'Per rarità'], ['', 'Come nell\'elenco']], 'set')}</select></div></div>
@@ -5072,7 +5074,7 @@ function moveGo(w){
     const add = (qty, loc) => db.cards.splice(++at, 0, normCard({...c, id:uid(), qty, loc:{...loc}, updated:now}));
     mine.slice(1).forEach(m => add(m.qty, m.loc)); if(rest) add(rest, old);
   });
-  ui.lastMove = r.s.id; ui.plan = null; ui.selMode = false; ui.sel.clear(); save(); closeModal(); rerenderArch();
+  ui.lastStore = r.s.id; ui.plan = null; ui.selMode = false; ui.sel.clear(); save(); closeModal(); rerenderArch();
   toastU(`${plural(r.copies, 'copia spostata', 'copie spostate')} in ${r.s.name}${r.left ? ` · ${r.left} non ci ${r.left === 1 ? 'stava' : 'stavano'}` : ''}`, r.left ? 'warn' : 'ok');
 }
 
