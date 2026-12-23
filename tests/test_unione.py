@@ -127,8 +127,7 @@ with sync_playwright() as p:
     A.evaluate("go('home')"); n = A.evaluate('db.cards.length'); before = A.evaluate('JSON.stringify(db.cards)')
     A.evaluate("db.cards.splice(0,3); save(); render(); toastU('Eliminate')"); check(A.evaluate('db.cards.length') == n-3, 'eliminate 3')
     A.click('#toast .tact'); check(A.evaluate('JSON.stringify(db.cards)') == before, 'Annulla riporta tutto com\'era')
-    A.evaluate("db.cards.splice(0,1); save(); toastU('uno'); db.cards[0].notes='dopo'; save()"); A.click('#toast .tact')
-    check(A.evaluate('db.cards.length') == n-1 and 'non si può più annullare' in A.inner_text('#toast'), 'Annulla non tocca le modifiche successive')
+    A.evaluate("db.cards.splice(0,1); save(); toastU('uno'); db.cards[0].notes='dopo'; save()"); check(A.query_selector('#toast .tact') is None and A.evaluate('undoLast(UNDO.n - 1)') is False and A.evaluate('db.cards.length') == n-1, 'Annulla vale solo per l\'ultima modifica')
     # uscita: le copie dell'account spariscono dal dispositivo
     A.wait_for_function(idle, timeout=10000); A.evaluate("go('data')"); A.click('[data-act=sbLogout]'); A.click('.mwrap button:has-text("togli i dati")'); A.wait_for_function('db.cards.length===0'); A.wait_for_timeout(300)
     check(A.evaluate("idbRun(['snaps'],'readonly',t=>t.objectStore('snaps').getAll())") == [], 'uscendo e togliendo i dati spariscono anche le copie')

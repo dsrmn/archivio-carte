@@ -6,6 +6,11 @@ Archivio di carte collezionabili (Yu-Gi-Oh!, Pokémon, One Piece) in stile Cardm
 - `vecchio.html` – la versione precedente, lasciata per sicurezza (usa ancora le vecchie tabelle).
 - `tests/` – controlli automatici (vedi `tests/README.md`).
 
+## Sincronizzazione e copie
+- Se due dispositivi salvano insieme, le modifiche si uniscono voce per voce (`mergeDb`): si parte dall'ultima versione sincronizzata, le copie si sommano come movimenti, i casi dubbi finiscono in “Da ricontrollare”.
+- Ogni giorno il browser tiene una copia dell'archivio (IndexedDB, ultime 10) più una prima delle operazioni che sostituiscono i dati (ultime 8): si ripristinano da Backup.
+- Salvataggio leggero: con la funzione SQL `archivio_patch` (`supabase/migrations/20261223_salvataggio_leggero.sql`) si inviano solo le voci cambiate. Senza la funzione l'app invia il documento intero, come prima. Prova: `tests/archivio_patch_test.mjs`.
+
 ## Workflow GitHub
 - **Controlli automatici** – a ogni modifica: ESLint e test dell'app in Chromium.
 - **Backup settimanale** – ogni lunedì un backup cifrato nel ramo `backup` (tabelle vecchie + tabella `archivio`); si riapre dall'app (Backup → Importa un file) con la password del secret `BACKUP_PASSWORD`.

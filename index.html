@@ -745,7 +745,7 @@ const UNDO = {raw:null, n:0};
 function save(bg){
   LOTBAL = null;
   let prev = null; if(storageOk) try{ prev = localStorage.getItem(KEY); }catch(e){}
-  if(bg !== true){ UNDO.raw = prev; UNDO.n++; }
+  if(bg !== true){ UNDO.raw = prev; UNDO.n++; $$('#toast .tact').forEach(b => b.remove()); }   // “Annulla” vale solo per l'ultima modifica
   if(SNAP.day && SNAP.day !== today()) snapDaily(prev);
   saveLocal(); markDirty();
 }
@@ -1560,7 +1560,7 @@ async function saveForm(again){
   const needImg = !c.img && canSearch(c.game);
   closeModal();
   if(rest){ render(); toast(`${plural(w._split, 'copia messa', 'copie messe')} in ${locText(c.loc)}: scegli dove mettere le altre ${rest.qty}.`, 'ok', 5000); formCard(rest); if(needImg) autoImage(c.id); return; }
-  toast(old ? 'Modifiche salvate' : `“${c.name}” aggiunta`, 'ok');
+  toastU(old ? 'Modifiche salvate' : `“${c.name}” aggiunta`, 'ok', 5000);
   if(again){
     formCard(null, {game:c.game, set:c.set, lang:c.lang, cond:c.cond, edition:c.edition, status:c.status, loc: nextLoc(c)});
   }
@@ -1606,14 +1606,14 @@ async function sbToken(force){
 }
 /* ============ RICERCA TOLLERANTE ============ */
 const nzs = v => kfold(v).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/* quante lettere cambiare per passare da a a b (si ferma oltre max) */
+/* quante lettere cambiare (o scambiare fra loro) per passare da a a b; si ferma oltre max */
 function editDist(a, b, max){
   if(Math.abs(a.length - b.length) > max) return max + 1;
-  let p = Array.from({length:b.length + 1}, (_, i) => i);
+  let p = Array.from({length:b.length + 1}, (_, i) => i), pp = null;
   for(let i = 1; i <= a.length; i++){
     const r = [i]; let m = i;
-    for(let j = 1; j <= b.length; j++){ r[j] = Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if(r[j] < m) m = r[j]; }
-    if(m > max) return max + 1; p = r;
+    for(let j = 1; j <= b.length; j++){ r[j] = Math.min(p[j] + 1, r[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if(pp && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) r[j] = Math.min(r[j], pp[j - 2] + 1); if(r[j] < m) m = r[j]; }
+    if(m > max) return max + 1; pp = p; p = r;
   }
   return p[b.length];
 }
@@ -3807,7 +3807,7 @@ async function syncPull(initial){
   }catch(e){ sync.busy = false; handleSyncErr(e); }
 }
 function clearLocalData(){
-  snapWipe(sync.owner); baseClear(); UNDO.raw = null;
+  snapWipe(sync.owner); baseClear(); UNDO.raw = null; checkSave([]);
   db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
   ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0;
   if(!modals.length) render();
@@ -4737,19 +4737,25 @@ function wishParse(text){
 
 /* ============ ESPANSIONI: quante ne hai, quali mancano ============ */
 const printKey = (name, code) => normTxt(name) + '|' + normTxt(String(code || '').split('/')[0]).replace(/^0+(?=\d)/, '');
-let SETTOT = null;   // totali dal catalogo: {'ygo|Espansione': {n, at}}
+let SETTOT = null;   // stampe di ogni espansione lette dal catalogo: {'ygo|Espansione': {n, at, p:'nome|numero' una per riga}}
+/* quali stampe del catalogo hai: per nome e numero, o solo per nome se la tua carta non ha il numero giusto */
+function matchPrints(keys, cards){
+  const set = new Set(keys), byN = new Map(), got = new Map(); keys.forEach(k => { const n = k.slice(0, k.lastIndexOf('|')); if(!byN.has(n)) byN.set(n, k); });
+  cards.forEach(c => { let k = printKey(c.name, c.code); if(!set.has(k)) k = byN.get(normTxt(c.name)); if(k) got.set(k, (got.get(k) || 0) + c.qty); });
+  return got;
+}
 async function setTotals(){ if(!SETTOT) SETTOT = (await idbRun(['kv'], 'readonly', t => t.objectStore('kv').get('sets'))) || {}; return SETTOT; }
 function setTotSave(){ idbRun(['kv'], 'readwrite', t => { t.objectStore('kv').put(SETTOT, 'sets'); }); }
 function ownedSets(){
   const m = new Map();
-  db.cards.forEach(c => { if(!placeable(c) || !c.set || !CT_GAME[c.game]) return; const k = c.game + '|' + c.set; let s = m.get(k); if(!s){ s = {k, game:c.game, set:c.set, prints:new Set(), copies:0, last:0}; m.set(k, s); } s.prints.add(printKey(c.name, c.code)); s.copies += c.qty; s.last = Math.max(s.last, c.added); });
+  db.cards.forEach(c => { if(!placeable(c) || !c.set || !CT_GAME[c.game]) return; const k = c.game + '|' + c.set; let s = m.get(k); if(!s){ s = {k, game:c.game, set:c.set, prints:new Set(), cards:[], copies:0, last:0}; m.set(k, s); } s.prints.add(printKey(c.name, c.code)); s.cards.push(c); s.copies += c.qty; s.last = Math.max(s.last, c.added); });
   return [...m.values()].map(s => ({...s, n:s.prints.size}));
 }
 const SET_SORT = {n:['Più carte', (a, b) => b.n - a.n], pct:['Più complete', (a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.n - a.n], name:['Nome A‑Z', (a, b) => cmpStr(a.set, b.set)], last:['Aggiornate di recente', (a, b) => b.last - a.last]};
 function viewSets(){
   if(!SETTOT){ setTotals().then(() => { if(ui.view === 'arch' && ui.archPage === 'sets' && !modals.length) render(); }); }
   const T = SETTOT || {}, q = fold(ui.setQ || ''), g = ui.setG || '', s = SET_SORT[ui.setSort] ? ui.setSort : 'n';
-  const all = ownedSets().map(x => { const t = T[x.k]; return {...x, tot:t && t.n || 0, pct:t && t.n ? Math.min(100, x.n / t.n * 100) : null}; });
+  const all = ownedSets().map(x => { const t = T[x.k], n = t && t.p ? matchPrints(t.p.split('\n'), x.cards).size : x.n; return {...x, n: n || x.n, tot:t && t.n || 0, pct:t && t.n ? Math.min(100, n / t.n * 100) : null}; });
   if(!all.length) return '<div class="empty">Aggiungi qualche carta con la sua espansione: qui vedrai quante ne hai e quali ti mancano.</div>';
   const xs = all.filter(x => (!g || x.game === g) && (!q || fold(x.set).includes(q))).sort(SET_SORT[s][1]), todo = all.filter(x => !x.tot).length, lim = ui.setLim || 80;
   return `<div class="toolbar"><input type="search" id="setQ" placeholder="Cerca un'espansione…" value="${esc(ui.setQ || '')}" style="flex:1;min-width:150px"><select data-setsort>${opts(Object.entries(SET_SORT).map(([k, v]) => [k, v[0]]), s)}</select></div>
@@ -4776,7 +4782,7 @@ async function setCalc(){
       for(let i = 0; i < xs.length; i += 25){
         const part = xs.slice(i, i + 25), rows = await catalogSets(game, part.map(x => x.set), 'expansion,name,number'), m = new Map();
         rows.forEach(r => { if(!m.has(r.expansion)) m.set(r.expansion, new Set()); m.get(r.expansion).add(printKey(r.name, r.number)); });
-        part.forEach(x => { SETTOT[x.k] = {n:m.has(x.set) ? m.get(x.set).size : 0, at:Date.now()}; }); done += part.length; show(`Leggo il catalogo… ${done}/${todo.length}`);
+        part.forEach(x => { const p = [...(m.get(x.set) || [])]; SETTOT[x.k] = {n:p.length, at:Date.now(), p:p.join('\n')}; }); done += part.length; show(`Leggo il catalogo… ${done}/${todo.length}`);
       }
     }
     setTotSave();
@@ -4799,17 +4805,19 @@ async function setOpen(k){
 }
 function setGroups(S){
   const own = db.cards.filter(c => c.game === S.game && c.set === S.set), byCt = new Map(), byK = new Map();
-  own.forEach(c => { if(placeable(c)){ if(c.ct) byCt.set(c.ct, (byCt.get(c.ct) || 0) + c.qty); const k = printKey(c.name, c.code); byK.set(k, (byK.get(k) || 0) + c.qty); } });
+  const cat = new Set(S.rows.map(r => +r.ct_blueprint));
+  own.forEach(c => { if(placeable(c) && c.ct && cat.has(c.ct)) byCt.set(c.ct, (byCt.get(c.ct) || 0) + c.qty); });
+  matchPrints([...new Set(S.rows.map(r => printKey(r.name, r.number)))], own.filter(c => placeable(c) && !(c.ct && cat.has(c.ct)))).forEach((q, k) => byK.set(k, q));
   const wish = new Set(own.filter(c => c.status === 'wish').map(c => printKey(c.name, c.code))), m = new Map();
   S.rows.forEach(r => { const k = printKey(r.name, r.number); let x = m.get(k); if(!x){ x = {k, name:str(r.name), code:str(r.number), img:'', vers:[], own:0, wish:wish.has(k)}; m.set(k, x); } const n = byCt.get(+r.ct_blueprint) || 0; x.vers.push({r, n}); x.own += n; if(!x.img || n) x.img = safeUrl(r.image_url) || x.img; });
-  m.forEach(x => { if(!x.own) x.own = byK.get(x.k) || 0; });
+  m.forEach(x => { x.own += byK.get(x.k) || 0; });
   return [...m.values()].sort((a, b) => coll.compare(a.code, b.code) || cmpStr(a.name, b.name));
 }
 function setDraw(w){
   const S = w._set, b = $('#so_b', w);
   if(!S.rows || !S.rows.length){ b.innerHTML = `<div class="empty">${!sbSession ? 'Accedi per vedere le carte che ti mancano.' : S.err ? 'Non riesco a leggere il catalogo: controlla la connessione e riprova.' : 'Questa espansione non è nel catalogo CardTrader, quindi non so quali carte la compongono.'}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="goArch" data-k="set" data-val="${esc(S.set)}">Vedi le tue carte</button></div>`; return; }
   const gs = setGroups(S), have = gs.filter(x => x.own), miss = gs.filter(x => !x.own), xs = S.tab === 'miss' ? miss : S.tab === 'own' ? have : gs, pct = Math.floor(have.length / gs.length * 100);
-  if(SETTOT){ SETTOT[S.k] = {n:gs.length, at:Date.now()}; setTotSave(); }
+  if(SETTOT){ SETTOT[S.k] = {n:gs.length, at:Date.now(), p:gs.map(x => x.k).join('\n')}; setTotSave(); }
   S.xs = xs;
   b.innerHTML = `<div class="setcard big" style="--g:${GAMES[S.game].color}"><b>${have.length} carte su ${gs.length}</b><span class="mut">${miss.length ? `te ne mancano ${miss.length}` : 'le hai tutte'}</span><i class="pbar"><i style="width:${Math.max(1, pct)}%"></i></i><em>${pct}%</em></div>
   <div class="toolbar" style="margin:14px 0 10px"><div class="seg">${[['miss', 'Mancanti', miss.length], ['own', 'Le hai', have.length], ['all', 'Tutte', gs.length]].map(([k, l, n]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="setTab" data-t="${k}">${l} · ${n}</button>`).join('')}</div><span class="spacer"></span>${S.tab === 'miss' && miss.length ? `<button class="btn sm" data-act="setCopy">Copia la lista</button>` : ''}<button class="btn sm" data-act="goArch" data-k="set" data-val="${esc(S.set)}">Vedi nell'archivio</button></div>
