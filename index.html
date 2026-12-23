@@ -1008,7 +1008,7 @@ function saleValue(){
   const r = {gross:0, net:0, gain:0, gainQ:0, qty:0, priced:0, games:new Map()};
   db.cards.forEach(c => {
     if(c.status !== 'sale') return; r.qty += c.qty; if(!(c.sell > 0)) return;
-    const g = c.sell * c.qty, n = (c.sell - feeFor(c.plat, 1, c.sell)) * c.qty; r.priced += c.qty; r.gross += g; r.net += n; r.games.set(c.game, (r.games.get(c.game) || 0) + g);
+    const g = c.sell * c.qty, n = (c.sell - cardFee(c, c.sell)) * c.qty; r.priced += c.qty; r.gross += g; r.net += n; r.games.set(c.game, (r.games.get(c.game) || 0) + g);
     if(!c.lot && c.buy != null){ r.gain += n - c.buy * c.qty; r.gainQ += c.qty; }
   });
   r.gross = r2(r.gross); r.net = r2(r.net); r.gain = r2(r.gain); r.miss = r.qty - r.priced; return r;
@@ -1019,7 +1019,7 @@ function homeValue(){
   if(!v.qty) return `<section class="panel">${head}<div class="small mut">Nessuna carta in vendita. Metti lo stato “In vendita” e un prezzo richiesto: qui vedrai quanto valgono in tutto.</div></section>`;
   return `<section class="panel">${head}<div class="figs">${f('Al prezzo richiesto', money(v.gross), `${plural(v.priced, 'copia', 'copie')} con prezzo`, 'main')}${f('Tolte commissioni', money(v.net), 'se le vendi tutte')}${f('Guadagno previsto', v.gainQ ? `<span class="${cls(v.gain)}">${moneyS(v.gain)}</span>` : '—', v.gainQ === v.priced ? 'tolto il costo' : `su ${plural(v.gainQ, 'copia', 'copie')} con costo`)}</div>
   ${v.games.size > 1 ? `<div class="small mut" style="margin-top:12px">${GAME_ORDER.filter(g => v.games.has(g)).map(g => `<span style="color:${GAMES[g].color}">${GAMES[g].name}</span> ${money(r2(v.games.get(g)))}`).join(' · ')}</div>` : ''}
-  <div class="small dim" style="margin-top:10px">${v.miss ? `${plural(v.miss, 'copia in vendita è senza prezzo', 'copie in vendita sono senza prezzo')} e non ${v.miss === 1 ? 'è contata' : 'sono contate'}. ` : ''}Conta solo le carte in vendita: ${v.qty} copie su ${all} possedute.</div></section>`;
+  <div class="small dim" style="margin-top:10px">${v.miss ? `${plural(v.miss, 'copia in vendita è senza prezzo', 'copie in vendita sono senza prezzo')} e non ${v.miss === 1 ? 'è contata' : 'sono contate'}. ` : ''}Conta solo le carte in vendita: ${plural(v.qty, 'copia', 'copie')} su ${all} possedute.</div></section>`;
 }
 function viewHome(){
   const cs = db.cards;
@@ -1170,7 +1170,7 @@ function lrow(c){
 }
 /* tabella: ogni voce una riga, prezzo richiesto da scrivere direttamente (Invio passa alla riga dopo) */
 function trow(c){
-  const fee = c.sell != null ? feeFor(c.plat || '', 1, c.sell) : 0, gain = c.sell == null || c.lot || c.buy == null ? null : r2(c.sell - fee - c.buy), sel = ui.sel.has(c.id);
+  const fee = c.sell != null ? cardFee(c, c.sell) : 0, gain = c.sell == null || c.lot || c.buy == null ? null : r2(c.sell - fee - c.buy), sel = ui.sel.has(c.id);
   return `<tr class="click ${sel ? 'sel' : ''}" data-act="card" data-id="${esc(c.id)}" style="--g:${GAMES[c.game].color}"><td><span class="tn">${ui.selMode ? (sel ? '☑ ' : '☐ ') : ''}${esc(c.name)}</span></td><td class="l">${esc(c.set)}</td><td class="mono">${esc(c.code)}</td><td class="l">${esc(c.rarity)}</td><td>${langTag(c.lang)}</td><td><span class="chip cond c-${c.cond}">${c.cond}</span></td><td><b>${c.qty}</b></td><td>${c.lot ? '<span class="dim">lotto</span>' : c.buy == null ? '<span class="dim">—</span>' : money(c.buy)}</td><td class="pin">${placeable(c) ? `<input type="text" inputmode="decimal" data-psell="${esc(c.id)}" value="${priceTxt(c.sell)}" placeholder="–" aria-label="Prezzo richiesto per ${esc(c.name)}">` : c.sell == null ? '' : money(c.sell)}</td><td data-gain="${esc(c.id)}" class="${cls(gain)}">${gain == null ? '' : moneyS(gain)}</td><td class="l dim">${esc(locLabel(c))}</td></tr>`;
 }
 const THEAD = [['Carta', 'name_asc', 'name_desc'], ['Espansione', 'set'], ['Numero'], ['Rarità', 'rarity'], ['Lingua'], ['Cond.', 'cond'], ['Copie', 'qty_desc'], ['Pagata', 'buy_desc', 'buy_asc'], ['Richiesto', 'sell_desc', 'sell_asc'], ['Guadagno'], ['Posto', 'loc']];
@@ -1181,7 +1181,7 @@ function priceCell(t){
   if(v == null && t.value.trim() !== ''){ t.classList.add('err'); toast('Scrivi un numero, es. 1,50', 'bad'); return; }
   t.classList.remove('err'); if(v === c.sell) return;
   c.sell = v; c.updated = Date.now(); save(); t.value = priceTxt(v);
-  const g = $(`[data-gain="${CSS.escape(c.id)}"]`), gain = v == null || c.lot || c.buy == null ? null : r2(v - feeFor(c.plat || '', 1, v) - c.buy); if(g){ g.textContent = gain == null ? '' : moneyS(gain); g.className = cls(gain); }
+  const g = $(`[data-gain="${CSS.escape(c.id)}"]`), gain = v == null || c.lot || c.buy == null ? null : r2(v - cardFee(c, v) - c.buy); if(g){ g.textContent = gain == null ? '' : moneyS(gain); g.className = cls(gain); }
 }
 /* RES: risultati mostrati adesso; “altre” aggiunge in fondo senza ridisegnare quelle già a schermo */
 const RES = {items:[], shown:0, html:null, box:null, ids:[]};
@@ -1362,7 +1362,7 @@ function cardNav(id){ const i = ui.view === 'arch' && !ui.selMode && (ui.archPag
 function showCard(id){
   const c = db.cards.find(x => x.id === id); if(!c) return;
   const g = GAMES[c.game], l = c.lot ? lotById(c.lot) : null, key = grpKey(c), h = cardHistory(key);
-  const fee1 = c.sell != null ? feeFor(c.plat || '', 1, c.sell) : 0;
+  const fee1 = c.sell != null ? cardFee(c, c.sell) : 0;
   const gain = c.sell == null ? null : l ? null : c.buy == null ? null : r2(c.sell - fee1 - c.buy);
   const tile = (lab, val, sub, act) => `<div class="cd-tile ${act ? 'click' : ''}" ${act || ''}><div class="l">${lab}</div><div class="v">${val}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
   const sub = [c.set, c.code, c.rarity].filter(Boolean).map(esc).join(' · ');
@@ -2593,6 +2593,8 @@ function mergeGroup(g){
 const SS = () => db.settings.sale || (db.settings.sale = defaultSaleSettings());
 const platByName = n => SS().platforms.find(p => p.name.toLowerCase() === String(n || '').toLowerCase()) || null;
 function feeFor(plat, qty, unit){ const p = platByName(plat); return p ? r2(qty * unit * p.pct / 100 + p.fix) : 0; }
+/* commissione di una copia di una carta in vendita: senza piattaforma (“—”) vale quella predefinita, come quando la vendi */
+function cardFee(c, unit){ return feeFor(c.plat || SS().def, 1, unit); }
 const saleRev = x => r2(x.unit * x.qty + x.shipIn);
 const saleNet = x => r2(x.unit * x.qty + x.shipIn - x.fee - x.shipOut - (x.lot ? 0 : (x.cost ?? 0)) * x.qty);
 function snapOf(c){ return {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img}; }
@@ -2609,7 +2611,7 @@ function lotStats(l){
   const left = cards.filter(placeable).reduce((t, c) => t + c.qty, 0);
   // guadagno previsto: le copie rimaste vendute ai prezzi impostati, meno le commissioni della piattaforma (una vendita per copia)
   let pot = 0, priced = 0;
-  cards.filter(placeable).forEach(c => { if(c.sell > 0){ pot += c.qty * (c.sell - feeFor(c.plat, 1, c.sell)); priced += c.qty; } });
+  cards.filter(placeable).forEach(c => { if(c.sell > 0){ pot += c.qty * (c.sell - cardFee(c, c.sell)); priced += c.qty; } });
   pot = r2(pot);
   return {cards, sales, copies, sold, left, net, rev, bal: r2(net - l.total), pct: l.total > 0 ? Math.round(net / l.total * 100) : null,
     pot, priced, unpriced: left - priced, proj: r2(net + pot - l.total)};

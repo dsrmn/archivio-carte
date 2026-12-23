@@ -21,4 +21,4 @@
 
 In locale: `pip install playwright && python -m playwright install chromium && python tests/run_tests.py`
 
-`ct_immagini_test.ts` è il test della funzione Supabase `ct-immagini`.
+`ct_immagini_test.ts` è il test della funzione Supabase `ct-immagini` (CardTrader e accesso finti): si lancia a mano con `npx --yes deno run --allow-env --allow-read --import-map tests/deno/import_map.json tests/ct_immagini_test.ts` (`deno/supabase_mock.ts` sostituisce supabase-js). Non è nei controlli automatici perché la funzione serve solo a `vecchio.html` e scaricare Deno a ogni modifica non vale la pena.
