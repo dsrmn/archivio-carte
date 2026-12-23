@@ -1138,6 +1138,16 @@ function moreResults(){
   RES.box.insertAdjacentHTML('beforeend', RES.items.slice(RES.shown, n).map(RES.html).join('')); RES.shown = ui.limit = n;
   if(n >= RES.items.length) more.remove(); else { $('button', more).textContent = `Mostra altre (${RES.items.length - n})`; moreWatch(more); }
 }
+/* spunte aggiornate sul posto: ridisegnare tutto l'elenco faceva saltare la pagina */
+function selPaint(one){
+  (one ? [one] : $$('#results .rbox > [data-act]')).forEach(e => {
+    const ids = e.dataset.act === 'grp' ? (ui.grpKeys && ui.grpKeys.get(e.dataset.k)) || [] : [e.dataset.id], on = ids.length > 0 && ids.every(x => ui.sel.has(x)), ck = $('.ck', e), nm = $('.tn', e) || (e.classList.contains('lrow') ? $('.nm', e) : null);
+    e.classList.toggle('sel', on); if(ck) ck.textContent = on ? '✓' : '';
+    if(nm && nm.firstChild && /^[☑☐] /.test(nm.firstChild.data || '')) nm.firstChild.data = (on ? '☑ ' : '☐ ') + nm.firstChild.data.slice(2);
+  });
+  const bar = $('.selbar'), n = ui.sel.size; if(!bar) return;
+  $('b', bar).textContent = `${n} selezionate`; $$('button', bar).forEach(b => { if(b.dataset.act !== 'selAll') b.disabled = !n; });
+}
 let moreIO = null;
 function moreWatch(el){ if(moreIO) moreIO.disconnect(); if(!el || typeof IntersectionObserver === 'undefined') return; moreIO = new IntersectionObserver(es => { if(es.some(x => x.isIntersecting)) moreResults(); }, {rootMargin:'900px'}); moreIO.observe(el); }
 function renderResults(){
@@ -1922,7 +1932,7 @@ async function searchOnline(game, name, lang){
     const [jp, ct] = await Promise.allSettled([searchJapan(game, name), CT_GAME[game] && sbSession ? searchCatalog(game, name) : Promise.resolve([])]);
     const a = jp.status === 'fulfilled' ? jp.value : [], b = ct.status === 'fulfilled' ? ct.value : [];
     if(!a.length && !b.length){ const e = [jp, ct].find(x => x.status === 'rejected'); if(e) throw e.reason; }
-    return a.concat(b);
+    return Object.assign(a.concat(b), {note:b.note, jpFail: jp.status === 'rejected'});
   }
   if(CT_GAME[game] && sbSession) return searchCatalog(game, name);
   if(game === 'pkm') return pokemonApi(name);
@@ -1931,28 +1941,31 @@ async function searchOnline(game, name, lang){
 }
 const canSearch = game => game === 'pkm' || !!CT_GAME[game];
 let lastResults = [];
+let formRun = null;
 async function formSearch(){
   const game = $('#f_game').value, name = $('#f_name').value.trim();
   const box = $('#f_results'), btn = $('#f_sbtn');
   if(name.length < 2){ toast('Scrivi almeno 2 lettere del nome.', 'warn'); return; }
-  btn.disabled = true; btn.textContent = '⏳ Cerco…';
+  const run = formRun = {}, late = () => run !== formRun || !box.isConnected;   // vale solo l'ultima ricerca
+  btn.disabled = true; btn.textContent = 'Cerco…';
   box.classList.remove('hidden'); box.innerHTML = '<div class="mut small" style="grid-column:1/-1">Ricerca in corso…</div>';
   try{
     const sl = splitLang(name); if(sl.lang && $('#f_lang')) $('#f_lang').value = sl.lang;   // “zarude italiano”: la lingua va nel suo campo
     const lang = $('#f_lang') ? $('#f_lang').value : '';
-    lastResults = await searchOnline(game, sl.text, lang);
-    if(!$('#f_results')) return;
+    const found = await searchOnline(game, sl.text, lang); if(late()) return;
+    lastResults = found; const jpOk = lang !== 'JP' && (game === 'ygo' || game === 'pkm');
+    const more = jpOk ? `<div style="grid-column:1/-1"><button type="button" class="btn sm" data-act="fJp">Cerca le stampe giapponesi</button></div>` : found.jpFail ? `<div class="small" style="grid-column:1/-1;color:var(--warn)">Le stampe giapponesi non hanno risposto: qui sotto ci sono solo quelle di CardTrader, con le rarità occidentali. <button type="button" class="btn sm" data-act="fSearch">Riprova</button></div>` : '';
     const src = [...new Set(lastResults.map(r => r.src))].join(' + ');
-    box.innerHTML = lastResults.length ? `<div class="small mut" style="grid-column:1/-1">${lastResults.length}${lastResults.length >= 300 ? '+' : ''} stampe trovate (${esc(src)}): tocca quella giusta per espansione e rarità.${lastResults.note ? `<div style="color:var(--warn);margin-top:3px">${esc(lastResults.note)}</div>` : ''}</div>
+    box.innerHTML = more + (lastResults.length ? `<div class="small mut" style="grid-column:1/-1">${lastResults.length}${lastResults.length >= 300 ? '+' : ''} stampe trovate (${esc(src)}): tocca quella giusta per espansione e rarità.${lastResults.note ? `<div style="color:var(--warn);margin-top:3px">${esc(lastResults.note)}</div>` : ''}</div>
       ${lastResults.length > 8 ? '<input type="search" id="f_rfilter" placeholder="Filtra per espansione, rarità o numero…" style="grid-column:1/-1">' : ''}` +
       lastResults.map((r, i) => `<button type="button" class="res" data-act="fPick" data-i="${i}" data-hay="${esc([r.name, r.set, r.setCode, r.code, r.rarity, r.extra].join(' ').toLowerCase())}">${art({name:r.name, game, img:r.thumb})}<div><b>${esc(r.name)}</b><br><span class="mut">${esc(r.set)}</span><br><span style="color:var(--ac)">${esc(r.rarity)}</span>${r.code ? ` <span class="dim mono">${esc(r.code)}</span>` : ''}${r.extra ? `<br><span class="dim">${esc(r.extra)}</span>` : ''}</div></button>`).join('')
-      : `<div class="mut small" style="grid-column:1/-1">Nessun risultato. Prova con il nome in inglese o con meno parole.${lang !== 'JP' && (game === 'ygo' || game === 'pkm') ? ' Se la carta è giapponese, scegli la lingua 🇯🇵 JP e cerca di nuovo: trovo anche le espansioni che CardTrader non ha.' : ''}</div>`;
+      : `<div class="mut small" style="grid-column:1/-1">Nessun risultato. Prova con il nome in inglese o con meno parole.</div>`);
   }catch(e){
-    if($('#f_results')) box.innerHTML = e && e.auth
+    if(!late()) box.innerHTML = e && e.auth
       ? '<div class="small" style="grid-column:1/-1;color:var(--warn)">Per cercare nel catalogo CardTrader devi accedere con il tuo account dell\'archivio. <a href="#" data-act="sbLoginOpen">Accedi</a></div>'
       : '<div class="small" style="grid-column:1/-1;color:var(--warn)">Ricerca online non riuscita (connessione assente o bloccata dal browser). Puoi compilare a mano.</div>';
   }finally{
-    const b = $('#f_sbtn'); if(b){ b.innerHTML = ic('search') + ' Cerca online'; b.disabled = false; }
+    const b = $('#f_sbtn'); if(b && run === formRun){ b.innerHTML = ic('search') + ' Cerca online'; b.disabled = false; }
   }
 }
 function formPick(i){
@@ -5036,7 +5049,7 @@ document.addEventListener('click', async e => {
     case 'setCard': setCard(topModal(), +el.dataset.i); break;
     case 'setCopy': { const S = topModal()._set; copyText(`${S.set} – mi mancano ${S.xs.length} carte:\n` + S.xs.map(x => `• ${[x.code, x.name].filter(Boolean).join(' ')}`).join('\n'), 'Lista copiata'); break; }
     case 'card':
-      if(ui.selMode && ui.view === 'arch' && !modals.length){ ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); renderResults(); }
+      if(ui.selMode && ui.view === 'arch' && !modals.length){ ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); selPaint(el); }
       else { if(modals.length) closeModal(); showCard(id); }
       break;
     case 'edit': { const c = db.cards.find(x => x.id === id); if(c){ closeModal(); formCard(c); } break; }
@@ -5064,18 +5077,19 @@ document.addEventListener('click', async e => {
     case 'mode': ui.mode = el.dataset.val; ui.limit = 60; saveLocal(); rerenderArch(); break;
     case 'grpToggle': ui.group = !ui.group; ui.limit = 60; saveLocal(); rerenderArch(); break;
     case 'grp': { const ids = ui.grpKeys.get(el.dataset.k) || [];
-      if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); renderResults(); }
+      if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); selPaint(el); }
       else { if(modals.length) closeModal(); grpView(el.dataset.k); }
       break; }
     case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); setTimeout(() => { const n = $('#f_name'); if(n){ n.value = c.name; formPreview(); } }, 0); break; }
     case 'moreRes': moreResults(); break;
     case 'selMode': ui.selMode = !ui.selMode; ui.sel.clear(); rerenderArch(); break;
-    case 'selAll': filtered().forEach(c => ui.sel.add(c.id)); renderResults(); break;
+    case 'selAll': filtered().forEach(c => ui.sel.add(c.id)); selPaint(); break;
     case 'bulkDel': { const n = ui.sel.size; if(!n) break; if(await confirmBox(`Eliminare ${plural(n, 'voce selezionata', 'voci selezionate')}?`, 'Elimina', true)){ db.cards = db.cards.filter(c => !ui.sel.has(c.id)); ui.sel.clear(); save(); rerenderArch(); toastU('Eliminate'); } break; }
     case 'bulkUnplace': { let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id) && c.loc.s){ c.loc = {s:null, p:null, sl:null}; n++; } }); save(); rerenderArch(); toastU(`Posto tolto a ${plural(n, 'carta', 'carte')}.`); break; }
     /* form carta */
     case 'fGame': $('#f_game').value = el.dataset.val; $$('#f_games .gchip').forEach(b => b.classList.toggle('on', b === el)); $('#f_results').classList.add('hidden'); formSync(); formPreview(); break;
     case 'fSearch': formSearch(); break;
+    case 'fJp': $('#f_lang').value = 'JP'; formSearch(); break;
     case 'fPick': formPick(+el.dataset.i); break;
     case 'fFree': { const s = storeById($('#f_store').value);
       const editId = topModal() && topModal()._editId;
@@ -5198,7 +5212,7 @@ document.addEventListener('click', async e => {
     case 'lotPrices': lotPrices(id); break;
     case 'lotPricesSave': lotPricesSave(id); break;
     case 'lotPickSave': lotPickSave(); break;
-    case 'lotPickTog': { if(e.target.closest('[data-act=lotPickQ]')) break; const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; if(w._pick.has(id)) w._pick.delete(id); else w._pick.set(id, c.qty); lotPickList(w); break; }
+    case 'lotPickTog': { if(e.target.closest('[data-act=lotPickQ]')) break; const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; if(w._pick.has(id)) w._pick.delete(id); else w._pick.set(id, c.qty); const l = $('#lplist', w), y = l.scrollTop; lotPickList(w); l.scrollTop = y; break; }
     case 'lotPickQ': { const w = topModal(), c = db.cards.find(x => x.id === id); if(!w || !c) break; const n = Math.max(0, Math.min(c.qty, (w._pick.get(id) || 0) + +el.dataset.d)); if(n) w._pick.set(id, n); else w._pick.delete(id); lotPickList(w); break; }
     case 'lotBulkSave': lotBulkSave(); break;
     case 'goSalesNow': { const d = new Date(); ui.reg.year = d.getFullYear(); ui.reg.month = ui.view === 'home' && (ui.homeP || 'm') !== 'm' ? 0 : d.getMonth() + 1; ui.reg.plat = ''; ui.reg.page = 'reg'; go('sales'); break; }
@@ -5269,8 +5283,8 @@ document.addEventListener('change', e => {
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); sellHandVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_store'){ formLoc(); $('#f_page').value = ''; $('#f_slot').value = ''; return; }
   if(t.id === 'f_status'){ formLoc(); platVis(); wishVis(); return; }
-  if(t.id === 'f_lang'){ jpForm(); return; }
-  if(t.matches('[data-jp]')){ const w = topModal(); w._jp[+t.dataset.jp].on = t.checked; jpDraw(w); return; }
+  if(t.id === 'f_lang'){ if(t.value === 'JP' && !$('#f_results').classList.contains('hidden') && /^(ygo|pkm)$/.test($('#f_game').value)) formSearch(); else jpForm(); return; }
+  if(t.matches('[data-jp]')){ const w = topModal(); w._jp[+t.dataset.jp].on = t.checked; const m = $('.modal', w), y = m.scrollTop; jpDraw(w); m.scrollTop = y; return; }
   if(t.matches('[data-jpf]')){ topModal()._jp[+t.dataset.jpf].fix = t.checked; return; }
   if(t.id === 'f_plat'){ sellHint(); return; }
   if(t.id === 'f_lot'){ lotVis(); sellHint(); return; }
