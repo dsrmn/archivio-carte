@@ -1,6 +1,6 @@
 // Service worker: permette di aprire l'app anche senza connessione.
 // Prova prima la rete (così ricevi gli aggiornamenti) e ripiega sulla copia salvata.
-const CACHE = "dsr-archive-v70";
+const CACHE = "dsr-archive-v71";
 // Immagini delle carte: salvate a parte, restano anche dopo gli aggiornamenti dell'app.
 const IMG_CACHE = "dsr-img-v1", IMG_MAX = 4000;
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
@@ -25,9 +25,9 @@ async function cachedImage(req){
   }
   return res;
 }
-let trimming = false;
+let trimming = false, puts = 0;
 async function trimImages(cache){
-  if (trimming) return; trimming = true;
+  if (trimming || puts++ % 50) return; trimming = true;   // contare migliaia di immagini a ogni salvataggio rallenta
   try { const keys = await cache.keys(); for (const k of keys.slice(0, Math.max(0, keys.length - IMG_MAX))) await cache.delete(k); }
   finally { trimming = false; }
 }

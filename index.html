@@ -616,7 +616,7 @@ function today(){ const d = new Date(); return d.getFullYear() + '-' + pad2(d.ge
 function isoOf(t){ const d = new Date(t); return isNaN(d) ? today() : d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
 function vDate(v){ v = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00')) ? v : ''; }
 function fmtD(v){ if(!v) return '—'; const [y, m, d] = v.split('-'); return `${d}/${m}/${y}`; }
-const r2 = n => Math.round((+n || 0) * 100) / 100;
+const r2 = n => { const v = +n || 0; return Math.sign(v) * Math.round(Math.abs(v) * 100 * (1 + Number.EPSILON)) / 100 || 0; };
 function moneyS(n){ const v = r2(n); return (v > 0 ? '+' : '') + money(v); }
 /* saldo dei lotti accanto al nome (calcolato una volta per disegno) */
 let LOTBAL = null;
@@ -630,8 +630,18 @@ const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,9); }
 function str(v, max=300){ return (v == null ? '' : String(v)).trim().slice(0, max); }
-function num(v){ if(v === '' || v == null) return null; const n = parseFloat(String(v).replace(/\s/g,'').replace(',', '.')); return isFinite(n) && n >= 0 ? Math.round(n*100)/100 : null; }
-function num4(v){ if(v === '' || v == null) return null; const n = parseFloat(String(v).replace(/\s/g,'').replace(',', '.')); return isFinite(n) && n >= 0 ? Math.round(n * 1e4) / 1e4 : null; }
+/* legge un numero scritto a mano: 1,50 · 1.50 · 1.234,50 · 1.234 (= milleduecentotrentaquattro) · 12,50 €; tutto il resto non è un numero */
+function readNum(v){
+  if(v === '' || v == null) return null; if(typeof v === 'number') return isFinite(v) ? v : null;
+  let t = String(v).replace(/€|euro?|%|\s/gi, ''); if(!/^[-+]?[\d.,]*\d[\d.,]*$/.test(t)) return null;
+  const c = t.lastIndexOf(','), d = t.lastIndexOf('.');
+  if(c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if(c >= 0) t = t.replace(',', '.');
+  else if(/^[-+]?[1-9]\d{0,2}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? +t : null;
+}
+function num(v){ const n = readNum(v); return n != null && n >= 0 ? r2(n) : null; }
+function num4(v){ const n = readNum(v); return n != null && n >= 0 ? Math.round(n * 1e4) / 1e4 : null; }
 function int(v, min, max, def){ const n = parseInt(v, 10); if(!isFinite(n)) return def; return Math.min(max, Math.max(min, n)); }
 function safeUrl(u){ u = str(u, 2000); return /^https?:\/\//i.test(u) ? u : ''; }
 function money(n){ return n == null ? '—' : n.toLocaleString('it-IT', {style:'currency', currency:'EUR'}); }
@@ -714,14 +724,15 @@ function normDb(d){
   (Array.isArray(d.cards) ? d.cards : []).forEach(c => { const n = normCard(c); if(n){ if(cids.has(n.id)) n.id = uid(); cids.add(n.id); out.cards.push(n); } });
   const sIds = new Set();
   (Array.isArray(d.sales) ? d.sales : []).forEach(x => { const n = normSale(x); if(n){ if(sIds.has(n.id)) n.id = uid(); sIds.add(n.id); out.sales.push(n); } });
-  (Array.isArray(d.expenses) ? d.expenses : []).forEach(x => { const n = normExpense(x); if(n) out.expenses.push(n); });
+  const eIds = new Set();
+  (Array.isArray(d.expenses) ? d.expenses : []).forEach(x => { const n = normExpense(x); if(n){ if(eIds.has(n.id)) n.id = uid(); eIds.add(n.id); out.expenses.push(n); } });
   const lIds = new Set();
   (Array.isArray(d.lots) ? d.lots : []).forEach(x => { const n = normLot(x); if(n && !lIds.has(n.id)){ lIds.add(n.id); out.lots.push(n); } });
   out.cards.forEach(c => { if(c.lot && !lIds.has(c.lot)) c.lot = ''; });
   const oIds = new Set();
   (Array.isArray(d.orders) ? d.orders : []).forEach(x => { const n = normOrder(x); if(n && !oIds.has(n.id)){ oIds.add(n.id); out.orders.push(n); } });
   out.sales.forEach(x => { if(x.order && !oIds.has(x.order)) x.order = ''; });
-  if(d.undo && typeof d.undo === 'object' && d.undo.locs && typeof d.undo.locs === 'object') out.undo = {at: +d.undo.at || Date.now(), locs: d.undo.locs, qty: d.undo.qty && typeof d.undo.qty === 'object' ? d.undo.qty : {}, created: Array.isArray(d.undo.created) ? d.undo.created.filter(x => typeof x === 'string') : []};
+  if(d.undo && typeof d.undo === 'object' && d.undo.locs && typeof d.undo.locs === 'object') out.undo = {at: +d.undo.at || Date.now(), locs: d.undo.locs, qty: d.undo.qty && typeof d.undo.qty === 'object' ? d.undo.qty : {}, created: Array.isArray(d.undo.created) ? d.undo.created.filter(x => typeof x === 'string') : [], src: d.undo.src && typeof d.undo.src === 'object' ? d.undo.src : {}};
   if(d.settings && typeof d.settings === 'object'){
     out.settings = {sort: str(d.settings.sort, 30), mode: ['list', 'mini', 'table'].includes(d.settings.mode) ? d.settings.mode : 'grid', group: d.settings.group !== false, sale: normSaleSettings(d.settings.sale)};
     if(d.settings.org && typeof d.settings.org === 'object') out.settings.org = d.settings.org;
@@ -776,7 +787,7 @@ function applyDb(next){
     const old = new Map(db[k].map(x => [x.id, x]));
     db[k] = next[k].map(n => { const o = old.get(n.id); if(!o) return n; Object.keys(o).forEach(f => { if(!(f in n)) delete o[f]; }); return Object.assign(o, n); });
   });
-  db.settings = next.settings; db.undo = next.undo || null; LOTBAL = null;
+  db.settings = next.settings; db.undo = next.undo || null; LOTBAL = null; ui.lastMove = null;
 }
 /* nel browser le carte si salvano senza i campi vuoti (normCard li rimette): circa un quarto di spazio in meno */
 function slimCard(c){
@@ -839,6 +850,16 @@ function placeCard(c, loc){
   const rest = c.qty > room ? splitCard(c, room) : null;
   c.loc = {s:loc.s, p: s && s.type === 'binder' ? loc.p : null, sl:loc.sl}; c.updated = Date.now();
   return {placed:c.qty, rest};
+}
+/* aggiunge n copie a una voce: quelle che non entrano nella tasca restano in una voce gemella senza posto. Restituisce quante sono rimaste fuori */
+function addCopies(c, n){
+  const room = validLoc(c) ? Math.max(0, pocketRoom(storeById(c.loc.s), c.loc, c.id) - c.qty) : Infinity, here = Math.min(n, room), out = n - here;
+  c.qty = Math.min(9999, c.qty + here); c.updated = Date.now();
+  if(out > 0){
+    const x = normCard({...c, id: uid(), qty: out, loc:{s:null, p:null, sl:null}}), k = dupKey(x), t = db.cards.find(y => y !== c && placeable(y) && !validLoc(y) && dupKey(y) === k);
+    if(t){ t.qty = Math.min(9999, t.qty + out); t.updated = Date.now(); } else db.cards.splice(db.cards.indexOf(c) + 1, 0, x);
+  }
+  return out;
 }
 /* posto proposto per una carta che hai già: la tasca delle altre copie se c'è ancora spazio, altrimenti la prima tasca libera lì vicino */
 function sameCardLoc(c, exceptId, stores){
@@ -1179,7 +1200,7 @@ function selPaint(one){
     if(nm && nm.firstChild && /^[☑☐] /.test(nm.firstChild.data || '')) nm.firstChild.data = (on ? '☑ ' : '☐ ') + nm.firstChild.data.slice(2);
   });
   const bar = $('.selbar'), n = ui.sel.size; if(!bar) return;
-  $('b', bar).textContent = `${n} selezionate`; $$('button', bar).forEach(b => { if(b.dataset.act !== 'selAll') b.disabled = !n; });
+  $('b', bar).textContent = plural(n, 'selezionata', 'selezionate'); $$('button', bar).forEach(b => { if(b.dataset.act !== 'selAll') b.disabled = !n; });
 }
 let moreIO = null;
 function moreWatch(el){ if(moreIO) moreIO.disconnect(); if(!el || typeof IntersectionObserver === 'undefined') return; moreIO = new IntersectionObserver(es => { if(es.some(x => x.isIntersecting)) moreResults(); }, {rootMargin:'900px'}); moreIO.observe(el); }
@@ -1205,7 +1226,7 @@ function renderResults(){
   if(RES.items.length > RES.shown) h += `<div class="more"><button class="btn" data-act="moreRes">Mostra altre (${RES.items.length - RES.shown})</button></div>`;
   if(ui.selMode){
     const n = ui.sel.size;
-    h += `<div class="selbar"><b>${n} selezionate</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
+    h += `<div class="selbar"><b>${plural(n, 'selezionata', 'selezionate')}</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
       <button class="btn sm pri" data-act="mcFromSel" ${n ? '' : 'disabled'}>${ic('cart')} Vendi insieme</button>
       <button class="btn sm" data-act="moveOpen" ${n ? '' : 'disabled'}>${ic('pin')} Sposta in…</button>
       <button class="btn sm" data-act="bpOpen" ${n ? '' : 'disabled'}>${ic('euro')} Prezzi</button>
@@ -1301,7 +1322,7 @@ function trapTab(e){
   const a = document.activeElement, i = xs.indexOf(a); if(i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === xs.length - 1)){ e.preventDefault(); xs[e.shiftKey ? xs.length - 1 : 0].focus(); }
 }
 function cardStep(d){
-  const w = topModal(), id = w && w._cardId, i = RES.ids.indexOf(id), n = RES.ids[i + d]; if(i < 0 || !n) return;
+  const w = topModal(), id = w && w._cardId, i = RES.ids.indexOf(id), n = RES.ids[i + d]; if(i < 0 || !n || !cardNav(id)) return;   // solo dall'elenco dell'archivio
   const y = $('.modal', w).scrollTop; closeModal(); showCard(n); const m = topModal() && $('.modal', topModal()); if(m) m.scrollTop = y;
 }
 { let t0 = null;   // scorri con il dito sulla scheda della carta per passare alla vicina
@@ -1319,8 +1340,8 @@ function openModal(html, {wide=false, lock=false, onClose=null} = {}){
   w.firstElementChild.focus({preventScroll:true});
   return w;
 }
-function closeModal(){
-  const w = modals.pop(); if(!w) return;
+function closeModal(x){
+  const w = x ? modals.splice(modals.indexOf(x) >>> 0, 1)[0] : modals.pop(); if(!w) return;
   w.remove(); if(w._onClose) w._onClose();
   if(!modals.length) document.body.style.overflow = '';
   const b = w._back; if(b && b !== document.body && b.isConnected && !b.matches('input,select,textarea')) b.focus({preventScroll:true});
@@ -1331,7 +1352,7 @@ function confirmBox(msg, ok='Conferma', danger=false){
     let done = false;
     const w = openModal(`<div class="mh"><h2>Conferma</h2></div><div class="mb">${msg}</div><div class="mf"><button class="btn" data-r="0">Annulla</button><button class="btn ${danger ? 'danger' : 'pri'}" data-r="1">${esc(ok)}</button></div>`,
       {onClose:() => { if(!done){ done = true; res(false); } }});
-    $$('[data-r]', w).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); done = true; res(b.dataset.r === '1'); closeModal(); }));
+    $$('[data-r]', w).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); done = true; res(b.dataset.r === '1'); closeModal(w); }));
     setTimeout(() => { const b = $('[data-r="1"]', w); if(b) b.focus(); }, 30);
   });
 }
@@ -1472,7 +1493,7 @@ function reopenCard(id){ if(topModal() && topModal()._cardId === id){ closeModal
 function formCard(c, preset){
   const isNew = !c;
   const d = c ? {...c, loc:{...c.loc}} : normCard({name:'x', ...(preset || {})});
-  if(isNew) d.name = '';
+  if(isNew) d.name = str(preset && preset.name, 200);
   const storeOpts = [['', 'Nessuno (senza posto)'], ...db.storages.map(s => [s.id, s.name + (s.type === 'box' ? ' (scatola)' : ' (raccoglitore)')])];
   const html = `<div class="mh"><h2>${isNew ? 'Aggiungi carta' : 'Modifica carta'}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
   <div class="mb"><form class="form" id="cardForm" autocomplete="off" onsubmit="return false">
@@ -1507,7 +1528,7 @@ function formCard(c, preset){
   </form></div>
   <div class="mf">${isNew ? '<button class="btn" data-act="fSave" data-again="1">Salva e aggiungi un\'altra</button>' : ''}<button class="btn pri" data-act="fSave">${isNew ? 'Aggiungi' : 'Salva modifiche'}</button></div>`;
   const w = openModal(html, {wide:true, lock:true});
-  w._editId = c ? c.id : null;
+  w._editId = c ? c.id : null; if(isNew && (d.ct || d.cm)){ w._ct = d.ct; w._cm = d.cm; w._pk = pickKey(d); }
   formSync(); formPreview(); platVis(); lotVis(); wishVis(); sellHint();
   focusLater(() => { const n = $('#f_name'); if(n && isNew) n.focus(); });
 }
@@ -1567,6 +1588,8 @@ function readForm(){
     loc: s ? {s: s.id, p: s.type === 'binder' ? $('#f_page').value : null, sl: $('#f_slot').value} : {s:null, p:null, sl:null}
   };
 }
+/* a quale stampa si riferisce il codice del catalogo: se poi scrivi un'altra carta, il codice non vale più */
+const pickKey = c => [c.name, c.set, c.rarity].map(normTxt).join('|');
 async function saveForm(again){
   const w = topModal(); if(!w) return;
   const editId = w._editId; w._split = 0;
@@ -1575,7 +1598,7 @@ async function saveForm(again){
   const priceErr = ['buy','sell'].find(k => str(raw[k]) !== '' && num(raw[k]) == null);
   if(priceErr){ toast('Prezzo non valido: usa un numero, es. 12,50', 'bad'); $('#f_' + priceErr).focus(); return; }
   const old = editId ? db.cards.find(x => x.id === editId) : null;
-  const ids = w._ct !== undefined ? {ct:w._ct, cm:w._cm} : {};
+  const ids = w._ct === undefined ? {} : w._pk === pickKey(raw) ? {ct:w._ct, cm:w._cm} : {ct:null, cm:null};
   if(old && w._ct === undefined && (old.name !== str(raw.name, 200) || old.set !== str(raw.set, 120) || old.rarity !== str(raw.rarity, 60) || old.img !== safeUrl(raw.img))){ ids.ct = null; ids.cm = null; }
   const c = normCard({...(old || {}), ...raw, ...ids, id: editId || uid(), added: old ? old.added : Date.now(), updated: Date.now()});
   if(!c){ toast('Dati non validi.', 'bad'); return; }
@@ -1645,12 +1668,21 @@ async function sbLogin(email, password){
   sbSet(r.data, email);
 }
 function sbLogout(){ sbSession = null; sbStore(); }
+let tokP = null;   // un rinnovo alla volta: il codice di rinnovo vale una volta sola
 async function sbToken(force){
   if(!sbSession) return null;
   if(!force && sbSession.expires_at - Date.now() > 60000) return sbSession.access_token;
-  const r = await sbAuth({refresh_token: sbSession.refresh_token}, 'refresh_token');
+  if(!tokP) tokP = sbRenew().finally(() => { tokP = null; });
+  return tokP;
+}
+/* l'accesso rinnovato nel frattempo da un'altra scheda aperta */
+function sbOther(mine){ try{ const o = JSON.parse(localStorage.getItem(SB_SESSION) || 'null'); return o && o.access_token && o.refresh_token !== mine.refresh_token && o.expires_at - Date.now() > 60000 && jwtSub(o.access_token) === jwtSub(mine.access_token) ? o : null; }catch(e){ return null; } }
+async function sbRenew(){
+  const mine = sbSession; let o = sbOther(mine); if(o){ sbSession = o; return o.access_token; }
+  const r = await sbAuth({refresh_token: mine.refresh_token}, 'refresh_token'); if(sbSession !== mine) return sbSession ? sbSession.access_token : null;
   if(r.ok && r.data && r.data.access_token){ sbSet(r.data); return sbSession.access_token; }
-  if(r.status >= 400 && r.status < 500){ sbLogout(); }
+  o = sbOther(mine); if(o){ sbSession = o; return o.access_token; }
+  if([400, 401, 403].includes(r.status)) sbLogout();   // rifiutato davvero; troppi tentativi (429) o server fermo non fanno uscire
   return null;
 }
 /* ============ RICERCA TOLLERANTE ============ */
@@ -2009,7 +2041,7 @@ function formPick(i){
   if(r.code) $('#f_code').value = r.code;
   if(r.rarity) $('#f_rarity').value = r.rarity;
   if(r.img) $('#f_img').value = r.img;
-  const w = topModal(); if(w){ w._ct = r.ct; w._cm = r.cm; }
+  const w = topModal(); if(w){ w._ct = r.ct; w._cm = r.cm; w._pk = pickKey(readForm()); }
   if(r.jp && $('#f_lang')) $('#f_lang').value = 'JP';
   if(r.tdId && !r.rarity && $('#f_rarity')) $('#f_rarity').value = '';
   if(r.tdId && !r.rarity) jpJson(TD_API + 'cards/' + encodeURIComponent(r.tdId)).then(d => { const f = $('#f_rarity'); if(f && !f.value.trim() && d && d.rarity){ f.value = str(d.rarity); formPreview(); } }).catch(() => {});
@@ -2099,7 +2131,7 @@ function viewStoreDetail(s){
     }
     const usedPage = Array.from(occ.keys()).filter(i => i >= start && i < start + s.perPage).length;
     body = `<div class="pager"><button class="btn" data-act="pg" data-d="-1" ${page <= 1 ? 'disabled' : ''}>◀</button><span>Pagina</span><input type="number" id="pgIn" min="1" max="${s.pages}" value="${page}"><span class="mut">di ${s.pages}</span><button class="btn" data-act="pg" data-d="1" ${page >= s.pages ? 'disabled' : ''}>▶</button></div>
-      ${ui.lastMove && ui.lastMove.s === s.id ? `<div class="row" style="justify-content:center;margin-bottom:8px"><button class="btn sm" data-act="moveUndo">${ic('undo')} Annulla spostamento</button><span class="small mut">${esc(ui.lastMove.label)}</span></div>` : ''}
+      ${ui.lastMove && ui.lastMove.s === s.id && ui.lastMove.n === UNDO.n ? `<div class="row" style="justify-content:center;margin-bottom:8px"><button class="btn sm" data-act="moveUndo">${ic('undo')} Annulla spostamento</button><span class="small mut">${esc(ui.lastMove.label)}</span></div>` : ''}
       <div class="binder" id="dbinder" data-s="${esc(s.id)}" style="grid-template-columns:repeat(${cols(s)},minmax(0,1fr))">${cells}</div>
       <div class="center small mut" style="text-align:center;margin-top:10px">${usedPage}/${s.perPage} tasche occupate su questa pagina · tocca una tasca vuota per inserire una carta · ${matchMedia('(pointer:coarse)').matches ? 'tieni premuta una carta e trascinala' : 'trascina una carta'} per spostarne una copia</div>`;
   } else {
@@ -2137,21 +2169,23 @@ async function saveStore(){
   const n = normStore({id: id || uid(), name:$('#s_name').value, game:$('#s_game').value, type:$('#s_type').value, pages:$('#s_pages').value, perPage:$('#s_per').value, capacity:$('#s_cap').value, notes:$('#s_notes').value});
   if(!n){ toast('Inserisci un nome.', 'bad'); return; }
   if(old){
-    const affected = db.cards.filter(c => c.loc.s === old.id && validLoc(c));
-    const tmp = {...old}; Object.assign(old, n);
-    const lost = affected.filter(c => !validLoc(c));
-    if(old.type !== tmp.type || old.perPage !== tmp.perPage){
-      // riposiziona mantenendo l'ordine lineare
-      Object.assign(old, tmp);
-      const ordered = affected.slice().sort((a, b) => slotIndex(old, a.loc) - slotIndex(old, b.loc));
-      const idx = affected.map(c => slotIndex(old, c.loc));
-      Object.assign(old, n);
-      const over = idx.filter(i => i >= capacity(old)).length;
-      if(over && !(await confirmBox(`Con le nuove misure ${plural(over, 'carta resterà', 'carte resteranno')} senza posto. Continuare?`, 'Continua'))){ Object.assign(old, tmp); return; }
-      ordered.forEach(c => { const i = slotIndex(tmp, c.loc); c.loc = i < capacity(old) ? indexToLoc(old, i) : {s:null, p:null, sl:null}; });
-    } else if(lost.length){
-      if(!(await confirmBox(`Riducendo le dimensioni ${plural(lost.length, 'carta resterà', 'carte resteranno')} senza posto. Continuare?`, 'Continua'))){ Object.assign(old, tmp); return; }
-      lost.forEach(c => c.loc = {s:null, p:null, sl:null});
+    const spots = db.cards.filter(c => c.loc.s === old.id && validLoc(c)).map(c => ({c, i:slotIndex(old, c.loc)})).sort((a, b) => a.i - b.i), cap = capacity(n), NO = () => ({s:null, p:null, sl:null}), now = Date.now();
+    if(old.type !== n.type || old.perPage !== n.perPage){
+      // riposiziona mantenendo l'ordine lineare; da scatola a raccoglitore vale il limite di copie per tasca
+      const over = spots.filter(x => x.i >= cap).length, fill = new Map(); let extra = 0;
+      if(n.type === 'binder' && old.type !== 'binder'){ spots.forEach(x => { if(x.i < cap) fill.set(x.i, (fill.get(x.i) || 0) + x.c.qty); }); fill.forEach(q => { extra += Math.max(0, q - POCKET_MAX); }); }
+      const what = [over && plural(over, 'carta resterà', 'carte resteranno') + ' senza posto', extra && `${plural(extra, 'copia', 'copie')} in più (massimo ${POCKET_MAX} per tasca) ${extra === 1 ? 'resterà' : 'resteranno'} da sistemare`].filter(Boolean).join(' e ');
+      if(what && !(await confirmBox(`Con le nuove misure ${what}. Continuare?`, 'Continua'))) return;
+      Object.assign(old, n); fill.clear();
+      spots.forEach(({c, i}) => {
+        const room = extra ? POCKET_MAX - (fill.get(i) || 0) : Infinity; c.updated = now;
+        if(i >= cap || room <= 0){ c.loc = NO(); return; }
+        if(c.qty > room) splitCard(c, room); fill.set(i, (fill.get(i) || 0) + c.qty); c.loc = indexToLoc(old, i);
+      });
+    } else {
+      const lost = spots.filter(x => x.i >= cap);
+      if(lost.length && !(await confirmBox(`Riducendo le dimensioni ${plural(lost.length, 'carta resterà', 'carte resteranno')} senza posto. Continuare?`, 'Continua'))) return;
+      Object.assign(old, n); lost.forEach(x => { x.c.loc = NO(); x.c.updated = now; });
     }
   } else {
     db.storages.push(n);
@@ -2241,6 +2275,7 @@ function moveSlot(s, from, to){
     if(twin){
       keep(twin); twin.qty += 1; twin.updated = Date.now();
       if(created.includes(one.id)) created.splice(created.indexOf(one.id), 1); else removed.push({...one, loc:{...fromLoc}, qty:1});
+      db.sales.forEach(z => { if(z.cardId === one.id) z.cardId = twin.id; });
       db.cards = db.cards.filter(c => c !== one);
     }
     label = `1 copia di ${x.name} → ${locText(toLoc)}${srcQty > 1 ? ` (ne restano ${srcQty - 1} in ${locText(fromLoc)})` : ''}`;
@@ -2251,10 +2286,11 @@ function moveSlot(s, from, to){
     label = `${mov[0].name} ⇄ ${dst[0].name}`;
   }
   ui.lastMove = {s:s.id, snap, created, removed, label};
-  save(); render(); toast(label, 'ok', 3500);
+  save(); ui.lastMove.n = UNDO.n; render(); toast(label, 'ok', 3500);
 }
 function moveUndo(){
   const m = ui.lastMove; if(!m) return;
+  if(m.n !== UNDO.n){ ui.lastMove = null; render(); toast('Questo spostamento non si può più annullare: nel frattempo hai fatto altre modifiche.', 'warn', 4500); return; }
   if(m.created.length){ const g = new Set(m.created); db.cards = db.cards.filter(x => !g.has(x.id)); }
   (m.removed || []).forEach(x => { if(!db.cards.some(c => c.id === x.id)) db.cards.push(normCard(x)); });
   Object.entries(m.snap).forEach(([id, v]) => { const c = db.cards.find(x => x.id === id); if(c){ c.loc = {...v.loc}; c.qty = v.qty; c.updated = Date.now(); } });
@@ -2349,7 +2385,7 @@ function gatherCard(key){
   const name = all[0].name, tot = all.reduce((t, c) => t + snap[c.id].qty, 0);
   const label = `${name}: ${plural(tot - left, 'copia riunita', 'copie riunite')} in ${plural(pockets.size, 'tasca', 'tasche')}${fams.length > 1 ? ' (prime edizioni a parte)' : ''}${left ? ` · ${left} senza posto (contenitore pieno)` : ''}`;
   ui.lastMove = {s:st.id, snap, created, removed, label};
-  save(); closeAll();
+  save(); ui.lastMove.n = UNDO.n; closeAll();
   ui.store.id = st.id; if(st.type === 'binder' && firstI < Infinity) ui.store.page = indexToLoc(st, firstI).p;
   const h = db.cards.find(c => placeable(c) && grpKey(c) === key && validLoc(c) && c.loc.s === st.id);
   ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = h ? h.id : null; $('#view').innerHTML = viewStore(); ui.highlight = null;
@@ -2375,7 +2411,7 @@ function unplaceCopies(c, n){
   }
   const label = n === 1 ? `1 copia di ${c.name} tolta dall'album (${from}): ora è senza posto` : `${n} copie di ${c.name} tolte dall'album (${from}): ora sono senza posto`;
   ui.lastMove = {s: s ? s.id : null, snap, created, removed, label};
-  save(); render(); toast(label, 'ok', 4500);
+  save(); ui.lastMove.n = UNDO.n; render(); toast(label, 'ok', 4500);
 }
 async function unplaceAsk(id){
   const c = db.cards.find(x => x.id === id); if(!c || !validLoc(c)) return;
@@ -2446,7 +2482,7 @@ function applyPlan(){
   const p = computePlan(ui.plan.mode);
   if(p.error){ toast(p.error, 'bad'); ui.plan = p; render(); return; }
   if(p.moves.length !== ui.plan.moves.length) toast('I dati erano cambiati: ho ricalcolato il piano prima di applicarlo.', 'warn', 5000);
-  const undo = {}, qty = {}, created = [], byId = new Map();
+  const undo = {}, qty = {}, created = [], src = {}, byId = new Map();
   p.assign.forEach(a => { if(!byId.has(a.id)) byId.set(a.id, []); byId.get(a.id).push(a); });
   byId.forEach((parts, id) => {
     const c = db.cards.find(x => x.id === id); if(!c) return;
@@ -2455,20 +2491,25 @@ function applyPlan(){
     let at = db.cards.indexOf(c);
     parts.forEach((a, k) => {
       const to = a.to ? {...a.to} : {...unplaced};
-      if(k === 0){ c.qty = a.qty || c.qty; c.loc = to; c.updated = Date.now(); return; }
-      const x = normCard({...c, id: uid(), qty: a.qty, loc: to, updated: Date.now()}); db.cards.splice(++at, 0, x); created.push(x.id);
+      if(k === 0){ const q = a.qty || c.qty; if(q !== c.qty || !sameLoc(c.loc, to)) c.updated = Date.now(); c.qty = q; c.loc = to; return; }
+      const x = normCard({...c, id: uid(), qty: a.qty, loc: to, updated: Date.now()}); db.cards.splice(++at, 0, x); created.push(x.id); src[x.id] = c.id;
     });
   });
-  db.undo = {at: Date.now(), locs: undo, qty, created};
+  db.undo = {at: Date.now(), locs: undo, qty, created, src};
   ui.plan = null; ui.done.clear(); save(); render();
   toast(`Riordino applicato: ${plural(p.moves.length, 'carta spostata', 'carte spostate')}.`, 'ok', 4500);
 }
 function undoPlan(){
   if(!db.undo) return;
-  let n = 0;
-  const gone = new Set(db.undo.created || []);
-  if(gone.size) db.cards = db.cards.filter(x => !gone.has(x.id));
-  Object.entries(db.undo.locs).forEach(([id, loc]) => { const c = db.cards.find(x => x.id === id); if(c){ c.loc = {s: loc && loc.s || null, p: loc && loc.p || null, sl: loc && loc.sl || null}; if(db.undo.qty && db.undo.qty[id] > 0) c.qty = db.undo.qty[id]; n++; } });
+  const u = db.undo, NO = () => ({s:null, p:null, sl:null}), kin = c => dupKey({...c, loc:NO()}), locs = Object.keys(u.locs), get = id => db.cards.find(x => x.id === id); let n = 0;
+  // le voci nate dal riordino tornano nella loro voce di partenza; quelle vendute (o la cui partenza non c'è più) restano per conto loro
+  (u.created || []).forEach(id => {
+    const x = get(id); if(!x || !placeable(x)) return;
+    const o = u.src && u.src[id] ? get(u.src[id]) : get(locs.find(k => { const c = get(k); return c && kin(c) === kin(x); }));
+    if(!o || !placeable(o)){ x.loc = NO(); x.updated = Date.now(); return; }
+    o.qty = Math.min(9999, o.qty + x.qty); o.updated = Date.now(); db.sales.forEach(z => { if(z.cardId === id) z.cardId = o.id; }); db.cards = db.cards.filter(c => c !== x);
+  });
+  locs.forEach(id => { const c = get(id), l = u.locs[id]; if(!c || !placeable(c)) return; const to = {s: l && l.s || null, p: l && l.p || null, sl: l && l.sl || null}; c.loc = validLocObj(to) ? to : NO(); c.updated = Date.now(); n++; });
   db.undo = null; ui.plan = null; save(); render(); toast(`Ripristinate le posizioni di ${plural(n, 'carta', 'carte')}.`, 'ok');
 }
 function viewOrg(){
@@ -2669,6 +2710,8 @@ const orderById = id => db.orders.find(o => o.id === id) || null;
 const orderSales = o => db.sales.filter(x => x.order === o.id);
 function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t, x) => t + x.qty, 0), rev: r2(xs.reduce((t, x) => t + saleRev(x), 0)), net: r2(xs.reduce((t, x) => t + saleNet(x), 0))}; }
 const isHand = pl => /^(di persona|in persona|irl|a mano|mano)$/i.test(String(pl || '').trim());
+/* di persona non si spedisce: un ordine passato a “Di persona” non resta da spedire */
+function handDone(o){ if(isHand(o.platform) && (o.status === 'da_spedire' || o.status === 'spedito')) o.status = 'consegnato'; }
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0].toUpperCase()}</span>` : ''; }
 function openOrders(){ return db.orders.filter(o => o.status === 'da_pagare' || o.status === 'da_spedire').sort((a, b) => b.date.localeCompare(a.date)); }
 function newOrderFor(platform, date, buyer, status){ const o = normOrder({platform, date, buyer, status: status || (isHand(platform) ? 'consegnato' : 'da_spedire')}); db.orders.push(o); return o; }
@@ -2710,7 +2753,7 @@ function orderSave(id){
   if(!vDate($('#o_date').value)){ toast('Data non valida.', 'bad'); return; }
   const st = $('#o_status').value;
   Object.assign(o, {platform: $('#o_plat').value, date: $('#o_date').value, buyer: str($('#o_buyer').value, 120), status: normOStat(st) || o.status, tracking: str($('#o_trk').value, 120), shipDate: vDate($('#o_shd').value), notes: str($('#o_notes').value, 1000)});
-  if((o.status === 'spedito' || o.status === 'consegnato') && !o.shipDate && !isHand(o.platform)) o.shipDate = today();
+  handDone(o); if((o.status === 'spedito' || o.status === 'consegnato') && !o.shipDate && !isHand(o.platform)) o.shipDate = today();
   orderSales(o).forEach(x => { x.platform = o.platform; });
   save(); closeModal(); render(); toast('Ordine salvato', 'ok');
 }
@@ -2723,7 +2766,7 @@ function shipForm(id){
 }
 function restoreSaleCopies(sale){
   const c = db.cards.find(x => x.id === sale.cardId);
-  if(c){ if(c.status === 'sold' || c.status === 'wish'){ c.status = 'coll'; c.qty = sale.qty; } else c.qty = Math.min(9999, c.qty + sale.qty); c.updated = Date.now(); }
+  if(c){ if(c.status === 'sold' || c.status === 'wish'){ c.status = 'coll'; c.qty = sale.qty; c.updated = Date.now(); } else addCopies(c, sale.qty); }
   else { const n = normCard({...sale.snap, qty:sale.qty, buy:sale.cost, lot: lotById(sale.lot) ? sale.lot : '', status:'coll'}); if(n) db.cards.push(n); }
 }
 async function orderReturn(id){
@@ -2735,6 +2778,8 @@ async function orderReturn(id){
   o.status = 'reso'; o.notes = [o.notes, `Reso ${fmtD(today())}${v === 'full' ? ': ' + S.xs.map(x => x.qty + '× ' + x.snap.name).join(', ') + ' (' + money(S.rev) + ')' : ''}`].filter(Boolean).join(' · ').slice(0, 1000);
   save(); closeAll(); render(); toast(v === 'full' ? 'Reso registrato: carte rimesse in archivio (senza posto)' : 'Ordine segnato come reso', 'ok', 4000);
 }
+/* ordine CardTrader tolto a mano: il controllo delle vendite non lo registra di nuovo */
+function skipExt(o){ if(!o || !o.ext) return; const sk = db.settings.ctSkip || (db.settings.ctSkip = []); if(!sk.includes(o.ext)) sk.push(o.ext); if(sk.length > 500) sk.splice(0, sk.length - 500); }
 async function orderDelete(id){
   const o = orderById(id); if(!o) return;
   const S = orderSum(o);
@@ -2743,7 +2788,7 @@ async function orderDelete(id){
   if(v === 'all'){ S.xs.forEach(restoreSaleCopies); const ids = new Set(S.xs.map(x => x.id)); db.sales = db.sales.filter(x => !ids.has(x.id)); }
   else S.xs.forEach(x => { x.order = ''; });
   db.orders = db.orders.filter(x => x.id !== id);
-  if(o.ext){ const sk = db.settings.ctSkip || (db.settings.ctSkip = []); if(!sk.includes(o.ext)) sk.push(o.ext); if(sk.length > 500) sk.splice(0, sk.length - 500); }
+  skipExt(o);
   save(); closeAll(); render(); toast('Ordine eliminato', 'ok');
 }
 
@@ -2928,11 +2973,12 @@ async function vLoad(){
   }catch(e){ V.err = (e && e.message) || 'errore'; V.loaded = true; }
   if(!modals.length && (ui.view === 'sales' || ui.view === 'home')) render();
 }
+const whenTxt = v => { const d = new Date(v); return isNaN(d) ? '' : `${fmtD(isoOf(d))} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };   // ora locale
 function viewVetrina(){
   if(!sbSession) return `<div class="empty">La vetrina usa l'archivio nel cloud: <a href="#" data-act="sbLoginOpen">accedi</a> per crearla.</div>`;
   if(!V.loaded){ vLoad(); return '<div class="empty">Caricamento…</div>'; }
   const L = V.link;
-  const reqs = (V.reqs || []).map(x => `<div class="reqrow ${x.status === 'nuova' ? 'new' : ''}"><div class="row"><b>${esc(x.name)}</b><span class="mut small">${esc(x.contact)}</span><span class="spacer"></span><span class="small dim">${fmtD(String(x.created_at).slice(0, 10))} ${String(x.created_at).slice(11, 16)}</span>${x.status === 'nuova' ? '<span class="chip" style="color:var(--ac2);border-color:var(--ac2)">NUOVA</span>' : '<span class="chip">GESTITA</span>'}</div>
+  const reqs = (V.reqs || []).map(x => `<div class="reqrow ${x.status === 'nuova' ? 'new' : ''}"><div class="row"><b>${esc(x.name)}</b><span class="mut small">${esc(x.contact)}</span><span class="spacer"></span><span class="small dim">${esc(whenTxt(x.created_at))}</span>${x.status === 'nuova' ? '<span class="chip" style="color:var(--ac2);border-color:var(--ac2)">NUOVA</span>' : '<span class="chip">GESTITA</span>'}</div>
     <div class="small" style="margin:6px 0">${(x.items || []).map(i => `• <b>${i.qty}×</b> ${esc(i.name)} <span class="dim">${esc([i.expansion, i.rarity].filter(Boolean).join(' · '))}</span>`).join('<br>')}</div>${x.note ? `<div class="small mut">${ic('note')} ${esc(x.note)}</div>` : ''}
     <div class="row" style="margin-top:8px">${x.status === 'nuova' ? `<button class="btn sm pri" data-act="vReq" data-id="${esc(x.id)}" data-s="gestita">✓ Gestita</button>` : `<button class="btn sm" data-act="vReq" data-id="${esc(x.id)}" data-s="nuova">Segna come nuova</button>`}<button class="btn sm danger" data-act="vReqDel" data-id="${esc(x.id)}">Elimina</button></div></div>`).join('');
   const AL = V.album, binders = db.storages.filter(s => s.type === 'binder'), placedIn = s => db.cards.filter(c => placeable(c) && c.loc.s === s.id && validLoc(c)).length;
@@ -3000,8 +3046,8 @@ async function ctCall(action, extra={}){
 }
 async function ctRun(action, apply){
   const w = openModal(`<div class="mh"><h2>CardTrader</h2></div><div class="mb mut">${action === 'collega' ? 'Leggo le tue inserzioni su CardTrader…' : 'Controllo gli ordini su CardTrader…'}</div>`, {lock:true});
-  let res; try{ res = await ctCall(action, {dry: !apply}); }catch(e){ if(modals.includes(w)) closeModal(); toast('CardTrader: ' + e.message, 'bad', 7000); return; }
-  if(modals.includes(w)) closeModal();
+  let res; try{ res = await ctCall(action, {dry: !apply}); }catch(e){ closeModal(w); toast('CardTrader: ' + e.message, 'bad', 7000); return; }
+  closeModal(w);
   if(apply){ await syncPull(false); toast(res.summary || 'Fatto', 'ok', 6000); return; }
   const list = (res.items || []).slice(0, 200).map(x => `<tr><td>${esc(x.name || '')}</td><td>${esc(x.detail || '')}</td><td>${esc(x.result || '')}</td></tr>`).join('');
   openModal(`<div class="mh"><h2>${action === 'collega' ? 'Collega le inserzioni CardTrader' : 'Vendite CardTrader'}</h2><button class="x" data-act="close">×</button></div>
@@ -3212,8 +3258,9 @@ async function lotQty(id, d){
   const c = db.cards.find(x => x.id === id); if(!c) return;
   const n = c.qty + d;
   if(n < 1){ return lotUnlink(id); }
-  if(d > 0 && validLoc(c) && pocketRoom(storeById(c.loc.s), c.loc, c.id) < n){ toast(`La tasca ${locText(c.loc)} ha già ${POCKET_MAX} copie: la copia in più resta senza posto.`, 'warn', 4500); const r = normCard({...c, id: uid(), qty: 1, loc:{s:null, p:null, sl:null}, updated: Date.now()}); db.cards.splice(db.cards.indexOf(c) + 1, 0, r); save(); render(); return; }
-  c.qty = Math.min(9999, n); c.updated = Date.now(); save(); render();
+  if(d > 0){ if(addCopies(c, d)) toast(`La tasca ${locText(c.loc)} ha già ${POCKET_MAX} copie: la copia in più resta senza posto.`, 'warn', 4500); }
+  else { c.qty = n; c.updated = Date.now(); }
+  save(); render();
 }
 function lotPick(id){
   const l = lotById(id); if(!l) return;
@@ -3304,7 +3351,7 @@ function choiceBox(msg, choices){
   return new Promise(res => {
     let done = false;
     const w = openModal(`<div class="mh"><h2>Conferma</h2></div><div class="mb">${msg}</div><div class="mf"><button class="btn" data-c="">Annulla</button>${choices.map((c, i) => `<button class="btn ${c.cls || ''}" data-c="${i + 1}">${esc(c.label)}</button>`).join('')}</div>`, {onClose:() => { if(!done){ done = true; res(null); } }});
-    $$('[data-c]', w).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); done = true; const i = +b.dataset.c; res(i ? choices[i - 1].val : null); closeModal(); }));
+    $$('[data-c]', w).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); done = true; const i = +b.dataset.c; res(i ? choices[i - 1].val : null); closeModal(w); }));
   });
 }
 function platOpts(cur, withEmpty){
@@ -3518,11 +3565,12 @@ function sellForm(cardId, saleId, preOrder){
   const c = sale ? db.cards.find(x => x.id === sale.cardId) : db.cards.find(x => x.id === cardId);
   if(!sale && (!c || !placeable(c))) return;
   const snap = sale ? sale.snap : snapOf(c);
-  const plat = sale ? sale.platform : (c.plat || SS().def);
+  const po = !sale && preOrder ? orderById(preOrder) : null;   // aggiunta a un ordine che c'è già: piattaforma dell'ordine, spedizione già contata
+  const plat = sale ? sale.platform : po ? po.platform : (c.plat || SS().def);
   const p = platByName(plat);
   const unit = sale ? sale.unit : c.sell;
   const qty = sale ? sale.qty : 1;
-  const d = {qty, unit, plat, date: sale ? sale.date : today(), shipIn: sale ? sale.shipIn : 0, shipOut: sale ? sale.shipOut : (p ? p.ship : 0), cost: sale ? sale.cost : c.buy, notes: sale ? sale.notes : ''};
+  const d = {qty, unit, plat, date: sale ? sale.date : today(), shipIn: sale ? sale.shipIn : 0, shipOut: sale ? sale.shipOut : (p && !po ? p.ship : 0), cost: sale ? sale.cost : c.buy, notes: sale ? sale.notes : ''};
   d.fee = sale ? sale.fee : (unit != null ? feeFor(plat, qty, unit) : 0);
   const inp = (id, v, extra='') => `<input type="text" inputmode="decimal" id="${id}" value="${v == null ? '' : String(v).replace('.', ',')}" ${extra}>`;
   const w = openModal(`<div class="mh"><h2>${sale ? 'Modifica vendita' : 'Registra vendita'}</h2><button class="x" data-act="close">×</button></div>
@@ -3547,10 +3595,16 @@ function sellForm(cardId, saleId, preOrder){
   </form></div>
   <div class="mf">${sale ? `<button class="btn danger" data-act="saleDel" data-id="${esc(sale.id)}">Elimina</button><span class="spacer"></span>` : ''}<button class="btn pri" data-act="sellSave">${sale ? 'Salva' : 'Registra vendita'}</button></div>`, {lock:true});
   w._sell = {cardId: c ? c.id : null, saleId: sale ? sale.id : null, feeManual: !!sale, keepShip: !!(sale && isCm(sale.platform) && (sale.shipIn || sale.shipOut))};
+  if(sale && sale.order && orderById(sale.order) && orderSales(orderById(sale.order)).length > 1){ const s = $('#x_plat'); s.disabled = true; s.title = 'L\'ordine ha più carte: la piattaforma si cambia dall\'ordine'; }
   sellOrderVis(); sellHandVis(); sellSum();
   focusLater(() => { const u = $('#x_unit'); if(u && !sale) u.focus(); });
 }
-function sellOrderVis(){ const o = $('#x_order'); if(!o) return; const ex = o.value && orderById(o.value); $('#x_stbox').style.display = ex ? 'none' : ''; $('#x_buybox').style.display = ex ? 'none' : ''; if(ex){ $('#x_plat').value = ex.platform; } sellHandVis(); }
+function sellOrderVis(){
+  const o = $('#x_order'); if(!o) return; const ex = o.value && orderById(o.value), pl = $('#x_plat');
+  $('#x_stbox').style.display = ex ? 'none' : ''; $('#x_buybox').style.display = ex ? 'none' : ''; pl.disabled = !!ex;
+  if(ex){ if(![...pl.options].some(x => x.value === ex.platform)) pl.insertAdjacentHTML('beforeend', `<option>${esc(ex.platform)}</option>`); pl.value = ex.platform; }
+  sellHandVis();
+}
 /* vendita di persona: niente spedizione, niente ordine (resta solo un nome facoltativo dell'acquirente, salvato nelle note) */
 function sellHandVis(){
   const pl = $('#x_plat'); if(!pl) return; const o = $('#x_order'), ex = o && o.value && orderById(o.value), h = isHand(pl.value) && !ex;
@@ -3562,7 +3616,7 @@ function sellHandVis(){
   if(ob) ob.style.display = h ? 'none' : ''; if(sb) sb.style.display = h || ex ? 'none' : '';
   if(bl) bl.textContent = h ? 'Acquirente (facoltativo)' : 'Acquirente';
 }
-function sellRead(){ return {qty: int($('#x_qty').value, 1, 9999, 1), unit: num($('#x_unit').value), date: vDate($('#x_date').value), plat: $('#x_plat').value, fee: num($('#x_fee').value) || 0, shipIn: num($('#x_shipIn').value) || 0, shipOut: num($('#x_shipOut').value) || 0, cost: num($('#x_cost').value), notes: $('#x_notes').value}; }
+function sellRead(){ return {qty: int($('#x_qty').value, 1, 9999, 1), unit: num4($('#x_unit').value), date: vDate($('#x_date').value), plat: $('#x_plat').value, fee: num($('#x_fee').value) || 0, shipIn: num($('#x_shipIn').value) || 0, shipOut: num($('#x_shipOut').value) || 0, cost: num4($('#x_cost').value), notes: $('#x_notes').value}; }
 function sellSum(){
   const x = sellRead(); const box = $('#x_sum'); if(!box) return;
   const rev = r2((x.unit || 0) * x.qty + x.shipIn), cogs = r2((x.cost || 0) * x.qty);
@@ -3578,6 +3632,7 @@ async function sellSave(){
   if(['x_fee','x_shipIn','x_shipOut','x_cost'].some(id => str($('#' + id).value) !== '' && num($('#' + id).value) == null)){ toast('Controlla gli importi: usa numeri, es. 1,50', 'bad'); return; }
   if(st.saleId){
     const sale = db.sales.find(y => y.id === st.saleId); if(!sale) return;
+    const so = sale.order && orderById(sale.order); if(so && x.plat !== sale.platform && orderSales(so).length === 1){ so.platform = x.plat; handDone(so); }   // l'ordine segue la sua unica vendita
     const h = isHand(x.plat) && !(sale.order && orderById(sale.order) && !isHand(orderById(sale.order).platform));
     Object.assign(sale, {unit:x.unit, date:x.date, platform:x.plat, fee:x.fee, shipIn: h ? 0 : x.shipIn, shipOut: h ? 0 : x.shipOut, cost: sale.lot ? null : x.cost, notes:str(x.notes, 1000)});
     save(); closeModal(); toastU('Vendita aggiornata'); render(); return;
@@ -3606,7 +3661,7 @@ async function deleteSale(id){
   if(!v) return;
   db.sales = db.sales.filter(x => x.id !== id);
   if(v === 'restore') restoreSaleCopies(sale);
-  if(sale.order && !db.sales.some(x => x.order === sale.order)) db.orders = db.orders.filter(o => o.id !== sale.order);
+  if(sale.order && !db.sales.some(x => x.order === sale.order)) skipExt(orderById(sale.order)), db.orders = db.orders.filter(o => o.id !== sale.order);
   save(); closeAll(); render(); toastU(v === 'restore' ? 'Vendita eliminata, copie rimesse in archivio (senza posto)' : 'Vendita eliminata');
 }
 function expForm(id){
@@ -3909,7 +3964,7 @@ async function sbRest(path, opt={}){
     if(r.status === 401) continue;
     return r;
   }
-  const e = new Error('auth'); e.auth = true; throw e;
+  const e = new Error(sbSession ? 'il server non risponde, riprovo fra poco' : 'auth'); e.auth = !sbSession; throw e;
 }
 function setSync(status, msg=''){ sync.status = status; sync.msg = msg; renderSyncBadge(); }
 function renderSyncBadge(){
@@ -3920,13 +3975,15 @@ function renderSyncBadge(){
   b.innerHTML = `<span>${m[0]}</span><em>${esc(m[1])}</em>`;
 }
 function markDirty(){
+  if(!sync.owner) return;
+  sync.dirty = true; sync.gen++; syncSaveMeta();   // anche ad accesso scaduto: al prossimo accesso queste modifiche si uniscono, non si perdono
   if(!sbSession || !sync.uid) return;
-  sync.dirty = true; sync.gen++; syncSaveMeta();
   if(sync.status !== 'saving') setSync('pending');
   clearTimeout(sync.timer); sync.timer = setTimeout(syncPush, 1800);
 }
 function handleSyncErr(e){
   if(e && e.auth){ setSync('error', 'Accesso scaduto: accedi di nuovo da Backup'); return; }
+  if(sync.dirty && sbSession){ clearTimeout(sync.timer); sync.timer = setTimeout(syncPush, 60000); }   // riprova da solo
   const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || (e && (e.name === 'AbortError' || e.name === 'TypeError'));
   if(offline){ setSync('offline', 'Senza connessione: salvo appena torna la rete'); return; }
   setSync('error', (e && e.message) || 'Errore');
@@ -3947,7 +4004,7 @@ async function syncStart(){
     if(v === 'empty'){ backupDownload(''); clearLocalData(); }
     else { sync.dirty = true; await snapReown('', uid); }
   }
-  if(sync.uid !== uid) sync.version = 0;
+  if(sync.owner !== uid) sync.version = 0;
   sync.uid = uid; sync.owner = uid; sync.ownerEmail = email; syncSaveMeta();
   await syncPull(true);
 }
@@ -3997,18 +4054,18 @@ async function syncPull(initial){
 }
 function clearLocalData(){
   snapWipe(sync.owner); baseClear(); UNDO.raw = null; checkSave([]);
-  db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
+  db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.sentTok = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
   ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0;
   if(!modals.length) render();
 }
-function backupDownload(who){ download(`dsr-archive-backup-${who ? who.replace(/[^\w.-]+/g, '_') + '-' : ''}${new Date().toISOString().slice(0, 10)}.json`, backupJson(), 'application/json'); }
+function backupDownload(who){ download(`dsr-archive-backup-${who ? who.replace(/[^\w.-]+/g, '_') + '-' : ''}${today()}.json`, backupJson(), 'application/json'); }
 async function logoutFlow(){
   if(sync.dirty && sync.uid){ await syncPush(); }
   const v = await choiceBox(`Uscire dall'account${sbSession && sbSession.email ? ' <b>' + esc(sbSession.email) + '</b>' : ''} su questo dispositivo?<div class="small mut" style="margin-top:6px">Se un'altra persona accede qui con il suo account, vedrà solo il suo archivio: il tuo resta nel tuo cloud.</div>${sync.dirty ? '<div style="margin-top:6px;color:var(--warn)"><b>Ci sono modifiche non ancora salvate nel cloud:</b> se togli i dati scarico prima un backup.</div>' : ''}`,
     [{label:'Esci e togli i dati da qui', val:'wipe', cls:'danger'}, {label:'Esci e lascia i dati qui', val:'keep', cls:'pri'}]);
   if(!v) return false;
   if(v === 'wipe' && sync.dirty) backupDownload(sync.ownerEmail);
-  sbLogout(); sync.uid = ''; sync.version = 0; if(v === 'wipe') clearLocalData(); else { sync.dirty = false; syncSaveMeta(); }
+  sbLogout(); clearTimeout(sync.timer); sync.uid = ''; if(v === 'wipe') clearLocalData(); else syncSaveMeta();   // versione e modifiche da salvare restano segnate per il prossimo accesso
   setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; render(); toast('Uscito', 'ok');
   return true;
 }
@@ -4064,8 +4121,8 @@ let tabT = null;
 window.addEventListener('storage', e => {
   if(e.key !== KEY && e.key !== SYNC_META) return;
   clearTimeout(tabT); tabT = setTimeout(() => {
-    if(sync.dirty || sync.busy) return;
-    try{ const meta = JSON.parse(localStorage.getItem(SYNC_META) || '{}'), raw = localStorage.getItem(KEY); if(!raw || (meta && meta.dirty)) return;   // l'altra scheda sta ancora salvando: aspetto
+    if(sbSession && (sync.dirty || sync.busy)) return;
+    try{ const meta = JSON.parse(localStorage.getItem(SYNC_META) || '{}'), raw = localStorage.getItem(KEY); if(!raw || (sbSession && meta && meta.dirty)) return;   // l'altra scheda sta ancora salvando: aspetto
       const own = sync.owner; syncLoadMeta(); if(sync.owner !== own){ location.reload(); return; }
       applyDb(normDb(JSON.parse(raw))); applySettings(); UNDO.raw = null; SYNCBASE = null; if(sync.uid) setSync(sync.dirty ? 'pending' : 'ok'); if(!modals.length) render(); }catch(err){}
   }, 300);
@@ -4153,11 +4210,11 @@ async function oldFetch(){
     const tables = {};
     for(const [t, sel, ord] of OLD_TABLES){ prog(t, 0); tables[t] = await sbGetAll(t, sel, ord, prog); }
     oldRaw = {format:'dsr-archive-old-raw', exported:new Date().toISOString(), account: sbSession.email || '', tables};
-    closeModal();
+    closeModal(w);
     download(`dsr-archive-vecchio-backup-${today()}.json`, JSON.stringify(oldRaw), 'application/json');
     oldPreview(oldRaw, {downloaded:true});
   }catch(e){
-    closeModal();
+    closeModal(w);
     if(e && e.auth){ sbLoginForm(); toast('Accesso scaduto: accedi di nuovo.', 'warn'); }
     else toast('Download non riuscito: ' + (e && e.message || 'errore di rete'), 'bad', 7000);
   }
@@ -4219,7 +4276,7 @@ function convertOld(raw){
       created: Date.parse(cp.created_at) || Date.now(), snap: null, _card: card});
   }
   const cards = [...groups.values(), ...soldCards.values()].map(c => { c.notes = Array.from(new Set(c.notes)).join('\n'); delete c._langNote; return c; });
-  sales.forEach(x => { const c = x._card; x.snap = {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:false, img:c.img}; delete x._card; });
+  sales.forEach(x => { const c = x._card; x.snap = {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:!!c.foil, img:c.img}; delete x._card; });
   const ordersNoCopies = arr('orders').filter(o => !orderUsed.has(o.id) && ((n(o.fee) || 0) || (n(o.shipping_charged) || 0) || (n(o.shipping_cost) || 0)));
   const EXPMAP = [[/album|raccogl|bust|sleeve|materia|scatol|box|toploader/i, 'Materiale (bustine, raccoglitori…)'], [/sped|poste|corrier/i, 'Spedizioni'], [/lott|carte/i, 'Lotto / acquisto carte'], [/commission|abbonam|fee/i, 'Commissioni e abbonamenti'], [/torne|event|fiera/i, 'Eventi e tornei']];
   const expenses = arr('expenses').map(e => { const t = (e.category || '') + ' ' + (e.description || ''); const m = EXPMAP.find(x => x[0].test(t)); return {id: e.id, date: e.date, amount: e.amount, cat: m ? m[1] : 'Altro', desc: [e.category, e.description].filter(Boolean).join(' – ')}; });
@@ -4275,7 +4332,7 @@ async function oldApply(mode){
   const d = res.data;
   if(mode === 'replace') await snapTake('Prima di importare un file');
   if(mode === 'replace'){ db.cards = d.cards; db.sales = d.sales; db.lots = d.lots; db.expenses = d.expenses; db.orders = d.orders; db.storages = []; db.undo = null; }
-  else { db.cards.push(...d.cards); db.sales.push(...d.sales); const L = new Set(db.lots.map(l => l.id)); d.lots.forEach(l => { if(!L.has(l.id)) db.lots.push(l); }); db.expenses.push(...d.expenses); const O = new Set(db.orders.map(o => o.id)); d.orders.forEach(o => { if(!O.has(o.id)) db.orders.push(o); }); }
+  else { db.cards.push(...d.cards); db.sales.push(...d.sales); const L = new Set(db.lots.map(l => l.id)); d.lots.forEach(l => { if(!L.has(l.id)) db.lots.push(l); }); const E = new Set(db.expenses.map(x => x.id)); db.expenses.push(...d.expenses.filter(x => !E.has(x.id))); const O = new Set(db.orders.map(o => o.id)); d.orders.forEach(o => { if(!O.has(o.id)) db.orders.push(o); }); }
   if(w._after) w._after();
   ui.org.targets = null; ui.plan = null; ui.store.id = null;
   save(); closeAll(); go('home');
@@ -4295,7 +4352,7 @@ function askPassword(){
   return new Promise(res => {
     let done = false;
     const w = openModal(`<div class="mh"><h2>${ic('lock')} Backup cifrato</h2></div><div class="mb"><label class="small mut" style="display:block;margin-bottom:6px">Password del backup (il secret <b>BACKUP_PASSWORD</b> impostato su GitHub)</label><input type="password" id="pw_in" autocomplete="off"></div><div class="mf"><button class="btn" data-pw="0">Annulla</button><button class="btn pri" data-pw="1">Apri</button></div>`, {lock:true, onClose:() => { if(!done){ done = true; res(null); } }});
-    const go = ok => { done = true; const v = $('#pw_in', w).value; closeModal(); res(ok ? v : null); };
+    const go = ok => { done = true; const v = $('#pw_in', w).value; closeModal(w); res(ok ? v : null); };
     $$('[data-pw]', w).forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); go(b.dataset.pw === '1'); }));
     $('#pw_in', w).addEventListener('keydown', ev => { if(ev.key === 'Enter'){ ev.preventDefault(); go(true); } });
     focusLater(() => { const i = $('#pw_in', w); if(i) i.focus(); });
@@ -4368,7 +4425,7 @@ function numAny(v){
   if(v == null || v === '') return null;
   if(typeof v === 'number') return isFinite(v) ? v : null;
   let t = String(v).replace(/[€\s]/g, '').replace(/eur/i, '');
-  if(/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');
+  if(/,\d{1,2}$/.test(t) || /^-?\d+,\d{4,}$/.test(t) || /^-?0,\d+$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');   // 0,125 e 3,3333 sono decimali
   const n = parseFloat(t); return isNaN(n) ? null : n;
 }
 function dateAny(v){
@@ -4531,7 +4588,7 @@ async function cmImport(aoa, name){
   if(!rows.length){ toast('Nessun articolo nel file Cardmarket.', 'warn'); return; }
   const w0 = openModal(`<div class="mh"><h2>File Cardmarket</h2></div><div class="mb mut">Carico il catalogo Cardmarket per tradurre i codici prodotto…</div>`, {lock:true});
   const res = await Promise.allSettled(Object.keys(CM_GID).map(cmLoadCat));
-  if(modals.includes(w0)) closeModal();
+  closeModal(w0);
   const maps = res.filter(x => x.status === 'fulfilled').map(x => x.value);
   if(!maps.length){ toast('Non riesco a caricare il catalogo Cardmarket: ' + (res[0].reason && res[0].reason.message || 'errore di rete') + '. Riprova più tardi.', 'bad', 7000); return; }
   rows.forEach(x => { for(const m of maps){ const p = m.get(x.id); if(p){ x.p = p; break; } } });
@@ -4592,6 +4649,7 @@ function cmGo(){
   if(C.kind === 'sell'){
     const plan = cmAlloc(C.ok).filter(r => r.alloc.length);
     if(!plan.length){ toast('Nessuna di queste carte è nel tuo archivio.', 'bad'); return; }
+    if($('#cm_fee').value.trim() && num($('#cm_fee').value) == null){ toast('La commissione deve essere un numero, es. 1,50', 'bad'); return; }
     const order = newOrderFor('Cardmarket', date, '', $('#cm_st').value); order.notes = C.tag;
     const fee = num($('#cm_fee').value) || 0; let first = true, n = 0;
     for(const {x, alloc} of plan) for(const {c, q} of alloc){
@@ -4603,6 +4661,7 @@ function cmGo(){
     save(); closeAll(); ui.reg.page = 'ord'; ui.reg.ost = ''; go('sales');
     toast(`Vendita Cardmarket registrata: ${plural(n, 'carta', 'carte')}`, 'ok', 4500); return;
   }
+  if($('#cm_ship').value.trim() && num($('#cm_ship').value) == null){ toast('La spedizione deve essere un numero, es. 1,50', 'bad'); return; }
   const mode = $('#cm_mode').value, shipTot = num($('#cm_ship').value) || 0;
   const rows = C.ok.map(x => ({game:x.p.game, name:x.p.name, set:x.p.set, rarity:x.p.rarity, qty:x.qty, cond:x.cond, edition:x.edition, lang:x.lang, foil:x.foil, buyDate:date, unit:x.unit, status:'disponibile', notes:x.notes, img:x.img || null, cm:x.id, ct:x.ct || null}));
   const plan = {rows, lotsByRef:new Map(), info:{format:'Ordine Cardmarket'}};
@@ -4707,9 +4766,9 @@ function csvToData(text){
   const storages = db.storages.map(s => ({...s})); const cards = [];
   const findGame = v => { v = norm(v || ''); return GAME_ORDER.find(g => norm(g) === v || norm(GAMES[g].name) === v || norm(GAMES[g].short) === v || (g === 'ygo' && v.includes('yugi')) || (g === 'pkm' && v.includes('pokemon')) || (g === 'op' && v.includes('onepiece'))) || 'other'; };
   const findStatus = v => { v = norm(v || ''); return STATUS_ORDER.find(s => norm(s) === v || norm(STATUS[s]) === v) || 'coll'; };
-  const findEd = v => { v = norm(v || ''); if(!v) return ''; if(v.startsWith('1') || v.includes('first') || v.includes('prima')) return '1st'; if(v.startsWith('unl')) return 'unl'; if(v.startsWith('lim') || v === 'ltd') return 'ltd'; return ''; };
+  const findEd = v => { v = fold(v); if(!v) return ''; if(v.startsWith('1') || v.includes('first') || v.includes('prima')) return '1st'; if(v.startsWith('unl')) return 'unl'; if(v.startsWith('lim') || v === 'ltd') return 'ltd'; return ''; };
   rows.slice(1).forEach(r => {
-    const g = k => idx[k] == null ? '' : (r[idx[k]] || '').trim();
+    const g = k => idx[k] == null ? '' : (r[idx[k]] || '').trim().replace(/^'(?=[=+@])/, '');
     let loc = {s:null, p:null, sl:null};
     const sn = g('store');
     if(sn){
@@ -4731,6 +4790,7 @@ async function importData(text, mode){
   }catch(e){ toast('File non valido: ' + (e.message || 'formato sconosciuto'), 'bad', 5000); return; }
   const inc = normDb({cards:data.cards, storages:data.storages, sales:data.sales, expenses:data.expenses, lots:data.lots, orders:data.orders, settings:data.settings && data.settings.sale ? {sale:data.settings.sale} : null});
   if(!inc.cards.length && !inc.storages.length && !inc.sales.length && !inc.expenses.length && !inc.lots.length && !inc.orders.length){ toast('Nessuna carta trovata nel file.', 'warn'); return; }
+  let dup = 0;
   if(mode === 'replace'){
     if(!(await confirmBox(`Sostituire tutti i dati attuali (${plural(db.cards.length, 'voce', 'voci')}) con quelli del file (${plural(inc.cards.length, 'voce', 'voci')})? Consiglio: esporta prima un backup.`, 'Sostituisci', true))) return;
     await snapTake('Prima di importare un file');
@@ -4742,6 +4802,8 @@ async function importData(text, mode){
     const cIds = new Set(db.cards.map(c => c.id));
     if(data.settings && data.settings.sale && !db.cards.length && !db.sales.length) db.settings.sale = inc.settings.sale;
     const idMap = new Map();
+    const here = new Map(db.cards.map(c => [c.id, kfold(c.name)]));   // stessa voce già in archivio: non si raddoppia
+    inc.cards = inc.cards.filter(c => { if(here.get(c.id) !== kfold(c.name)) return true; dup++; return false; });
     inc.cards.forEach(c => { if(cIds.has(c.id)){ const nid = uid(); idMap.set(c.id, nid); c.id = nid; } db.cards.push(c); });
     const saleIds = new Set(db.sales.map(x => x.id));
     inc.sales.forEach(x => { if(saleIds.has(x.id)) return; if(x.cardId && idMap.has(x.cardId)) x.cardId = idMap.get(x.cardId); db.sales.push(x); });
@@ -4753,9 +4815,9 @@ async function importData(text, mode){
     inc.expenses.forEach(x => { if(!expIds.has(x.id)) db.expenses.push(x); });
   }
   ui.org.targets = null; ui.plan = null;
-  save(); render(); toast(`Importate ${plural(inc.cards.length, 'voce', 'voci')}${inc.sales.length ? ' e ' + plural(inc.sales.length, 'vendita', 'vendite') : ''}.`, 'ok');
+  save(); render(); toast(`Importate ${plural(inc.cards.length, 'voce', 'voci')}${inc.sales.length ? ' e ' + plural(inc.sales.length, 'vendita', 'vendite') : ''}.${dup ? ` ${plural(dup, 'voce c\'era già', 'voci c\'erano già')}: non le ho raddoppiate.` : ''}`, 'ok', dup ? 6000 : 2600);
 }
-function daysAgo(n){ return isoOf(Date.now() - n * 864e5); }
+function daysAgo(n){ const d = new Date(); d.setDate(d.getDate() - n); return isoOf(d); }   // a giorni di calendario: il cambio dell'ora non sposta la data
 function sampleData(){
   const b1 = uid(), b2 = uid(), bx = uid(); const now = Date.now();
   const st = [{id:b1, name:'Raccoglitore Yu‑Gi‑Oh!', game:'ygo', type:'binder', pages:20, perPage:9}, {id:b2, name:'Raccoglitore Pokémon', game:'pkm', type:'binder', pages:10, perPage:9}, {id:bx, name:'Box comuni', type:'box', capacity:400}];
@@ -5029,7 +5091,7 @@ async function setCard(w, i){
     closeModal(); if(a === 'open'){ closeAll(); showCard(mine[0].id); return; }
     const p = {game:S.game, set:S.set, code:x.code, rarity:str(v.r.rarity) || str(v.r.version), img:safeUrl(v.r.image_url), ct:+v.r.ct_blueprint || null, cm:Array.isArray(v.r.cm_ids) && v.r.cm_ids.length ? +v.r.cm_ids[0] : null, lang:S.jp ? 'JP' : lastLang(S.game)};
     if(a === 'wish'){ db.cards.push(normCard({...p, name:x.name, status:'wish', qty:1})); save(); setDraw(w); toastU(`${x.name}: aggiunta alle carte che cerchi`); }
-    else { formCard(null, p); $('#f_name').value = x.name; formPreview(); topModal()._onClose = () => { if(modals.includes(w)) setDraw(w); }; } }));
+    else { formCard(null, {...p, name:x.name}); topModal()._onClose = () => { if(modals.includes(w)) setDraw(w); }; } }));
 }
 /* lingua usata più di recente per quel gioco */
 function lastLang(game){ let b = null; db.cards.forEach(c => { if(c.game === game && (!b || c.added > b.added)) b = c; }); return b ? b.lang : 'IT'; }
@@ -5093,6 +5155,7 @@ function moveGo(w){
 
 /* ============ EVENTI ============ */
 document.addEventListener('click', async e => {
+  if(e.target.closest('td.pin')) return;   // il prezzo da scrivere nella tabella non apre la scheda
   const el = e.target.closest('[data-act]'); if(!el) return;
   const act = el.dataset.act, id = el.dataset.id;
   if(el.matches('a[href="#"]')) e.preventDefault();   // niente voci in più nella cronologia
@@ -5148,13 +5211,14 @@ document.addEventListener('click', async e => {
       else { if(modals.length) closeModal(); showCard(id); }
       break;
     case 'edit': { const c = db.cards.find(x => x.id === id); if(c){ closeModal(); formCard(c); } break; }
-    case 'dupCard': { const c = db.cards.find(x => x.id === id); if(c){ closeModal(); formCard(null, {...c, loc:{s:null}, id:undefined, img:c.img}); setTimeout(() => { const n = $('#f_name'); if(n){ n.value = c.name; formPreview(); } }, 0); } break; }
+    case 'dupCard': { const c = db.cards.find(x => x.id === id); if(c){ closeModal(); formCard(null, {...c, loc:{s:null}, id:undefined, img:c.img}); } break; }
     case 'del': { const c = db.cards.find(x => x.id === id); if(!c) break;
       if(await confirmBox(`Eliminare <b>${esc(c.name)}</b>${c.qty > 1 ? ` (tutte le ${c.qty} copie)` : ''}?${db.sales.some(x => x.cardId === c.id) ? '<br><span class="small mut">Le sue vendite restano nel registro; il suo costo d\'acquisto esce invece dal registro acquisti.</span>' : ''}`, 'Elimina', true)){ db.cards = db.cards.filter(x => x.id !== id); ui.sel.delete(id); closeModal(); save(); render(); toastU('Carta eliminata'); }
       break; }
     case 'qty': { const c = db.cards.find(x => x.id === id); if(!c) break; const n = c.qty + (+el.dataset.d);
       if(n < 1){ if(await confirmBox(`Ultima copia: eliminare <b>${esc(c.name)}</b>?`, 'Elimina', true)){ db.cards = db.cards.filter(x => x.id !== id); closeModal(); save(); render(); toastU('Carta eliminata'); } break; }
-      c.qty = Math.min(9999, n); c.updated = Date.now(); save(); reopenCard(id); render(); break; }
+      const out = +el.dataset.d > 0 ? addCopies(c, 1) : 0; if(+el.dataset.d < 0){ c.qty = n; c.updated = Date.now(); }
+      save(); reopenCard(id); render(); if(out) toast(`La tasca ${locText(c.loc)} ha già ${POCKET_MAX} copie: la copia in più è in archivio, senza posto.`, 'warn', 4500); break; }
     case 'showInStore': { const c = db.cards.find(x => x.id === id); if(!c || !validLoc(c)) break; const s = storeById(c.loc.s);
       closeAll(); ui.store.id = s.id; if(s.type === 'binder') ui.store.page = c.loc.p; else ui.store.boxPage = Math.floor((Array.from(occupancy(s.id).keys()).sort((a, b) => a - b).indexOf(slotIndex(s, c.loc))) / 60) + 1;
       ui.view = 'store'; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'store')); ui.highlight = c.id; $('#view').innerHTML = viewStore(); ui.highlight = null;
@@ -5175,14 +5239,14 @@ document.addEventListener('click', async e => {
       if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); selPaint(el); }
       else { if(modals.length) closeModal(); grpView(el.dataset.k); }
       break; }
-    case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); setTimeout(() => { const n = $('#f_name'); if(n){ n.value = c.name; formPreview(); } }, 0); break; }
+    case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); break; }
     case 'moreRes': moreResults(); break;
     case 'selMode': ui.selMode = !ui.selMode; ui.sel.clear(); rerenderArch(); break;
     case 'moveOpen': moveOpen(); break;
     case 'moveGo': moveGo(topModal()); break;
     case 'selAll': filtered().forEach(c => ui.sel.add(c.id)); selPaint(); break;
     case 'bulkDel': { const n = ui.sel.size; if(!n) break; if(await confirmBox(`Eliminare ${plural(n, 'voce selezionata', 'voci selezionate')}?`, 'Elimina', true)){ db.cards = db.cards.filter(c => !ui.sel.has(c.id)); ui.sel.clear(); save(); rerenderArch(); toastU('Eliminate'); } break; }
-    case 'bulkUnplace': { let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id) && c.loc.s){ c.loc = {s:null, p:null, sl:null}; n++; } }); save(); rerenderArch(); toastU(`Posto tolto a ${plural(n, 'carta', 'carte')}.`); break; }
+    case 'bulkUnplace': { let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id) && c.loc.s){ c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); n++; } }); save(); rerenderArch(); toastU(`Posto tolto a ${plural(n, 'carta', 'carte')}.`); break; }
     /* form carta */
     case 'fGame': $('#f_game').value = el.dataset.val; $$('#f_games .gchip').forEach(b => b.classList.toggle('on', b === el)); $('#f_results').classList.add('hidden'); formSync(); formPreview(); break;
     case 'fSearch': formSearch(); break;
@@ -5191,7 +5255,7 @@ document.addEventListener('click', async e => {
     case 'fFree': { const s = storeById($('#f_store').value);
       const editId = topModal() && topModal()._editId;
       const tryS = s ? [s] : storesFor($('#f_game').value, true); let ok = false;
-      const probe = {game:$('#f_game').value, name:$('#f_name').value.trim(), set:$('#f_set').value.trim(), rarity:$('#f_rarity').value.trim()};
+      const probe = {game:$('#f_game').value, name:$('#f_name').value.trim(), set:$('#f_set').value.trim(), rarity:$('#f_rarity').value.trim(), edition:$('#f_ed').value};
       const twin = probe.name ? sameCardLoc(probe, editId, tryS) : null;
       if(twin){ const st = storeById(twin.s); $('#f_store').value = st.id; formLoc(); $('#f_page').value = twin.p ?? ''; $('#f_slot').value = twin.sl; ok = true; toast('Stessa tasca delle altre copie di questa carta.', 'ok'); }
       if(!ok) for(const st of tryS){ const i = firstFree(st, editId); if(i >= 0){ const l = indexToLoc(st, i); $('#f_store').value = st.id; formLoc(); $('#f_page').value = l.p ?? ''; $('#f_slot').value = l.sl; ok = true; break; } }
@@ -5204,7 +5268,7 @@ document.addEventListener('click', async e => {
     case 'storeSave': saveStore(); break;
     case 'storeDel': { const s = storeById(id); if(!s) break; const n = db.cards.filter(c => c.loc.s === s.id).length;
       if(await confirmBox(`Eliminare <b>${esc(s.name)}</b>?${n ? ` ${plural(n, 'carta resterà', 'carte resteranno')} nell'archivio ma senza posto.` : ''}`, 'Elimina', true)){
-        db.cards.forEach(c => { if(c.loc.s === s.id) c.loc = {s:null, p:null, sl:null}; });
+        db.cards.forEach(c => { if(c.loc.s === s.id){ c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); } });
         db.storages = db.storages.filter(x => x.id !== s.id); if(ui.store.id === s.id) ui.store.id = null; if(ui.f.loc === s.id) ui.f.loc = '';
         ui.plan = null; closeModal(); save(); render(); toast('Contenitore eliminato', 'ok'); }
       break; }
@@ -5225,7 +5289,7 @@ document.addEventListener('click', async e => {
       if(r.full){ toast(`Questa tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); break; }
       closeModal(); save(); render(); toast(r.rest ? `${r.placed} copie di “${c.name}” → ${locText(c.loc)}. Le altre ${r.rest.qty} restano da sistemare.` : `“${c.name}” → ${locText(c.loc)}`, 'ok', r.rest ? 5500 : 3000); break; }
     /* riordino */
-    case 'plan': ui.done.clear(); ui.plan = computePlan(el.dataset.m); save(); render(); setTimeout(() => { const p = $('#planBox') || $('#planErr'); if(p) p.scrollIntoView({behavior:'smooth', block:'start'}); }, 30); break;
+    case 'plan': ui.done.clear(); ui.plan = computePlan(el.dataset.m); save(true); render(); setTimeout(() => { const p = $('#planBox') || $('#planErr'); if(p) p.scrollIntoView({behavior:'smooth', block:'start'}); }, 30); break;
     case 'planClose': ui.plan = null; render(); break;
     case 'apply': if(await confirmBox('Aggiornare le posizioni nell\'archivio secondo il piano? Potrai annullare con “Annulla ultimo riordino”.', 'Applica')) applyPlan(); break;
     case 'undo': if(await confirmBox('Ripristinare le posizioni di prima dell\'ultimo riordino?', 'Ripristina')) undoPlan(); break;
@@ -5238,8 +5302,8 @@ document.addEventListener('click', async e => {
         if(!placed){ c.loc = {s:null, p:null, sl:null}; failed++; } }
       save(); render(); toast(failed ? `${moved} spostate, ${failed} senza posto (contenitori pieni).` : `Spostate ${plural(moved, 'carta', 'carte')} nel primo posto libero.`, failed ? 'warn' : 'ok', 4500); break; }
     /* dati */
-    case 'expJson': download(`dsr-archive-backup-${new Date().toISOString().slice(0, 10)}.json`, backupJson(), 'application/json'); break;
-    case 'expCsv': download(`dsr-archive-carte-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(), 'text/csv;charset=utf-8'); break;
+    case 'expJson': download(`dsr-archive-backup-${today()}.json`, backupJson(), 'application/json'); break;
+    case 'expCsv': download(`dsr-archive-carte-${today()}.csv`, toCsv(), 'text/csv;charset=utf-8'); break;
     case 'oldFetch': oldFetch(); break;
     case 'planGo': planGo(); break;
     case 'cmKind': { const w = topModal(); if(!w || !w._cm) break; w._cm.kind = el.dataset.k; $$('[data-act=cmKind]', w).forEach(b => b.classList.toggle('on', b === el)); cmDraw(); break; }
@@ -5276,7 +5340,7 @@ document.addEventListener('click', async e => {
     case 'gaPage': albumGo(+el.dataset.d); break;
     case 'gaAlbum': GA.a = +el.dataset.i; GA.page = 1; GA.hl = ''; albumRender(); break;
     case 'gaCard': albumCard(+el.dataset.p, +el.dataset.sl); break;
-    case 'gaGo': GA.a = +el.dataset.a; GA.page = +el.dataset.p; GA.hl = el.dataset.p + ':' + el.dataset.sl; GA.q = ''; albumRender(); const b = $('#gabinder'); if(b) b.scrollIntoView({block:'center', behavior:'smooth'}); break;
+    case 'gaGo': GA.a = +el.dataset.a; GA.page = +el.dataset.p; GA.hl = el.dataset.p + ':' + el.dataset.sl; GA.q = ''; albumRender(); { const b = $('#gabinder'); if(b) b.scrollIntoView({block:'center', behavior:'smooth'}); } break;
     case 'gQty': { const r = (G.rows || []).find(x => x.card_id === id); if(!r) break; G.want.set(id, Math.max(1, Math.min(r.qty, (G.want.get(id) || 1) + (+el.dataset.d)))); cartSave(); closeModal(); guestRender(); guestCart(); break; }
     case 'gRm': G.want.delete(id); cartSave(); closeModal(); guestRender(); guestCart(); break;
     case 'gClear': G.want.clear(); cartSave(); closeModal(); guestRender(); break;
@@ -5352,7 +5416,7 @@ document.addEventListener('click', async e => {
     case 'sbMode': sbLoginForm(el.dataset.m, true); break;
     case 'syncNow': if(sync.dirty) syncPush(); else syncPull(false); break;
     case 'snapBack': snapRestore(id); break;
-    case 'snapGet': { const x = ((await snapList()) || []).find(y => y.id === id), t = x && await snapRead(id); if(!t){ toast('Copia non più disponibile.', 'warn'); snapFill(); break; } download(`dsr-archive-copia-${new Date(x.at).toISOString().slice(0, 10)}.json`, t, 'application/json'); break; }
+    case 'snapGet': { const x = ((await snapList()) || []).find(y => y.id === id), t = x && await snapRead(id); if(!t){ toast('Copia non più disponibile.', 'warn'); snapFill(); break; } download(`dsr-archive-copia-${isoOf(x.at)}.json`, t, 'application/json'); break; }
     case 'checkView': checkView(); break;
     case 'checkDone': checkSave([]); closeAll(); render(); break;
     case 'sample': {
@@ -5376,7 +5440,7 @@ document.addEventListener('change', e => {
   if(t.id === 'gsort'){ G.sort = t.value; guestRender(); return; }
   if(t.matches('[data-rs]')){ ui.reg[t.dataset.rs] = t.value; render(); return; }
   if(t.matches('[data-rg]')){ const k = t.dataset.rg; ui.reg[k] = k === 'plat' ? t.value : +t.value; ui.reg.limit = 60; render(); return; }
-  if(t.id === 'x_order'){ sellOrderVis(); const w = topModal(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
+  if(t.id === 'x_order'){ const p = platByName($('#x_plat').value), w = topModal(); if(w && w._sell && !w._sell.shipManual) $('#x_shipOut').value = t.value ? '0' : inTxt(p ? p.ship : 0); sellOrderVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); sellHandVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_store'){ formLoc(); $('#f_page').value = ''; $('#f_slot').value = ''; return; }
   if(t.id === 'f_status'){ formLoc(); platVis(); wishVis(); return; }
@@ -5390,11 +5454,11 @@ document.addEventListener('change', e => {
   if(t.id === 'f_foil' || t.id === 'f_img'){ formPreview(); return; }
   if(t.id === 's_type'){ storeTypeSync(); return; }
   if(t.id === 'pgIn'){ ui.store.page = int(t.value, 1, 9999, 1); render(); return; }
-  if(t.matches('[data-o]')){ ui.org[t.dataset.o] = t.value; ui.plan = null; save(); render(); return; }
-  if(t.matches('[data-oc]')){ ui.org[t.dataset.oc] = t.checked; ui.plan = null; save(); render(); return; }
-  if(t.matches('[data-ot]')){ orgTargets(); const id = t.dataset.ot; ui.org.targets = t.checked ? Array.from(new Set([...ui.org.targets, id])) : ui.org.targets.filter(x => x !== id); ui.plan = null; save(); render(); return; }
-  if(t.matches('[data-ok]')){ ui.org.keys[+t.dataset.ok] = t.value; ui.plan = null; save(); render(); return; }
-  if(t.matches('[data-act-change="preset"]')){ const p = PRESETS[+t.value]; if(p){ ui.org.keys = p.keys.slice(); ui.plan = null; save(); render(); } return; }
+  if(t.matches('[data-o]')){ ui.org[t.dataset.o] = t.value; ui.plan = null; save(true); render(); return; }
+  if(t.matches('[data-oc]')){ ui.org[t.dataset.oc] = t.checked; ui.plan = null; save(true); render(); return; }
+  if(t.matches('[data-ot]')){ orgTargets(); const id = t.dataset.ot; ui.org.targets = t.checked ? Array.from(new Set([...ui.org.targets, id])) : ui.org.targets.filter(x => x !== id); ui.plan = null; save(true); render(); return; }
+  if(t.matches('[data-ok]')){ ui.org.keys[+t.dataset.ok] = t.value; ui.plan = null; save(true); render(); return; }
+  if(t.matches('[data-act-change="preset"]')){ const p = PRESETS[+t.value]; if(p){ ui.org.keys = p.keys.slice(); ui.plan = null; save(true); render(); } return; }
   if(t.matches('[data-done]')){ const id = t.dataset.done; t.checked ? ui.done.add(id) : ui.done.delete(id); const row = t.closest('.mv'); if(row) row.classList.toggle('done', t.checked); return; }
   if(t.id === 'file'){ const f = t.files && t.files[0]; if(!f) return; if(f.size > 60e6){ toast('File troppo grande.', 'bad'); return; } importFile(f, t.dataset.m || 'merge').catch(err => toast('Importazione non riuscita: ' + ((err && err.message) || 'errore'), 'bad', 6000)); return; }
 });
@@ -5405,13 +5469,13 @@ document.addEventListener('input', e => {
   if(t.id === 'buyQ' || t.id === 'setQ'){ clearTimeout(qTimer); qTimer = setTimeout(() => { ui[t.id] = t.value; keepFocus(render); }, 180); return; }
   if(t.id === 'lotsQ' || t.id === 'lotQ'){ clearTimeout(qTimer); qTimer = setTimeout(() => { if(t.id === 'lotsQ') ui.lotsQ = t.value; else ui.lotQ = t.value; const pos = t.selectionStart; render(); const n = $('#' + t.id); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(err){} } }, 200); return; }
   if(t.id === 'f_img' || t.id === 'f_name'){ formPreview(); return; }
-  if(t.id && t.id.startsWith('x_')){ const w = topModal(); if(t.id === 'x_fee' && w && w._sell) w._sell.feeManual = true; if((t.id === 'x_qty' || t.id === 'x_unit') && w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
+  if(t.id && t.id.startsWith('x_')){ const w = topModal(); if(t.id === 'x_fee' && w && w._sell) w._sell.feeManual = true; if(t.id === 'x_shipOut' && w && w._sell) w._sell.shipManual = true; if((t.id === 'x_qty' || t.id === 'x_unit') && w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'f_buy' || t.id === 'f_sell'){ sellHint(); return; }
   if(t.id === 'pl_pct' || t.id === 'pl_ship'){ planTot(); return; }
   if(t.id === 'gq'){ clearTimeout(qTimer); qTimer = setTimeout(() => { G.q = t.value; const pos = t.selectionStart; guestRender(); const n = $('#gq'); if(n){ n.focus(); try{ n.setSelectionRange(pos, pos); }catch(e){} } }, 200); return; }
   if(t.id === 'b_text'){ const r = bulkParse(t.value); $('#b_prev').innerHTML = r.length ? `Verranno aggiunte <b>${plural(r.length, 'voce', 'voci')}</b> (${r.reduce((a, x) => a + x.qty, 0)} copie)` + (r.some(x => !x.set) ? ' · <span class="dim">senza espansione l\'immagine non si cerca in automatico</span>' : '') : ''; return; }
   if(t.id === 'f_rfilter'){ const terms = t.value.toLowerCase().split(/\s+/).filter(Boolean); $$('#f_results .res').forEach(r => r.classList.toggle('hidden', !terms.every(x => r.dataset.hay.includes(x)))); return; }
-  if(t.id === 'unq'){ sellPickList(topModal()); return; }
+  if(t.id === 'unq'){ const w = topModal(); if(w && w._cands) sellPickList(w); else { const ws = fold(t.value).split(/\s+/).filter(Boolean); $$('#unlist [data-hay]').forEach(r => { const h = fold(r.dataset.hay); r.classList.toggle('hidden', !ws.every(x => h.includes(x))); }); } return; }
 });
 document.addEventListener('keydown', e => {
   if(e.key === 'Escape'){ if(modals.length){ const w = topModal(); if(!w._lock) closeModal(); else if(!$('input:focus,textarea:focus,select:focus', w)) closeModal(); } else if(ui.filtersOpen){ ui.filtersOpen = false; const f = $('#filters'); if(f) f.classList.remove('open'); } return; }
@@ -5476,10 +5540,9 @@ function navStart(){
   document.addEventListener('input', e => { const w = e.target.closest && e.target.closest('.mwrap'); if(w && e.target.type !== 'search') w._dirty = true; });
   new MutationObserver(navSoon).observe(document.body, {childList:true});   // finestre aperte o chiuse dopo un'attesa
 }
-window.addEventListener('storage', e => { if(e.key === KEY && !modals.length){ load(); render(); } });
 
 window.addEventListener('error', ev => { if(ev.target && ev.target.tagName === 'IMG') return; toast('Errore imprevisto: ' + (ev.message || '') + '. I dati salvati non sono stati toccati.', 'bad', 6000); });
-window.addEventListener('unhandledrejection', ev => { toast('Errore imprevisto: ' + ((ev.reason && ev.reason.message) || '') , 'bad', 6000); });
+window.addEventListener('unhandledrejection', ev => { const e = ev.reason, m = (e && e.message) || ''; toast(e && e.auth ? 'Accesso scaduto: accedi di nuovo da Backup.' : e && (e.name === 'AbortError' || /fetch|network/i.test(m)) ? 'Il server non risponde: controlla la connessione e riprova.' : 'Errore imprevisto: ' + m, 'bad', 6000); });
 /* ============ AVVIO ============ */
 if(GUEST_RE.test(location.hash)){
   guestBoot();
