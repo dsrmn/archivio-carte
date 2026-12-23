@@ -387,6 +387,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .btn{min-height:40px}
   .btn.sm{min-height:36px}
 }
+.snap{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}.snap:first-child{border-top:0}.snap>div:first-child{flex:1;min-width:0}
+.tact{margin-left:10px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:6px 4px}
 </style>
 </head>
 <body>
@@ -541,12 +543,15 @@ function fmtDate(t){ try{ return new Date(t).toLocaleDateString('it-IT', {day:'2
 function cmpStr(a, b){ a = a || ''; b = b || ''; if(!a && !b) return 0; if(!a) return 1; if(!b) return -1; return coll.compare(a, b); }
 function plural(n, s, p){ return n + ' ' + (n === 1 ? s : p); }
 
-function toast(msg, type='', ms=2600){
+function toast(msg, type='', ms=2600, act=null){
   const box = $('#toast'); while(box.children.length >= 2) box.firstElementChild.remove();
   const d = document.createElement('div'); d.className = type; d.textContent = msg;
+  if(act){ const b = document.createElement('button'); b.type = 'button'; b.className = 'tact'; b.textContent = act.label; b.addEventListener('click', ev => { ev.stopPropagation(); d.remove(); act.fn(); }); d.appendChild(b); }
   d.addEventListener('click', () => d.remove());
   box.appendChild(d); setTimeout(() => d.remove(), ms);
 }
+/* messaggio dopo una modifica appena salvata, con “Annulla” per tornare a com'era prima */
+function toastU(msg, type='ok', ms=7000){ const n = UNDO.n; toast(msg, type, ms, UNDO.raw ? {label:'Annulla', fn:() => undoLast(n)} : null); }
 
 /* ============ PERSISTENZA ============ */
 function normCard(c){
@@ -624,6 +629,7 @@ function normDb(d){
     out.settings = {sort: str(d.settings.sort, 30), mode: d.settings.mode === 'list' ? 'list' : 'grid', group: d.settings.group !== false, sale: normSaleSettings(d.settings.sale)};
     if(d.settings.org && typeof d.settings.org === 'object') out.settings.org = d.settings.org;
     // ordini CardTrader eliminati a mano: la sincronizzazione CardTrader non li registra di nuovo
+    if(Array.isArray(d.settings.log)) out.settings.log = d.settings.log.filter(x => typeof x === 'string').slice(-30);   // ultimi invii al cloud (vedi SENT)
     if(Array.isArray(d.settings.ctSkip)) out.settings.ctSkip = d.settings.ctSkip.map(x => str(x, 40)).filter(Boolean).slice(-500);
   }
   return out;
@@ -648,11 +654,43 @@ function applySettings(){
     if(Array.isArray(o.targets)) ui.org.targets = o.targets.filter(x => typeof x === 'string');
   }
 }
-function save(){ LOTBAL = null; saveLocal(); markDirty(); }
+/* bg = salvataggio automatico (immagini trovate da sole ecc.): non sostituisce l'ultima modifica annullabile */
+const UNDO = {raw:null, n:0};
+function save(bg){
+  LOTBAL = null;
+  let prev = null; if(storageOk) try{ prev = localStorage.getItem(KEY); }catch(e){}
+  if(bg !== true){ UNDO.raw = prev; UNDO.n++; }
+  if(SNAP.day && SNAP.day !== today()) snapDaily(prev);
+  saveLocal(); markDirty();
+}
+function undoLast(n){
+  if(!UNDO.raw || (n != null && n !== UNDO.n)){ toast('Questa modifica non si può più annullare: nel frattempo ne hai fatta un\'altra.', 'warn', 4500); return false; }
+  let old; try{ old = normDb(JSON.parse(UNDO.raw)); }catch(e){ toast('Annullamento non riuscito.', 'bad'); return false; }
+  old.settings.log = db.settings.log;
+  closeAll(); applyDb(old); ui.sel.clear(); ui.plan = null; save(); UNDO.raw = null;
+  if(ui.store.id && !storeById(ui.store.id)) ui.store.id = null;
+  render(); toast('Modifica annullata', 'ok'); return true;
+}
+/* mette i dati nuovi al posto dei vecchi tenendo gli stessi oggetti per le voci che restano: una finestra aperta continua a lavorare sulla carta giusta */
+const COLLS = ['cards', 'storages', 'sales', 'expenses', 'lots', 'orders'];
+function applyDb(next){
+  COLLS.forEach(k => {
+    const old = new Map(db[k].map(x => [x.id, x]));
+    db[k] = next[k].map(n => { const o = old.get(n.id); if(!o) return n; Object.keys(o).forEach(f => { if(!(f in n)) delete o[f]; }); return Object.assign(o, n); });
+  });
+  db.settings = next.settings; db.undo = next.undo || null; LOTBAL = null;
+}
+/* nel browser le carte si salvano senza i campi vuoti (normCard li rimette): circa un quarto di spazio in meno */
+function slimCard(c){
+  const o = {};
+  for(const k in c){ const v = c[k]; if(v === null || v === '' || v === false || v === undefined) continue; if(k === 'loc' && !(v && v.s)) continue; o[k] = v; }
+  return o;
+}
+const localJson = () => JSON.stringify({...db, cards: db.cards.map(slimCard)});
 function saveLocal(){
   db.settings.sort = ui.sort; db.settings.mode = ui.mode; db.settings.group = ui.group;
   const o = ui.org; db.settings.org = {game:o.game, coll:o.coll, sale:o.sale, unplaced:o.unplaced, others:o.others, newPage:o.newPage, keys:o.keys, targets:o.targets};
-  try{ localStorage.setItem(KEY, JSON.stringify(db)); storageOk = true; }
+  try{ localStorage.setItem(KEY, localJson()); storageOk = true; }
   catch(e){
     storageOk = false;
     if(!saveWarned){ saveWarned = true; toast('Il browser non permette di salvare qui: esporta un backup da “Backup” per non perdere i dati.', 'warn', 7000); }
@@ -811,7 +849,7 @@ function renderInner(){
   else if(ui.view === 'store') v.innerHTML = viewStore();
   else if(ui.view === 'org') v.innerHTML = viewOrg();
   else if(ui.view === 'sales') v.innerHTML = viewSales();
-  else if(ui.view === 'data') v.innerHTML = viewData();
+  else if(ui.view === 'data'){ v.innerHTML = viewData(); snapFill(); }
   ui.highlight = null;
 }
 function go(view){
@@ -839,6 +877,7 @@ function viewHome(){
   const max = Math.max(1, ...byGame.map(x => x.n));
   const recent = cs.slice().sort((a, b) => b.added - a.added).slice(0, 6);
   let alerts = '';
+  { const n = checkLoad().length; if(n) alerts += `<div class="alert warn">🔀 <div class="spacer"><b>${plural(n, 'voce da ricontrollare', 'voci da ricontrollare')}</b><div class="small mut">Cambiate su due dispositivi nello stesso momento.</div></div><button class="btn sm" data-act="checkView">Vedi</button></div>`; }
   if(unplaced) alerts += `<div class="alert warn">📦 <div class="spacer"><b>${plural(unplaced, 'carta senza posto', 'carte senza posto')}</b><div class="small mut">Assegnale a un raccoglitore o una scatola.</div></div><button class="btn sm" data-act="go" data-v="org">Sistema</button></div>`;
   if(conf) alerts += `<div class="alert bad">⚠️ <div class="spacer"><b>${plural(conf, 'tasca con più carte diverse', 'tasche con più carte diverse')}</b><div class="small mut">Un riordino risolve i conflitti.</div></div><button class="btn sm" data-act="go" data-v="org">Vedi</button></div>`;
   const ofN = overfull().length;
@@ -1583,7 +1622,7 @@ async function autoImage(id){
   const c = db.cards.find(x => x.id === id); if(!c || c.img) return;
   const f = await findImage(c);
   const cur = db.cards.find(x => x.id === id);
-  if(f && f.img && cur && !cur.img){ cur.img = f.img; if(f.ct) cur.ct = f.ct; if(f.cm) cur.cm = f.cm; save(); if(!modals.length) render(); }
+  if(f && f.img && cur && !cur.img){ cur.img = f.img; if(f.ct) cur.ct = f.ct; if(f.cm) cur.cm = f.cm; save(true); if(!modals.length) render(); }
 }
 async function findAllImages(){
   if(ui.imgJob) return;
@@ -1596,11 +1635,11 @@ async function findAllImages(){
   for(const c of list){
     const f = await findImage(c);
     if(f === null){ failed++; if(failed >= 3 && !found) break; }
-    else if(f && f.img){ const cur = db.cards.find(x => x.id === c.id); if(cur && !cur.img){ cur.img = f.img; if(f.ct) cur.ct = f.ct; if(f.cm) cur.cm = f.cm; found++; save(); } }
+    else if(f && f.img){ const cur = db.cards.find(x => x.id === c.id); if(cur && !cur.img){ cur.img = f.img; if(f.ct) cur.ct = f.ct; if(f.cm) cur.cm = f.cm; found++; save(true); } }
     else unsure++;
     await new Promise(r => setTimeout(r, sbSession ? 120 : 250));
   }
-  ui.imgJob = false; save(); if(!modals.length) render();
+  ui.imgJob = false; save(true); if(!modals.length) render();
   if(failed && !found) toast('Ricerca immagini non riuscita: connessione assente, accesso scaduto o bloccata dal browser.', 'warn', 6000);
   else toast(`Trovate ${found} immagini su ${list.length}.` + (unsure ? ` ${unsure} da scegliere a mano (espansione/rarità mancanti o ambigue): apri la carta → Modifica → Cerca online.` : ''), found ? 'ok' : 'warn', unsure ? 8000 : 3000);
 }
@@ -3203,11 +3242,242 @@ function salesCsv(prefix, plat){
   return '﻿' + [head, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n');
 }
 
+/* ============ COPIE AUTOMATICHE SU QUESTO DISPOSITIVO (IndexedDB) ============
+   Una copia al giorno (com'era l'archivio prima della prima modifica) e una prima delle operazioni che sostituiscono i dati.
+   Restano solo in questo browser. Se IndexedDB non è disponibile l'app funziona lo stesso, senza copie. */
+const SNAP = {day:'', daily:10, events:8};
+let idbP = null;
+function idbOpen(){
+  if(idbP) return idbP;
+  idbP = new Promise(res => {
+    try{
+      const q = indexedDB.open('dsrArchive', 1);
+      q.onupgradeneeded = () => { const d = q.result; d.createObjectStore('kv'); d.createObjectStore('snaps', {keyPath:'id'}); d.createObjectStore('snapData'); };
+      q.onsuccess = () => { const d = q.result; d.onversionchange = () => { d.close(); idbP = null; }; res(d); };
+      q.onerror = () => res(null);
+    }catch(e){ res(null); }
+    setTimeout(() => res(null), 4000);
+  });
+  return idbP;
+}
+/* esegue fn(transazione) e restituisce il risultato della richiesta, oppure undefined se non si può */
+async function idbRun(stores, mode, fn){
+  const d = await idbOpen(); if(!d) return undefined;
+  return new Promise(res => {
+    try{ const t = d.transaction(stores, mode), q = fn(t); t.oncomplete = () => res(q ? q.result : true); t.onerror = t.onabort = () => res(undefined); }
+    catch(e){ res(undefined); }
+  });
+}
+async function gzipText(txt){
+  if(typeof CompressionStream === 'undefined') return txt;
+  try{ return new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }catch(e){ return txt; }
+}
+function textHash(t){ let h = 5381; for(let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + ':' + h.toString(36); }
+async function snapList(){ const all = await idbRun(['snaps'], 'readonly', t => t.objectStore('snaps').getAll()); return all === undefined ? null : (all || []).filter(x => x.owner === sync.owner).sort((a, b) => b.at - a.at); }
+/* raw = testo JSON da conservare (se manca, l'archivio com'è adesso) */
+async function snapTake(why, raw, day){
+  const owner = sync.owner, txt = raw || localJson();
+  try{
+    const d = JSON.parse(txt), cards = Array.isArray(d.cards) ? d.cards : [], sales = Array.isArray(d.sales) ? d.sales : [];
+    if(!cards.length && !sales.length && !(d.lots || []).length) return false;
+    const list = await snapList(); if(!list) return false;
+    const hash = textHash(txt);
+    if(list[0] && list[0].hash === hash){   // identica all'ultima copia: basta aggiornarla
+      if(!day) await idbRun(['snaps'], 'readwrite', t => { t.objectStore('snaps').put({...list[0], at:Date.now(), why: why || list[0].why}); });
+      return true;
+    }
+    const at = Date.now(), id = owner + '|' + at.toString(36) + Math.random().toString(36).slice(2, 6), data = await gzipText(txt);
+    if(owner !== sync.owner) return false;   // account cambiato nel frattempo
+    const copies = cards.reduce((t, c) => t + (c.status === 'coll' || c.status === 'sale' ? +c.qty || 0 : 0), 0);
+    const ok = await idbRun(['snaps', 'snapData'], 'readwrite', t => { t.objectStore('snaps').put({id, owner, at, day: day || '', why: why || '', hash, cards: cards.length, copies, sales: sales.length, size: data.length}); t.objectStore('snapData').put(data, id); });
+    if(ok === undefined) return false;
+    const now = (await snapList()) || [], old = [...now.filter(x => x.day).slice(SNAP.daily), ...now.filter(x => !x.day).slice(SNAP.events)];
+    if(old.length) await snapDrop(old.map(x => x.id));
+    return true;
+  }catch(e){ return false; }
+}
+function snapDrop(ids){ return idbRun(['snaps', 'snapData'], 'readwrite', t => { ids.forEach(id => { t.objectStore('snaps').delete(id); t.objectStore('snapData').delete(id); }); }); }
+async function snapDaily(raw){
+  const d = today(); if(SNAP.day === d) return; SNAP.day = d;
+  const txt = raw || localJson(), list = await snapList();
+  if(list && !list.some(x => x.day === d)) await snapTake('', txt, d);
+}
+async function snapWipe(owner){ const all = await idbRun(['snaps'], 'readonly', t => t.objectStore('snaps').getAll()); const ids = (all || []).filter(x => x.owner === owner).map(x => x.id); if(ids.length) await snapDrop(ids); }
+async function snapReown(from, to){ const all = await idbRun(['snaps'], 'readonly', t => t.objectStore('snaps').getAll()); const l = (all || []).filter(x => x.owner === from); if(l.length) await idbRun(['snaps'], 'readwrite', t => { l.forEach(x => t.objectStore('snaps').put({...x, owner:to})); }); }
+async function snapRead(id){ const d = await idbRun(['snapData'], 'readonly', t => t.objectStore('snapData').get(id)); if(!d) return null; return typeof d === 'string' ? d : gunzipBytes(d); }
+const snapWhen = x => new Date(x.at).toLocaleString('it-IT', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+async function snapFill(){
+  const box = $('#snapBox'); if(!box) return;
+  const list = await snapList(); const b = $('#snapBox'); if(!b) return;
+  if(!list){ b.innerHTML = '<div class="small dim">Questo browser non permette di tenere copie (navigazione privata?). Usa “Backup completo” ogni tanto.</div>'; return; }
+  if(!list.length){ b.innerHTML = '<div class="small dim">Ancora nessuna copia: la prima si fa da sola, appena ci sono dati.</div>'; return; }
+  b.innerHTML = list.map(x => `<div class="snap"><div><b>${esc(snapWhen(x))}</b>${x.why ? ` <span class="chip">${esc(x.why)}</span>` : ''}<div class="small mut">${plural(x.cards, 'voce', 'voci')} · ${plural(x.copies, 'copia', 'copie')} · ${plural(x.sales, 'vendita', 'vendite')}</div></div><button class="btn sm ghost" data-act="snapGet" data-id="${esc(x.id)}" aria-label="Scarica la copia di ${esc(snapWhen(x))}">⬇</button><button class="btn sm" data-act="snapBack" data-id="${esc(x.id)}">Ripristina</button></div>`).join('');
+}
+async function snapRestore(id){
+  const x = ((await snapList()) || []).find(y => y.id === id), txt = x && await snapRead(id); if(!txt){ toast('Copia non più disponibile.', 'warn'); snapFill(); return; }
+  let d; try{ d = normDb(JSON.parse(txt)); }catch(e){ toast('Questa copia non si legge: provane un\'altra.', 'bad'); return; }
+  const cop = l => l.reduce((t, c) => t + (placeable(c) ? c.qty : 0), 0), diff = (a, b) => a === b ? 'uguale' : (b > a ? '+' : '−') + Math.abs(b - a);
+  const row = (n, a, b) => `<tr><td>${n}</td><td>${a}</td><td>${b}</td><td class="${a === b ? 'mut' : b > a ? 'pos' : 'neg'}">${diff(a, b)}</td></tr>`;
+  if(!(await confirmBox(`Riportare tutto l'archivio a <b>${esc(snapWhen(x))}</b>${sbSession ? ' (anche nel cloud e sugli altri dispositivi)' : ''}?<div class="tbl" style="margin:10px 0 6px"><table style="min-width:0"><tr><th></th><th>Adesso</th><th>Nella copia</th><th></th></tr>${row('Voci', db.cards.length, d.cards.length)}${row('Copie disponibili', cop(db.cards), cop(d.cards))}${row('Vendite', db.sales.length, d.sales.length)}${row('Lotti', db.lots.length, d.lots.length)}</table></div><div class="small mut">Prima faccio una copia di com'è adesso, così puoi tornare indietro.</div>`, 'Ripristina', true))) return;
+  await snapTake('Prima del ripristino'); d.settings.log = db.settings.log;
+  closeAll(); applyDb(d); applySettings(); ui.sel.clear(); ui.plan = null; ui.store.id = null; ui.org.targets = null;
+  save(); render(); toastU(`Archivio riportato a ${snapWhen(x)}`);
+}
+
+/* ============ UNIONE DELLE MODIFICHE FATTE SU DUE DISPOSITIVI ============
+   Si confrontano tre versioni: quella di partenza (l'ultima sincronizzata da qui), quella di questo dispositivo e quella del cloud.
+   Una voce cambiata da una parte sola si prende così com'è; se è cambiata da tutte e due si uniscono i singoli campi.
+   Le copie si sommano come movimenti: se da 5 ne vendi 1 qui e 1 di là, ne restano 3. */
+let SYNCBASE = null;   // {uid, v, s}: ultima versione uguale a quella del cloud
+function baseSet(v, s){ SYNCBASE = {uid:sync.uid, v, s}; if(sync.sentTok){ sync.sentTok = ''; syncSaveMeta(); } idbRun(['kv'], 'readwrite', t => { t.objectStore('kv').put(SYNCBASE, 'base'); }); }
+function baseClear(){ SYNCBASE = null; idbRun(['kv'], 'readwrite', t => { t.objectStore('kv').delete('base'); }); }
+async function baseGet(){
+  const good = b => b && b.uid === sync.uid && b.v === sync.version && typeof b.s === 'string';
+  if(!good(SYNCBASE)){ const b = await idbRun(['kv'], 'readonly', t => t.objectStore('kv').get('base')); if(good(b)) SYNCBASE = b; }
+  return good(SYNCBASE) ? SYNCBASE : null;
+}
+/* SENT: l'ultimo invio, con il suo codice. Se la risposta si perde (app chiusa subito dopo una modifica) ma il cloud l'aveva ricevuto,
+   il codice si ritrova in settings.log: la versione di partenza giusta è quella inviata, altrimenti le copie vendute conterebbero due volte. */
+let SENT = null;   // {tok, s}
+async function sentGet(log){
+  if(!sync.sentTok || !Array.isArray(log) || !log.includes(sync.sentTok)) return null;
+  if(!SENT || SENT.tok !== sync.sentTok){ const x = await idbRun(['kv'], 'readonly', t => t.objectStore('kv').get('sent')); SENT = x && x.tok === sync.sentTok ? x : null; }
+  return SENT;
+}
+/* il documento da inviare, con il suo codice */
+function sentNew(){
+  const tok = uid(), log = [...(db.settings.log || []), tok].slice(-30), p = cloudPayload();
+  SENT = {tok, s: JSON.stringify({...p, settings:{...p.settings, log}})}; sync.sentTok = tok; syncSaveMeta();
+  idbRun(['kv'], 'readwrite', t => { t.objectStore('kv').put(SENT, 'sent'); });
+  return {doc:SENT.s, log};
+}
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const byId = l => new Map((l || []).map(x => [x.id, x]));
+/* campo per campo: cambiato da una parte sola → quella; da tutte e due → la più recente */
+function mergeRec(b, l, r, newerL){
+  if(!b) return newerL ? {...l} : {...r};
+  const out = {...r};
+  new Set([...Object.keys(l), ...Object.keys(r)]).forEach(k => { if(!same(l[k], b[k]) && (same(r[k], b[k]) || newerL)) out[k] = l[k]; });
+  return out;
+}
+function mergeList(B, L, R, onBoth, onDel){
+  const mb = byId(B), ml = byId(L), mr = byId(R), out = [], gone = [];
+  const put = (id) => {
+    const b = mb.get(id), l = ml.get(id), r = mr.get(id);
+    if(l && r){ out.push(same(l, r) || (b && same(l, b)) ? r : b && same(r, b) ? l : onBoth(b, l, r)); return; }
+    const x = l || r;
+    if(!b){ out.push(x); return; }
+    const kept = same(x, b) ? null : onDel(b, x, !!l);
+    if(kept) out.push(kept); else gone.push(x);
+  };
+  (R || []).forEach(x => put(x.id)); (L || []).forEach(x => { if(!mr.has(x.id)) put(x.id); });
+  return {out, gone};
+}
+function mergeDb(B, L, R){
+  const out = emptyDb(), check = [], NOLOC = {s:null, p:null, sl:null}, short = [];
+  const note = (c, text) => check.push({id:c.id, name:c.name, text});
+  const av = c => c && placeable(c) ? c.qty : 0;
+  // la stessa vendita eliminata da tutte e due le parti ha rimesso le copie due volte
+  const twice = new Map(), sl = byId(L.sales), sr = byId(R.sales);
+  B.sales.forEach(x => { if(x.cardId && !sl.has(x.id) && !sr.has(x.id)) twice.set(x.cardId, (twice.get(x.cardId) || 0) + x.qty); });
+  const cards = mergeList(B.cards, L.cards, R.cards, (b, l, r) => {
+    const newerL = l.updated >= r.updated, m = mergeRec(b, l, r, newerL);
+    m.updated = Math.max(l.updated, r.updated);
+    if(!b) return m;
+    const ab = av(b), al = av(l), ar = av(r);
+    if(al !== ab && ar !== ab){
+      const tw = twice.get(b.id) || 0, extra = tw && al - ab >= tw && ar - ab >= tw ? tw : 0, n = al + ar - ab - extra;
+      if(n > 0){ m.qty = Math.min(9999, n); if(!placeable(m) || (!av(l) !== !av(r))){ const s = av(l) ? l : r; m.status = s.status; m.loc = s.loc; } }
+      else { m.status = 'sold'; m.loc = NOLOC; m.qty = Math.max(1, ab - al, al ? 0 : l.qty); if(n < 0) short.push({c:m, n:-n}); }
+      if(!extra && n >= 0) note(m, `copie cambiate su tutti e due i dispositivi (erano ${ab}: ${al} qui, ${ar} di là): ora ${n > 0 ? n : 'esaurita'}`);
+    } else if(al !== ab || ar !== ab){
+      const s = al !== ab ? l : r; m.qty = s.qty; m.status = s.status; if(!av(s)) m.loc = NOLOC; else if(!av(b)) m.loc = s.loc;
+    }
+    return m;
+  }, (b, x) => {
+    const n = av(x) - av(b);
+    if(n > 0){ note(x, `eliminata su un dispositivo, ma sull'altro avevi aggiunto copie: ne ho tenute ${n}`); return {...x, qty:n}; }
+    if(n < 0) short.push({c:x, n:-n}); return null;
+  });
+  out.cards = cards.out;
+  // copie mancanti: la voce è stata unita o divisa altrove, quindi le tolgo da una voce gemella
+  const kin = c => [grpKey(c), c.lang, c.cond, c.edition, c.foil ? 1 : 0].join('|'), inBase = byId(B.cards);
+  short.forEach(({c, n}) => {
+    const k = kin(c), tw = out.cards.filter(x => x.id !== c.id && placeable(x) && kin(x) === k).sort((a, b) => inBase.has(a.id) - inBase.has(b.id));
+    for(const x of tw){ if(!n) break; const q = Math.min(n, x.qty); n -= q; if(q === x.qty) out.cards.splice(out.cards.indexOf(x), 1); else { const i = out.cards.indexOf(x); out.cards[i] = {...x, qty:x.qty - q}; } }
+    if(n) note(c, `risultano ${plural(n, 'copia venduta', 'copie vendute')} in più di quelle che avevi: controlla le ultime vendite`);
+  });
+  const sales = mergeList(B.sales, L.sales, R.sales, (b, l, r) => mergeRec(b, l, r, true), (b, x) => { check.push({id:'', name:x.snap.name, text:'vendita eliminata su un dispositivo e modificata sull\'altro: l\'ho eliminata'}); return null; });
+  out.sales = sales.out;
+  const mc = byId(B.cards), ms = byId(B.sales);
+  const usedStore = new Set(out.cards.filter(c => c.loc.s && (!mc.has(c.id) || mc.get(c.id).loc.s !== c.loc.s)).map(c => c.loc.s));
+  const usedLot = new Set(out.cards.filter(c => c.lot && (!mc.has(c.id) || mc.get(c.id).lot !== c.lot)).map(c => c.lot));
+  const usedOrd = new Set(out.sales.filter(x => x.order && (!ms.has(x.id) || ms.get(x.id).order !== x.order)).map(x => x.order));
+  const simple = (k, used) => { const m = mergeList(B[k], L[k], R[k], (b, l, r) => mergeRec(b, l, r, true), (b, x) => k === 'orders' ? null : x); m.gone.forEach(x => { if(used && used.has(x.id)) m.out.push(x); }); out[k] = m.out; };
+  simple('storages', usedStore); simple('lots', usedLot); simple('orders', usedOrd); simple('expenses');
+  const S = new Set(out.storages.map(s => s.id)); out.cards = out.cards.map(c => c.loc.s && !S.has(c.loc.s) ? {...c, loc:NOLOC} : c);
+  // impostazioni: aspetto e ordinamenti di questo dispositivo; piattaforme e commissioni unite
+  const b = B.settings || {}, l = L.settings || {}, r = R.settings || {};
+  out.settings = {...l};
+  if(same(l.sale, b.sale) || !l.sale) out.settings.sale = r.sale; else if(!same(r.sale, b.sale) && r.sale){
+    const bs = b.sale || {}, m = mergeRec(b.sale ? bs : null, l.sale, r.sale, true);
+    m.platforms = mergeList(bs.platforms, l.sale.platforms, r.sale.platforms, (x, y, z) => mergeRec(x, y, z, true), (x, y) => y).out;
+    out.settings.sale = m;
+  }
+  const skip = [...new Set([...(r.ctSkip || []), ...(l.ctSkip || [])])]; if(skip.length) out.settings.ctSkip = skip.slice(-500);
+  out.settings.log = [...new Set([...(l.log || []), ...(r.log || [])])].slice(-30);
+  out.undo = L.undo || null;
+  return {db: normDb(out), check};
+}
+/* quante voci sono diverse fra due versioni */
+function changedCount(a, b){ let n = 0; COLLS.forEach(k => { const x = byId(a[k]), y = byId(b[k]); y.forEach((v, id) => { if(!x.has(id) || !same(x.get(id), v)) n++; }); x.forEach((v, id) => { if(!y.has(id)) n++; }); }); return n; }
+async function mergeRemote(base, remote, v, raw){
+  const mine = JSON.stringify({...cloudPayload(), undo:db.undo});
+  const B = normDb(JSON.parse(base.s)), L = normDb(JSON.parse(mine)), here = changedCount(B, L), there = changedCount(B, remote);
+  if(!here && same(B.settings.sale, L.settings.sale)){ adoptRemote(remote, v, raw); return; }   // qui non c'era niente di nuovo
+  if(!there && same(B.settings.sale, remote.settings.sale)){ sync.version = v; baseSet(v, raw); syncSaveMeta(); await syncPush(); return; }   // il cloud ha solo quello che avevo già inviato
+  const m = mergeDb(B, L, remote);
+  snapTake('Prima di unire: questo dispositivo', mine).then(() => snapTake('Prima di unire: cloud', raw));
+  fixEditionMix(m.db); applyDb(m.db); if(!db.settings.sale) db.settings.sale = defaultSaleSettings();
+  applySettings(); UNDO.raw = null; sync.version = v; sync.dirty = true; sync.gen++; syncSaveMeta(); baseSet(v, raw); saveLocal();
+  if(m.check.length) checkSave([...checkLoad(), ...m.check].slice(-60));
+  ui.plan = null; if(ui.store.id && !storeById(ui.store.id)) ui.store.id = null;
+  if(!modals.length) render();
+  toast(`Ho unito le modifiche: ${here} da questo dispositivo e ${there} dall'altro.${m.check.length ? ` ${plural(m.check.length, 'voce da ricontrollare', 'voci da ricontrollare')}: le trovi nella Home.` : ''}`, m.check.length ? 'warn' : 'ok', 7000);
+  await syncPush();
+}
+const CHECK_KEY = 'dsrArchive.check';
+function checkLoad(){ try{ const l = JSON.parse(localStorage.getItem(CHECK_KEY) || '[]'); return Array.isArray(l) ? l : []; }catch(e){ return []; } }
+function checkSave(l){ try{ if(l.length) localStorage.setItem(CHECK_KEY, JSON.stringify(l)); else localStorage.removeItem(CHECK_KEY); }catch(e){} }
+function checkView(){
+  const l = checkLoad(); if(!l.length) return;
+  openModal(`<div class="mh"><h2>Da ricontrollare dopo l'unione</h2><button class="x" data-act="close">×</button></div><div class="mb stack"><div class="small mut">Queste voci erano state cambiate su due dispositivi nello stesso momento. Ho tenuto tutto quello che potevo: dai un'occhiata che i numeri tornino.</div>${l.map(x => `<div class="snap"><div><b>${esc(x.name)}</b><div class="small mut">${esc(x.text)}</div></div>${x.id && db.cards.some(c => c.id === x.id) ? `<button class="btn sm" data-act="card" data-id="${esc(x.id)}">Apri</button>` : ''}</div>`).join('')}</div><div class="mf"><button class="btn pri" data-act="checkDone">Fatto, togli l'avviso</button></div>`, {wide:true});
+}
+
+/* ============ SALVATAGGIO LEGGERO: solo le voci cambiate (funzione SQL archivio_patch, se c'è) ============ */
+let LIGHT = null;   // null = non ancora provato, false = il cloud non ce l'ha
+function docDiff(a, b){
+  const p = {}; let n = 0;
+  COLLS.forEach(k => { const x = byId(a[k]), y = byId(b[k]), up = [], del = []; y.forEach((v, id) => { if(!x.has(id) || !same(x.get(id), v)) up.push(v); }); x.forEach((v, id) => { if(!y.has(id)) del.push(id); }); if(up.length || del.length){ p[k] = {up, del, n:y.size}; n += up.length + del.length; } });
+  if(!same(a.settings, b.settings)) p.settings = b.settings;
+  return {p, n};
+}
+async function pushLight(doc){
+  if(LIGHT === false) return 0;
+  const base = await baseGet(); if(!base) return 0;
+  const d = docDiff(JSON.parse(base.s), JSON.parse(doc)), body = JSON.stringify({p_version:sync.version, p_patch:d.p});
+  if(body.length > doc.length / 3) return 0;
+  let r; try{ r = await sbRest('rpc/archivio_patch', {method:'POST', body, ...(body.length < 60000 ? {keepalive:true} : {})}); }catch(e){ if(e.auth) throw e; return 0; }
+  if(r.status === 404){ LIGHT = false; return 0; }
+  if(!r.ok || !r.data || !r.data.ok) return 0;   // conflitto o errore: ci pensa il salvataggio completo
+  LIGHT = true; return +r.data.version || 0;
+}
+
 /* ============ SINCRONIZZAZIONE (Supabase, tabella "archivio") ============ */
 const SYNC_META = 'dsrArchive.syncMeta';
 const sync = {status:'off', msg:'', version:0, dirty:false, uid:'', owner:'', ownerEmail:'', hasOld:false, gen:0, timer:null, busy:false, offered:false, errToast:0};
-function syncLoadMeta(){ try{ const m = JSON.parse(localStorage.getItem(SYNC_META) || 'null'); if(m){ sync.version = +m.version || 0; sync.dirty = !!m.dirty; sync.uid = m.uid || ''; sync.owner = m.owner || m.uid || ''; sync.ownerEmail = m.ownerEmail || ''; } }catch(e){} }
-function syncSaveMeta(){ try{ localStorage.setItem(SYNC_META, JSON.stringify({version:sync.version, dirty:sync.dirty, uid:sync.uid, owner:sync.owner, ownerEmail:sync.ownerEmail})); }catch(e){} }
+function syncLoadMeta(){ try{ const m = JSON.parse(localStorage.getItem(SYNC_META) || 'null'); if(m){ sync.version = +m.version || 0; sync.dirty = !!m.dirty; sync.uid = m.uid || ''; sync.owner = m.owner || m.uid || ''; sync.ownerEmail = m.ownerEmail || ''; sync.sentTok = m.sentTok || ''; } }catch(e){} }
+function syncSaveMeta(){ try{ localStorage.setItem(SYNC_META, JSON.stringify({version:sync.version, dirty:sync.dirty, uid:sync.uid, owner:sync.owner, ownerEmail:sync.ownerEmail, sentTok:sync.sentTok || ''})); }catch(e){} }
 function jwtSub(tok){ try{ const p = String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(atob(p + '==='.slice((p.length + 3) % 4))).sub || ''; }catch(e){ return ''; } }
 const cloudPayload = () => ({v:2, cards:db.cards, storages:db.storages, sales:db.sales, expenses:db.expenses, lots:db.lots, orders:db.orders, settings:db.settings});
 const isEmptyData = d => !d.cards.length && !d.sales.length && !d.lots.length && !d.expenses.length && !(d.orders || []).length;
@@ -3254,7 +3524,7 @@ async function syncStart(){
     const v = await choiceBox(`Su questo dispositivo c'è un archivio non collegato a nessun account (${plural(db.cards.length, 'voce', 'voci')}, ${plural(db.sales.length, 'vendita', 'vendite')}). Cosa vuoi farne con l'account <b>${esc(email)}</b>?`,
       [{label:'Inizia da vuoto', val:'empty', cls:'danger'}, {label:'Caricalo in questo account', val:'keep', cls:'pri'}]);
     if(v === 'empty'){ backupDownload(''); clearLocalData(); }
-    else sync.dirty = true;
+    else { sync.dirty = true; await snapReown('', uid); }
   }
   if(sync.uid !== uid) sync.version = 0;
   sync.uid = uid; sync.owner = uid; sync.ownerEmail = email; syncSaveMeta();
@@ -3269,29 +3539,43 @@ async function syncPull(initial){
     if(!r.ok || !Array.isArray(r.data)) throw new Error('lettura non riuscita (HTTP ' + r.status + ')');
     if(!r.data.length){
       setSync('saving');
-      const ins = await sbRest('archivio?select=version', {method:'POST', headers:{Prefer:'return=representation'}, body: JSON.stringify({user_id:sync.uid, data:cloudPayload(), version:1, updated_at:new Date().toISOString()})});
+      const {doc, log} = sentNew(), gen = sync.gen;
+      const ins = await sbRest('archivio?select=version', {method:'POST', headers:{Prefer:'return=representation'}, body: `{"user_id":${JSON.stringify(sync.uid)},"data":${doc},"version":1,"updated_at":"${new Date().toISOString()}"}`});
       if(!ins.ok) throw new Error('creazione non riuscita (HTTP ' + ins.status + ')');
-      sync.version = 1; sync.dirty = false; syncSaveMeta(); setSync('ok');
+      sync.version = 1; sync.dirty = sync.gen !== gen; syncSaveMeta(); baseSet(1, doc); db.settings.log = log; setSync(sync.dirty ? 'pending' : 'ok'); if(sync.dirty){ clearTimeout(sync.timer); sync.timer = setTimeout(syncPush, 800); }
       sync.busy = false; if(initial) maybeOfferOld(); return;
     }
     const rv = +r.data[0].version || 0;
-    if(rv === sync.version){ sync.busy = false; if(sync.dirty){ await syncPush(); } else setSync('ok'); if(initial) maybeOfferOld(); return; }
+    if(rv === sync.version){
+      sync.busy = false;
+      if(sync.dirty) await syncPush(true);
+      else { if(!(await baseGet())) baseSet(rv, JSON.stringify(cloudPayload())); setSync('ok'); }
+      if(initial) maybeOfferOld(); return;
+    }
     const full = await sbRest(`archivio?select=version,data&user_id=eq.${sync.uid}`);
     if(!full.ok || !Array.isArray(full.data) || !full.data[0]) throw new Error('lettura non riuscita (HTTP ' + full.status + ')');
-    const remote = normDb(full.data[0].data || {}), remoteV = +full.data[0].version || 0;
+    const raw = JSON.stringify(full.data[0].data || {}), remote = normDb(full.data[0].data || {}), remoteV = +full.data[0].version || 0;
+    const base = await sentGet(remote.settings.log) || await baseGet();
     sync.busy = false;
-    if(isEmptyData(remote) && !isEmptyData(db)){ sync.version = remoteV; sync.dirty = true; syncSaveMeta(); await syncPush(); if(initial) maybeOfferOld(); return; }
+    if(isEmptyData(remote) && !isEmptyData(db)){ sync.version = remoteV; sync.dirty = true; syncSaveMeta(); baseSet(remoteV, raw); await syncPush(); if(initial) maybeOfferOld(); return; }
     if(sync.dirty && !isEmptyData(db)){
-      const v = await choiceBox(`Nel cloud c'è una versione dell'archivio salvata da un altro dispositivo (${plural(remote.cards.length, 'voce', 'voci')}, ${plural(remote.sales.length, 'vendita', 'vendite')}), ma anche qui ci sono modifiche non ancora salvate (${plural(db.cards.length, 'voce', 'voci')}, ${plural(db.sales.length, 'vendita', 'vendite')}). Quale versione vuoi tenere? L'altra verrà sostituita.`,
-        [{label:'Tieni questo dispositivo', val:'local', cls:'danger'}, {label:'Usa quella del cloud', val:'remote', cls:'pri'}]);
-      if(v === 'local'){ sync.version = remoteV; syncSaveMeta(); await syncPush(); return; }
-      if(v !== 'remote'){ setSync('error', 'Scegli quale versione tenere: tocca qui'); return; }
+      let from = base;
+      if(!from){   // manca la versione di partenza (primo accesso da qui, dati del browser cancellati…): scegli tu
+        const v = await choiceBox(`Nel cloud c'è una versione dell'archivio salvata da un altro dispositivo (${plural(remote.cards.length, 'voce', 'voci')}, ${plural(remote.sales.length, 'vendita', 'vendite')}), ma anche qui ci sono modifiche non ancora salvate (${plural(db.cards.length, 'voce', 'voci')}, ${plural(db.sales.length, 'vendita', 'vendite')}). Cosa faccio?<div class="small mut" style="margin-top:6px">“Unisci” tiene le voci di tutte e due; se una voce c'è in entrambe vale la più recente. Può far ricomparire voci eliminate di recente. La versione che non tieni resta comunque in “Backup → Copie automatiche”.</div>`,
+          [{label:'Tieni questo dispositivo', val:'local', cls:'danger'}, {label:'Usa quella del cloud', val:'remote'}, {label:'Unisci', val:'merge', cls:'pri'}]);
+        if(!v){ setSync('error', 'Scegli quale versione tenere: tocca qui'); return; }
+        if(v === 'local'){ snapTake('Versione del cloud sostituita', raw); sync.version = remoteV; syncSaveMeta(); baseSet(remoteV, raw); await syncPush(); return; }
+        if(v === 'remote') snapTake('Versione di questo dispositivo sostituita');
+        else from = {s:'{}'};
+      }
+      if(from){ await mergeRemote(from, remote, remoteV, raw); if(initial) maybeOfferOld(); return; }
     }
-    adoptRemote(remote, remoteV);
+    adoptRemote(remote, remoteV, raw);
     if(initial) maybeOfferOld();
   }catch(e){ sync.busy = false; handleSyncErr(e); }
 }
 function clearLocalData(){
+  snapWipe(sync.owner); baseClear(); UNDO.raw = null;
   db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
   ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0;
   if(!modals.length) render();
@@ -3308,8 +3592,8 @@ async function logoutFlow(){
   return true;
 }
 async function checkOld(){ try{ const r = await sbRest('cards?select=id&limit=1'); sync.hasOld = !!(r.ok && Array.isArray(r.data) && r.data.length); }catch(e){ sync.hasOld = false; } return sync.hasOld; }
-function adoptRemote(remote, v){
-  db = remote;
+function adoptRemote(remote, v, raw){
+  applyDb(remote); UNDO.raw = null; baseSet(v, raw || JSON.stringify(cloudPayload()));
   const fx = fixEditionMix(db);
   if(!db.settings.sale) db.settings.sale = defaultSaleSettings();
   applySettings();
@@ -3320,19 +3604,26 @@ function adoptRemote(remote, v){
   if(!modals.length) render();
   if(fx){ markDirty(); toast(`${plural(fx, 'copia tolta', 'copie tolte')} dall'album: prime edizioni e non prime erano nella stessa tasca. Sono in archivio senza posto: usa “📍 Riunisci”.`, 'warn', 8000); }
 }
-async function syncPush(){
+async function syncPush(checked){
   clearTimeout(sync.timer); sync.timer = null;
   if(!sbSession || !sync.uid) return;
   if(sync.busy){ sync.timer = setTimeout(syncPush, 1500); return; }
+  if(sync.sentTok && checked !== true){ await syncPull(false); return; }   // dell'ultimo invio non ho avuto risposta: prima guardo se è arrivato
   sync.busy = true; setSync('saving');
-  const gen = sync.gen;
+  const gen = sync.gen, {doc, log} = sentNew();
   try{
-    const r = await sbRest(`archivio?user_id=eq.${sync.uid}&version=eq.${sync.version}&select=version`, {method:'PATCH', headers:{Prefer:'return=representation'}, body: JSON.stringify({data:cloudPayload(), version:sync.version + 1, updated_at:new Date().toISOString()})});
+    const light = await pushLight(doc);   // solo le voci cambiate, se il cloud lo permette
+    if(light){
+      sync.busy = false; sync.version = light; sync.dirty = sync.gen !== gen; syncSaveMeta(); baseSet(light, doc); db.settings.log = log;
+      if(sync.dirty){ setSync('pending'); sync.timer = setTimeout(syncPush, 800); } else setSync('ok');
+      return;
+    }
+    const r = await sbRest(`archivio?user_id=eq.${sync.uid}&version=eq.${sync.version}&select=version`, {method:'PATCH', headers:{Prefer:'return=representation'}, body: `{"data":${doc},"version":${sync.version + 1},"updated_at":"${new Date().toISOString()}"}`});
     sync.busy = false;
     if(!r.ok) throw new Error('salvataggio non riuscito (HTTP ' + r.status + (r.data && r.data.message ? ' – ' + r.data.message : '') + ')');
     if(Array.isArray(r.data) && r.data.length){
       sync.version = +r.data[0].version || sync.version + 1;
-      sync.dirty = sync.gen !== gen; syncSaveMeta();
+      sync.dirty = sync.gen !== gen; syncSaveMeta(); baseSet(sync.version, doc); db.settings.log = log;
       if(sync.dirty){ setSync('pending'); sync.timer = setTimeout(syncPush, 800); } else setSync('ok');
       return;
     }
@@ -3347,8 +3638,20 @@ async function maybeOfferOld(){
   confirmBox('Il nuovo archivio nel cloud è vuoto. Vuoi importare adesso i dati dal vecchio DSR Archive (carte, vendite, lotti e spese)? Prima di caricarli ti mostro il controllo dei conti.', 'Importa').then(ok => { if(ok) oldFetch(); });
 }
 window.addEventListener('online', () => { if(sync.dirty) syncPush(); });
+/* l'app aperta in due schede: quella ferma prende le modifiche fatte nell'altra */
+let tabT = null;
+window.addEventListener('storage', e => {
+  if(e.key !== KEY && e.key !== SYNC_META) return;
+  clearTimeout(tabT); tabT = setTimeout(() => {
+    if(sync.dirty || sync.busy) return;
+    try{ const meta = JSON.parse(localStorage.getItem(SYNC_META) || '{}'), raw = localStorage.getItem(KEY); if(!raw || (meta && meta.dirty)) return;   // l'altra scheda sta ancora salvando: aspetto
+      const own = sync.owner; syncLoadMeta(); if(sync.owner !== own){ location.reload(); return; }
+      applyDb(normDb(JSON.parse(raw))); applySettings(); UNDO.raw = null; SYNCBASE = null; if(sync.uid) setSync(sync.dirty ? 'pending' : 'ok'); if(!modals.length) render(); }catch(err){}
+  }, 300);
+});
 document.addEventListener('visibilitychange', () => {
-  if(document.visibilityState !== 'visible' || !sbSession || !sync.uid) return;
+  if(!sbSession || !sync.uid) return;
+  if(document.visibilityState !== 'visible'){ if(sync.dirty && !sync.busy) syncPush(); return; }   // stai uscendo: salva subito, senza aspettare
   if(sync.dirty) syncPush(); else if(!modals.length) syncPull(false);
 });
 
@@ -3549,6 +3852,7 @@ async function oldApply(mode){
   const w = topModal(); const res = w && w._old; if(!res) return;
   if(mode === 'replace' && db.cards.length && !(await confirmBox(`Sostituire le ${plural(db.cards.length, 'voce attuale', 'voci attuali')} con i dati del vecchio archivio? Le impostazioni di vendita restano.`, 'Sostituisci', true))) return;
   const d = res.data;
+  if(mode === 'replace') await snapTake('Prima di importare un file');
   if(mode === 'replace'){ db.cards = d.cards; db.sales = d.sales; db.lots = d.lots; db.expenses = d.expenses; db.orders = d.orders; db.storages = []; db.undo = null; }
   else { db.cards.push(...d.cards); db.sales.push(...d.sales); const L = new Set(db.lots.map(l => l.id)); d.lots.forEach(l => { if(!L.has(l.id)) db.lots.push(l); }); db.expenses.push(...d.expenses); const O = new Set(db.orders.map(o => o.id)); d.orders.forEach(o => { if(!O.has(o.id)) db.orders.push(o); }); }
   if(w._after) w._after();
@@ -3895,12 +4199,16 @@ function cmGo(){
 const CSV_COLS = [['game','Gioco'],['name','Nome'],['set','Espansione'],['code','Numero'],['rarity','Rarità'],['lang','Lingua'],['cond','Condizione'],['edition','Edizione'],['foil','Foil'],['qty','Quantità'],['status','Stato'],['buy','Prezzo acquisto'],['sell','Prezzo vendita'],['store','Contenitore'],['page','Pagina'],['slot','Tasca'],['img','Immagine'],['notes','Note'],['ct','CardTrader ID'],['cm','Cardmarket ID'],['buyDate','Data acquisto'],['buySrc','Comprata da'],['plat','In vendita su']];
 function viewData(){
   let size = 0; try{ size = new Blob([JSON.stringify(db)]).size; }catch(e){}
-  return `<h1>Backup e dati</h1><div class="mut" style="margin-bottom:14px">${sbSession ? 'L\'archivio è salvato nel cloud e sincronizzato su tutti i tuoi dispositivi; ogni lunedì GitHub ne fa anche un backup cifrato. Puoi comunque esportarne una copia quando vuoi.' : 'Senza accesso i dati restano solo in questo browser: accedi per sincronizzarli, oppure esporta un backup ogni tanto.'}</div>
+  return `<h1>Backup e dati</h1><div class="mut" style="margin-bottom:14px">${sbSession ? 'L\'archivio è salvato nel cloud e sincronizzato su tutti i tuoi dispositivi. In più, ogni giorno questo dispositivo ne tiene da solo una copia, che puoi ripristinare da qui.' : 'Senza accesso i dati restano solo in questo browser: accedi per sincronizzarli, oppure esporta un backup ogni tanto.'}</div>
   <div class="grid2">
     <div class="panel stack"><h2>Esporta</h2>
       <div class="row"><button class="btn pri" data-act="expJson">⬇ Backup completo (JSON)</button><button class="btn" data-act="expCsv">⬇ Tabella carte (CSV per Excel)</button></div>
       <div class="row"><button class="btn sm" data-act="expAllSales">⬇ Registro vendite completo (CSV)</button><button class="btn sm ghost" data-act="showJson">Mostra il backup come testo da copiare</button></div>
       <div class="small mut">${plural(db.cards.length, 'voce', 'voci')} · ${plural(db.storages.length, 'contenitore', 'contenitori')} · ${plural(db.sales.length, 'vendita', 'vendite')} · ${(size / 1024).toFixed(1)} KB · salvataggio nel browser: ${storageOk ? '<b style="color:var(--ok)">attivo</b>' : '<b style="color:var(--warn)">non disponibile</b>'}</div>
+    </div>
+    <div class="panel stack"><h2>Copie automatiche</h2>
+      <div class="small mut">Una al giorno, com'era l'archivio prima delle modifiche di quel giorno, più una prima di ogni operazione che sostituisce i dati. Restano solo in questo browser.</div>
+      <div id="snapBox"><div class="small dim">Carico…</div></div>
     </div>
     <div class="panel stack"><h2>Importa</h2>
       <div class="small mut">Riconosco da solo: backup JSON di questo archivio, <b>backup cifrati settimanali</b> (file <span class="mono">.enc</span> dal ramo <a href="https://github.com/dsrmn/archivio-carte/tree/backup" target="_blank" rel="noopener">backup</a>, serve la password), <b>file Excel</b> (anche il tuo tracker con fogli per gioco e foglio Lotti), <b>CSV di Cardmarket</b> (ArticlesFromShipment…), <b>CSV degli ordini CardTrader</b> e i CSV esportati da qui.</div>
@@ -4003,6 +4311,7 @@ async function importData(text, mode){
   if(!inc.cards.length && !inc.storages.length && !inc.sales.length && !inc.expenses.length && !inc.lots.length && !inc.orders.length){ toast('Nessuna carta trovata nel file.', 'warn'); return; }
   if(mode === 'replace'){
     if(!(await confirmBox(`Sostituire tutti i dati attuali (${plural(db.cards.length, 'voce', 'voci')}) con quelli del file (${plural(inc.cards.length, 'voce', 'voci')})? Consiglio: esporta prima un backup.`, 'Sostituisci', true))) return;
+    await snapTake('Prima di importare un file');
     db.cards = inc.cards; db.storages = inc.storages; db.sales = inc.sales; db.expenses = inc.expenses; db.lots = inc.lots; db.orders = inc.orders; db.undo = null;
     if(data.settings && data.settings.sale) db.settings.sale = inc.settings.sale;
   } else {
@@ -4278,10 +4587,14 @@ document.addEventListener('click', async e => {
     case 'sbSignupOpen': e.preventDefault(); sbLoginForm('up'); break;
     case 'sbMode': sbLoginForm(el.dataset.m, true); break;
     case 'syncNow': if(sync.dirty) syncPush(); else syncPull(false); break;
+    case 'snapBack': snapRestore(id); break;
+    case 'snapGet': { const x = ((await snapList()) || []).find(y => y.id === id), t = x && await snapRead(id); if(!t){ toast('Copia non più disponibile.', 'warn'); snapFill(); break; } download(`dsr-archive-copia-${new Date(x.at).toISOString().slice(0, 10)}.json`, t, 'application/json'); break; }
+    case 'checkView': checkView(); break;
+    case 'checkDone': checkSave([]); closeAll(); render(); break;
     case 'sample': {
       if(db.cards.length && !(await confirmBox('Aggiungere i dati di esempio a quelli che hai già?', 'Aggiungi'))) break;
       const s = sampleData(); db.storages.push(...s.storages); db.cards.push(...s.cards); db.sales.push(...s.sales); db.expenses.push(...s.expenses); db.orders.push(...s.orders); ui.org.targets = null; save(); render(); toast('Dati di esempio caricati', 'ok'); break; }
-    case 'wipe': if(await confirmBox('Cancellare <b>tutte</b> le carte, i contenitori, le vendite e le spese' + (sbSession ? ', <b>anche nel cloud</b> e quindi su tutti i dispositivi' : '') + '? Non si può annullare (a meno che tu non abbia un backup). Le impostazioni di vendita restano.', 'Cancella tutto', true)){ const keepSale = SS(); db = emptyDb(); db.settings.sale = keepSale; ui.plan = null; ui.org.targets = null; ui.store.id = null; ui.sel.clear(); save(); render(); toast('Archivio svuotato', 'ok'); } break;
+    case 'wipe': if(await confirmBox('Cancellare <b>tutte</b> le carte, i contenitori, le vendite e le spese' + (sbSession ? ', <b>anche nel cloud</b> e quindi su tutti i dispositivi' : '') + '? Prima ne tengo una copia in “Copie automatiche” su questo dispositivo. Le impostazioni di vendita restano.', 'Cancella tutto', true)){ if(!(await snapTake('Prima di cancellare tutto')) && db.cards.length) backupDownload(sync.ownerEmail); const keepSale = SS(), keepLog = db.settings.log; db = emptyDb(); if(keepLog) db.settings.log = keepLog; db.settings.sale = keepSale; ui.plan = null; ui.org.targets = null; ui.store.id = null; ui.sel.clear(); save(); render(); toast('Archivio svuotato', 'ok'); } break;
   }
 });
 function focusLater(fn){ setTimeout(() => { const a = document.activeElement; if(a && a !== document.body && a.matches('input,select,textarea')) return; fn(); }, 40); }
@@ -4390,6 +4703,7 @@ if(GUEST_RE.test(location.hash)){
 sbLoad();
 syncLoadMeta();
 load();
+setTimeout(() => snapDaily(), 2500);
 render();
 navStart();
 renderSyncBadge();

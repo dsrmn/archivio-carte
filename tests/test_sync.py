@@ -57,11 +57,8 @@ with sync_playwright() as p:
     A.evaluate("db.cards[3].notes='dal pc'; save()")
     A.wait_for_function("sync.status==='ok' && !sync.dirty", timeout=10000)
     B.evaluate("syncPush(); 0")
-    B.wait_for_selector('[data-c]', timeout=10000)
-    check('altro dispositivo' in B.inner_text('.mwrap'), 'B: conflict question shown')
-    B.click('[data-c="2"]')  # usa cloud
-    B.wait_for_function("sync.status==='ok' && !sync.dirty", timeout=10000)
-    check(B.evaluate("db.cards[3].notes") == 'dal pc', 'B: took cloud version')
+    B.wait_for_function("db.cards[3].notes==='dal pc' && sync.status==='ok' && !sync.dirty", timeout=10000)
+    check(B.evaluate("db.cards[2].notes") == 'dal telefono' and cloud.row['data']['cards'][2]['notes'] == 'dal telefono', 'B: both edits kept (merge, no question)')
     # reload keeps sync state
     B.wait_for_function('!NAV.busy && NAV.d === navDepth()'); B.reload(); B.wait_for_function("sync.status==='ok'", timeout=10000)
     check(B.evaluate("db.cards.length") == 17, 'B: data after reload')

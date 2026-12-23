@@ -50,7 +50,8 @@ def route(r):
     return r.fulfill(status=200, content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#345"/></svg>')
 
 def ls(page):
-    return json.loads(page.evaluate("localStorage.getItem('dsrArchive.v2')") or 'null')
+    # nel browser le carte sono salvate senza i campi vuoti: normDb li rimette
+    return json.loads(page.evaluate("localStorage.getItem('dsrArchive.v2') ? JSON.stringify(normDb(JSON.parse(localStorage.getItem('dsrArchive.v2')))) : 'null'"))
 
 def run(viewport, tag):
     with sync_playwright() as p:
@@ -300,7 +301,7 @@ def run(viewport, tag):
         js = page.input_value('#txtOut')
         page.click('.mh [data-act=close]')
         snapshot = ls(page)
-        page.click('[data-act=wipe]'); page.click('[data-r="1"]')
+        page.click('[data-act=wipe]'); page.click('[data-r="1"]'); page.wait_for_function('db.cards.length===0')
         check(len(ls(page)['cards']) == 0, f'{tag}: wipe')
         page.click('[data-act=pasteJson]')
         page.fill('#pasteIn', js)
