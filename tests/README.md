@@ -11,6 +11,7 @@
 - `test_sync.py` – sincronizzazione tra due dispositivi con un Supabase simulato (anche conflitti e offline)
 - `test_import_old.py` – importazione dal vecchio archivio (dati inventati, con controllo dei conti)
 - `test_vetrina.py` – vetrina pubblica (carrello e richiesta), link e richieste lato proprietario, pannello CardTrader
+- `vetrina_richiesta_test.ts` – funzione Supabase `vetrina-richiesta` (richiesta dal carrello della vetrina) con Telegram e supabase-js finti: richieste non valide, copie limitate, avviso Telegram anche con 50 carte dai nomi lunghi, limite di 10 richieste l'ora (con Deno, scaricato da npx)
 - `ct_archivio_logic_test.ts` – logica della funzione Supabase `ct-archivio` (collegamento inserzioni, ordini, annullamenti, niente doppioni se la stessa vendita arriva due volte)
 - `test_stats.py` – Statistiche (tempi di vendita, margini, espansioni, piattaforme, lotti) e Giacenze (carte ferme, filtri, stima)
 - `test_files.py` – backup cifrati del workflow settimanale, Excel (tracker), CSV di Cardmarket (acquisto e vendita) e degli ordini CardTrader, ordini e spedizioni

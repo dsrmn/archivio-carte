@@ -12,6 +12,11 @@ if shutil.which('npx'):
     ok = t.returncode == 0 and 'FAILS 0' in t.stdout
     print(f"{'OK  ' if ok else 'KO  '} ct_archivio_logic_test.ts")
     if not ok: bad.append('ct_archivio_logic_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
+    # funzione Supabase vetrina-richiesta (Deno, con Telegram e supabase-js finti)
+    t = subprocess.run(['npx', '--yes', 'deno', 'run', '--allow-env', '--allow-read', '--import-map', os.path.join(HERE, 'deno', 'import_map.json'), os.path.join(HERE, 'vetrina_richiesta_test.ts')], capture_output=True, text=True, timeout=600)
+    ok = t.returncode == 0 and ' 0 falliti' in t.stdout
+    print(f"{'OK  ' if ok else 'KO  '} vetrina_richiesta_test.ts")
+    if not ok: bad.append('vetrina_richiesta_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
 for s in SUITES:
     t0 = time.time()
     r = subprocess.run([sys.executable, os.path.join(HERE, s)], capture_output=True, text=True, timeout=900)
