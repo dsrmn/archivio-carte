@@ -15,9 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Recupera i file del giro precedente
+        # se un gioco non si scarica, lo script tiene il suo file di ieri invece di cancellarlo dal ramo cm-data
+        run: |
+          mkdir -p out
+          if git fetch -q --depth 1 origin cm-data; then git archive FETCH_HEAD | tar -x -C out; else echo "Ramo cm-data non trovato: si parte da zero"; fi
       - name: Scarica catalogo e prezzi
-        run: python3 scripts/cardmarket_prezzi.py out
+        id: scarica
+        # 0 = tutto scaricato, 3 = qualche gioco non scaricato (tenuto il file di ieri), altro = niente da pubblicare
+        run: |
+          set +e
+          python3 scripts/cardmarket_prezzi.py out
+          echo "esito=$?" >> "$GITHUB_OUTPUT"
       - name: Pubblica nel ramo cm-data
+        if: steps.scarica.outputs.esito == '0' || steps.scarica.outputs.esito == '3'
         run: |
           cd out
           git init -q
@@ -25,3 +36,8 @@ jobs:
           git add .
           git -c user.name="DSR Archive bot" -c user.email="actions@github.com" commit -qm "Prezzi Cardmarket $(date -u +%F)"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" cm-data
+      - name: Segnala i giochi non scaricati
+        if: steps.scarica.outputs.esito != '0'
+        run: |
+          echo "::error::Catalogo Cardmarket non scaricato per almeno un gioco (esito ${{ steps.scarica.outputs.esito }}): vedi il passo 'Scarica catalogo e prezzi'. Nel ramo cm-data restano i file del giro precedente."
+          exit 1

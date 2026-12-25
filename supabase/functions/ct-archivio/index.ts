@@ -38,7 +38,10 @@ Deno.serve(async (req) => {
         const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(140_000) });
         if (r.status === 429) { await sleep(1500 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`CardTrader ${path.split("?")[0]}: ${r.status}`);
-        const j = await r.json(); return Array.isArray(j) ? j : j.array ?? j.orders ?? j.products ?? j;
+        const j = await r.json(), list = Array.isArray(j) ? j : j?.array ?? j?.orders ?? j?.products;
+        // una risposta senza elenco (es. un messaggio di errore con stato 200) non deve finire nei conti come "nessun ordine"
+        if (!Array.isArray(list)) throw new Error(`CardTrader ${path.split("?")[0]}: risposta inattesa (nessun elenco)`);
+        return list;
       }
       throw new Error("CardTrader: troppe richieste, riprova tra poco");
     };

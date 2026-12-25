@@ -13,9 +13,11 @@
 - `test_vetrina.py` – vetrina pubblica (carrello e richiesta), link e richieste lato proprietario, pannello CardTrader
 - `vetrina_richiesta_test.ts` – funzione Supabase `vetrina-richiesta` (richiesta dal carrello della vetrina) con Telegram e supabase-js finti: richieste non valide, copie limitate, avviso Telegram anche con 50 carte dai nomi lunghi, limite di 10 richieste l'ora (con Deno, scaricato da npx)
 - `ct_archivio_logic_test.ts` – logica della funzione Supabase `ct-archivio` (collegamento inserzioni, ordini, annullamenti, niente doppioni se la stessa vendita arriva due volte)
+- `ct_archivio_index_test.ts` – parte di rete della funzione `ct-archivio` con CardTrader finto: se CardTrader risponde senza un elenco (messaggio di errore, risposta vuota) la funzione dà un errore chiaro invece di un errore tecnico o di un falso “0 ordini” (con Deno)
 - `test_stats.py` – Statistiche (tempi di vendita, margini, espansioni, piattaforme, lotti) e Giacenze (carte ferme, filtri, stima)
 - `test_files.py` – backup cifrati del workflow settimanale, Excel (tracker), CSV di Cardmarket (acquisto e vendita) e degli ordini CardTrader, ordini e spedizioni
 
+- `test_cm_script.py` – script dei prezzi Cardmarket (`scripts/cardmarket_prezzi.py`) senza internet: se un gioco non si scarica resta il file del giro precedente e il workflow diventa rosso; se non si scarica niente non si pubblica niente
 - `test_multi.py` – vendita di più carte insieme (prezzo di gruppo diviso al centesimo), prezzi in blocco con annulla, tasto Indietro
 
 `fixtures/` contiene i file di prova (estratto del catalogo Cardmarket, un ordine Cardmarket e uno CardTrader, un tracker Excel); `xlsx.full.min.js` è la libreria Excel (SheetJS, licenza Apache 2.0) usata dai test al posto di quella scaricata da internet.
