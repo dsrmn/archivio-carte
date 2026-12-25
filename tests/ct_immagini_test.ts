@@ -1,4 +1,5 @@
-import { st } from "./ct_mock.ts";
+// Test della funzione Supabase ct-immagini, con CardTrader e supabase-js finti.
+// Si lancia con: npx --yes deno run --allow-env --allow-read --import-map tests/deno/import_map.json tests/ct_immagini_test.ts
 const calls: string[] = []; let flaky = 0;
 globalThis.fetch = (async (u: string) => { calls.push(u); const p = new URL(u).pathname + new URL(u).search;
   const J = (x: unknown) => new Response(JSON.stringify(x));
@@ -24,7 +25,7 @@ globalThis.fetch = (async (u: string) => { calls.push(u); const p = new URL(u).p
   return new Response("no", { status: 404 }); }) as any;
 let h: any; (Deno as any).serve = (f: any) => { h = f; };
 Deno.env.set("SUPABASE_URL", "http://x"); Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "k"); Deno.env.set("CARDTRADER_TOKEN", "CT");
-await import("/home/claude/archivio-carte/supabase/functions/ct-immagini/index.ts");
+await import("../supabase/functions/ct-immagini/index.ts");
 
 const call = async (body: unknown, jwt = "JWT") => { const r = await h(new Request("http://x", { method: "POST", headers: { Authorization: "Bearer " + jwt }, body: JSON.stringify(body) })); return { status: r.status, j: await r.json() }; };
 let ok = 0, ko = 0; const chk = (n: string, c: boolean, x?: unknown) => { if (c) { ok++; console.log("✔ " + n); } else { ko++; console.log("✘ " + n, JSON.stringify(x)?.slice(0, 300)); } };
@@ -42,3 +43,4 @@ chk("immagini: codici Cardmarket per collegare i prodotti", r.j.cards.some((c: a
 r = await call({ game: "Yu-Gi-Oh!", list: true });
 chk("elenco sigle delle espansioni", r.status === 200 && r.j.expansions.some((e: any) => e.name === "Crimson Crisis" && e.code === "CRMS"), r);
 console.log(`${ok} ok, ${ko} falliti`);
+if (ko) Deno.exit(1);

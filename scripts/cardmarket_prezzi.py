@@ -227,9 +227,20 @@ def add_rarities(gid, rows, exp, ygo, pkm):
     return found
 
 
+def old_summary():
+    """riepilogo del giro precedente (index.json già presente in OUT, copiato dal ramo cm-data dal workflow)"""
+    try:
+        with open(os.path.join(OUT, "index.json"), encoding="utf-8") as f:
+            return json.load(f).get("summary") or {}
+    except Exception:
+        return {}
+
+
 def main():
+    """Codice di uscita: 0 tutto scaricato; 3 qualche gioco non scaricato (tenuto il file del giro precedente,
+    se c'era); 1 nessun gioco scaricato (non va pubblicato niente)."""
     os.makedirs(OUT, exist_ok=True)
-    summary = {}
+    summary, old, failed = {}, old_summary(), []
     ygo, pkm = ygo_sets(), pkm_sets()
     for gid, gname in GAMES.items():
         try:
@@ -237,6 +248,12 @@ def main():
             prices = get(f"{BASE}/priceGuide/price_guide_{gid}.json")
         except Exception as e:
             print(f"[{gname}] ERRORE download: {e}")
+            failed.append(gname)
+            # niente file nuovo: si tiene quello del giro precedente, così l'app non perde il catalogo di questo gioco
+            if os.path.exists(os.path.join(OUT, f"cm_{gid}.json")):
+                prev = old.get(gname) if isinstance(old.get(gname), dict) else {}
+                summary[gname] = {**prev, "tenuto_file_precedente": True}
+                print(f"[{gname}] tenuto il file del giro precedente")
             continue
         try:
             nons = get(f"{BASE}/productList/products_nonsingles_{gid}.json").get("products", [])
@@ -265,10 +282,13 @@ def main():
         print("  esempi espansioni:", list(exp.items())[:8])
         print("  esempi prodotti:", rows[:3])
         print("  esempi con rarità:", [r for r in rows if r[8]][:5])
+    if len(failed) == len(GAMES):
+        sys.exit("Nessun gioco scaricato: non pubblico niente (restano i file di ieri)")
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"games": {str(k): v for k, v in GAMES.items()}, "summary": summary}, f, ensure_ascii=False)
-    if not summary:
-        sys.exit("Nessun gioco scaricato")
+    if failed:
+        print("ATTENZIONE: non scaricati:", ", ".join(failed))
+        sys.exit(3)
 
 
 if __name__ == "__main__":

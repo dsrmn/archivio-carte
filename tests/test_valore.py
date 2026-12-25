@@ -12,7 +12,11 @@ with sync_playwright() as p:
         db.cards=[C('a',{status:'sale',sell:10,qty:2,buy:4,plat:'Prova'}),C('b',{status:'sale',sell:5,game:'pkm',lot:'L'}),C('c',{status:'sale',qty:3}),C('d',{status:'coll',sell:99}),C('e',{status:'sold',sell:50}),C('f',{status:'wish',sell:70})];save();go('home')})()''')
         v=ev("saleValue()"); check([v[k] for k in ('gross','net','gain','gainQ','qty','priced','miss')]==[25,23,10,2,6,3,3],f'{tag}: conti giusti {v}')
         t=g.inner_text('section.panel:has-text("Valore in vendita")').replace('\xa0',' '); check('25,00 €' in t and '3 copie in vendita sono senza prezzo' in t and '6 copie su 7' in t,f'{tag}: testo'); check(ev("document.documentElement.scrollWidth-innerWidth")<=0,f'{tag}: non sborda')
+        # carta senza piattaforma ("—"): commissione della piattaforma predefinita, come quando la vendi
+        ev("db.settings.sale.def='Prova'; save(); go('home')"); v=ev("saleValue()"); check(v['net']==22.5 and ev("cardFee(db.cards.find(c=>c.id==='b'),5)")==0.5,f'{tag}: senza piattaforma vale la predefinita {v}')
+        ev("db.settings.sale.def=defaultSaleSettings().def; save(); go('home')")
         g.screenshot(path=f'{SHOTS}/valore_{tag}.png'); g.click('text=Vedi le carte'); check(ev("filtered().length")==3,f'{tag}: apre le carte in vendita')
+        ev("db.cards=[normCard({id:'u',game:'ygo',name:'u',set:'S',qty:1,status:'sale',sell:2})].concat(db.cards.filter(c=>c.status!=='sale'));save();go('home')"); check('1 copia su ' in g.inner_text('#view'),f'{tag}: singolare')
         ev("db.cards=db.cards.filter(c=>c.status!=='sale');save();go('home')"); check('Nessuna carta in vendita' in g.inner_text('#view'),f'{tag}: vuoto'); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails),fails)
