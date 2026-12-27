@@ -4,6 +4,7 @@ APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.p
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 import json
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 with sync_playwright() as p:
@@ -38,7 +39,7 @@ with sync_playwright() as p:
     pg.click(f'[data-act=storeEdit][data-id="{sid}"]'); pg.click('[data-act=storeDel]'); pg.click('[data-r="1"]')
     check(pg.evaluate(f"!storeById('{sid}') && db.cards.every(c=>c.loc.s!=='{sid}')"), 'delete storage unplaces cards')
     # plan with no targets
-    pg.click('#tabs button[data-v=org]')
+    pg.evaluate("go('org')")
     while pg.query_selector('[data-ot]:checked'):
         pg.click('[data-ot]:checked >> nth=0')
     pg.click('[data-act=plan][data-m=full]')

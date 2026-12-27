@@ -99,7 +99,7 @@ with sync_playwright() as p:
     check(state['link'] is None and 'Crea il link' in o.inner_text('#view'), 'owner: link disabled')
     o.click('[data-act=vNew]'); o.wait_for_timeout(200); check(state['link'] is not None, 'owner: link created')
     # ---------- pannello CardTrader
-    o.click('#tabs button[data-v=data]')
+    o.evaluate("go('data')")
     o.click('[data-act=ctRun][data-a=collega]'); o.wait_for_selector('[data-act=ctApply]')
     check(state['ct'][-1] == {'action': 'collega', 'dry': True} and 'da collegare' in o.inner_text('.mwrap'), 'ct: preview first (dry run)')
     o.click('[data-act=ctApply]'); o.wait_for_function("document.querySelectorAll('.mwrap').length===0")

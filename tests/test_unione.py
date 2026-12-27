@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 from cloudmock import Cloud
 # Unione delle modifiche fatte su due dispositivi, copie automatiche, Annulla, salvataggio leggero
 fails=[]; errs=[]
@@ -53,7 +54,7 @@ with sync_playwright() as p:
     check(r == [], f'1500 simulazioni: copie e vendite tornano sempre {r}')
     # ---- due dispositivi veri
     def login(pg):
-        pg.click('#tabs button[data-v=data]'); pg.click('[data-act=sbLoginOpen] >> nth=0'); pg.fill('#sb_email','x@y.it'); pg.fill('#sb_pw','good'); pg.click('#sb_go'); pg.wait_for_timeout(300)
+        pg.evaluate("go('data')"); pg.click('[data-act=sbLoginOpen] >> nth=0'); pg.fill('#sb_email','x@y.it'); pg.fill('#sb_pw','good'); pg.click('#sb_go'); pg.wait_for_timeout(300)
         if pg.is_visible('.mwrap button:has-text("Caricalo in questo account")'): pg.click('.mwrap button:has-text("Caricalo in questo account")')
         pg.wait_for_function("sync.status==='ok' && !sync.dirty", timeout=10000)
     idle = "sync.status==='ok' && !sync.dirty && !sync.busy"

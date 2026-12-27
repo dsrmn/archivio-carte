@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 FX = os.environ.get('FIXTURES') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 from cloudmock import Cloud
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
@@ -30,7 +31,7 @@ with sync_playwright() as p:
         ctx = b.new_context(viewport={'width':1280,'height':850}); ctx.route('**/*', router)
         pg = ctx.new_page(); pg.set_default_timeout(10000); pg.on('pageerror', lambda e: errs.append(str(e))); pg.goto(APP); return pg
     def pick(pg, path, mode='merge'):
-        pg.click('#tabs button[data-v=data]')
+        pg.evaluate("go('data')")
         with pg.expect_file_chooser() as fc: pg.click(f'[data-act=imp][data-m={mode}]')
         fc.value.set_files(path)
     # ---------- 1. backup cifrato settimanale con la tabella archivio (nuovo formato)
@@ -116,10 +117,10 @@ with sync_playwright() as p:
     pg.click('[data-act=ordFilter][data-s=spedito]'); pg.click('[data-act=ordDeliver] >> nth=0')
     check(ev("db.orders.find(o=>o.tracking==='RR123IT').status")=='consegnato', 'delivered')
     # sale into existing order
-    pg.click('[data-act=regPage][data-p=reg]'); pg.click('[data-act=sellPickOpen]'); pg.fill('#unq','mew'); pg.click('#unlist .lrow:visible >> nth=0')
+    pg.click('[data-act=regPage][data-p=reg]'); pg.click('#view [data-act=sellPickOpen]'); pg.fill('#unq','mew'); pg.click('#unlist .lrow:visible >> nth=0')
     pg.fill('#x_unit','10'); pg.select_option('#x_plat','Vinted'); pg.select_option('#x_status','da_pagare'); pg.fill('#x_buyer','mario'); pg.click('[data-act=sellSave]')
     oid = ev("db.sales.find(x=>x.snap.name==='Mew ex').order"); check(ev(f"orderById('{oid}').status")=='da_pagare' and ev(f"orderById('{oid}').buyer")=='mario', 'new order with status & buyer')
-    pg.click('[data-act=sellPickOpen]'); pg.fill('#unq','bulba'); pg.click('#unlist .lrow:visible >> nth=0')
+    pg.click('#view [data-act=sellPickOpen]'); pg.fill('#unq','bulba'); pg.click('#unlist .lrow:visible >> nth=0')
     pg.select_option('#x_order', oid); pg.fill('#x_unit','1'); pg.click('[data-act=sellSave]')
     check(ev(f"orderSales(orderById('{oid}')).length")==2, 'second card added to same order')
     pg.click('[data-act=regPage][data-p=ord]'); pg.click('[data-act=ordFilter][data-s=da_pagare]'); pg.click('[data-act=ordPay] >> nth=0')

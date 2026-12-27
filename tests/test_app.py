@@ -4,6 +4,7 @@ APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.p
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 import json, sys, re
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 
 URL = APP
 errors = []
@@ -69,26 +70,26 @@ def run(viewport, tag):
         d = ls(page)
         check(d and len(d['cards']) == 17 and len(d['sales']) == 4 and len(d['storages']) == 3, f'{tag}: sample loaded')
         txt = page.inner_text('#view')
-        check('Panoramica' in txt, f'{tag}: home rendered')
+        check(('Buon' in txt or 'Ciao' in txt), f'{tag}: home rendered')
         check('tasca con più carte diverse' in txt, f'{tag}: conflict alert shown')
-        check('gruppo di voci doppie' in txt, f'{tag}: duplicate alert shown')
+        check('inserit' in txt and 'due volte' in txt, f'{tag}: duplicate alert shown')
         page.screenshot(path=f'{SHOTS}/{tag}_1_home.png', full_page=True)
 
         # archive
         page.click('#tabs button[data-v=arch]')
         cnt = page.inner_text('#count')
-        check(cnt.startswith('13 voci'), f'{tag}: archive count owned (got {cnt})')
+        check(cnt.startswith('13 carte'), f'{tag}: archive count owned (got {cnt})')
         page.screenshot(path=f'{SHOTS}/{tag}_2_arch.png', full_page=True)
         page.fill('#q', 'ash blossom'); page.wait_for_timeout(350)
-        check(page.inner_text('#count').startswith('2 voci'), f'{tag}: search works')
+        check(page.inner_text('#count').startswith('2 carte'), f'{tag}: search works')
         page.fill('#q', ''); page.wait_for_timeout(350)
         if viewport['width'] < 900:
             page.click('.toolbar [data-act=toggleF]')
             check(page.is_visible('#filters'), f'{tag}: filter drawer opens')
         page.click('#filters [data-act=setF][data-val=pkm]')
-        check(page.inner_text('#count').startswith('4 voci'), f'{tag}: game filter pkm (got {page.inner_text("#count")})')
+        check(page.inner_text('#count').startswith('4 carte'), f'{tag}: game filter pkm (got {page.inner_text("#count")})')
         page.select_option('#filters [data-f=status]', 'all')
-        check(page.inner_text('#count').startswith('6 voci'), f'{tag}: status all')
+        check(page.inner_text('#count').startswith('6 carte'), f'{tag}: status all')
         if viewport['width'] < 900:
             check(page.is_visible('#filters'), f'{tag}: drawer stays open after select')
             page.click('#filters [data-act=toggleF]')
@@ -178,7 +179,7 @@ def run(viewport, tag):
         cz = [c for c in d['cards'] if c['name'] == 'Charizard ex' and c['img']]
         check(len(cz) >= 1 and cz[0]['img'].endswith('/5/cz.jpg'), f'{tag}: auto image from catalog for pkm')
         # bulk find: sample Blue-Eyes (set+rarity) should match; Ash Blossom not in catalog -> unsure
-        page.click('#tabs button[data-v=data]')
+        page.evaluate("go('data')")
         page.click('[data-act=findImgs]')
         page.wait_for_function("!ui.imgJob", timeout=15000)
         d = ls(page)
@@ -205,7 +206,7 @@ def run(viewport, tag):
         tc = [c for c in d['cards'] if c['name'] == 'Test Card Edited']
         check(len(tc) == 1 and tc[0]['qty'] == 2 and tc[0]['status'] == 'sold' and tc[0]['loc']['s'] is None, f'{tag}: edit saved, sold clears loc')
         check(page.query_selector('.mwrap .detail') is not None, f'{tag}: detail reopened after edit')
-        page.click('.mf [data-act=del]')
+        page.click('.mf details.menu > summary'); page.click('.mf [data-act=del]')
         page.click('[data-r="1"]')
         d = ls(page)
         check(not any(c['name'] == 'Test Card Edited' for c in d['cards']), f'{tag}: delete')
@@ -241,7 +242,7 @@ def run(viewport, tag):
         page.wait_for_timeout(100)
 
         # organizer
-        page.click('#tabs button[data-v=org]')
+        page.evaluate("go('org')")
         page.screenshot(path=f'{SHOTS}/{tag}_7_org.png', full_page=True)
         page.click('[data-act=plan][data-m=full]')
         check(page.query_selector('#planBox') is not None, f'{tag}: plan computed')
@@ -296,7 +297,7 @@ def run(viewport, tag):
         page.evaluate("ui.org.targets=null; ui.org.others=false; db.storages=db.storages.filter(s=>s.id!=='tiny'); save(); render()")
 
         # backup round trip
-        page.click('#tabs button[data-v=data]')
+        page.evaluate("go('data')")
         page.click('[data-act=showJson]')
         js = page.input_value('#txtOut')
         page.click('.mh [data-act=close]')
@@ -341,7 +342,7 @@ def run(viewport, tag):
         page.screenshot(path=f'{SHOTS}/{tag}_9_home_after.png', full_page=True)
         # horizontal overflow check on each view
         for v in ['home', 'arch', 'store', 'org', 'data']:
-            page.click(f'#tabs button[data-v={v}]')
+            page.evaluate(f"go('{v}')")
             ow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check(ow <= 0, f'{tag}: no horizontal overflow in {v} ({ow})')
         b.close()

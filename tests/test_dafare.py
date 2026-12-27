@@ -1,5 +1,6 @@
 import os
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 fails=[]; errs=[]
@@ -21,7 +22,7 @@ with sync_playwright() as p:
         g.wait_for_timeout(100); g.screenshot(path=f'{SHOTS}/dafare_conf_{tag}.png')
         g.click('#orgConf .plink'); g.wait_for_timeout(200); check(ev("ui.view+ui.store.id+ui.store.page")=='storer4' and ev("!!$('.slot.hl')"),f'{tag}: dal conflitto alla tasca')
         press('tasca con pi\u00f9 di'); check(seen('orgFull'),f'{tag}: tasca troppo piena'); g.click('#orgFull .plink'); g.wait_for_timeout(200); check(ev("ui.store.page")==6,f'{tag}: apre la tasca piena')
-        press('voci doppie'); check(seen('orgDup'),f'{tag}: doppie')
+        press('due volte'); check(seen('orgDup'),f'{tag}: doppie')
         press('senza posto'); check(ev("ui.view+ui.f.loc")=='archnone' and ev("filtered().length")==1,f'{tag}: senza posto, elenco delle carte')
         press('senza immagine'); check(ev("ui.f.miss")=='img' and ev("filtered().length")==2 and not ev("ui.imgJob"),f'{tag}: senza immagine, elenco e nessuna ricerca avviata')
         press('senza rarit'); check(ev("ui.f.miss")=='rarity' and ev("filtered().length")==1,f'{tag}: senza rarit\u00e0')
