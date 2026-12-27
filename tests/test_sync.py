@@ -34,7 +34,7 @@ with sync_playwright() as p:
     B.click('[data-act=sbLoginOpen] >> nth=0'); B.fill('#sb_email','x@y.it'); B.fill('#sb_pw','good'); B.click('#sb_go'); B.wait_for_timeout(400); B.click('.mwrap button:has-text("Caricalo in questo account")') if B.is_visible('.mwrap button:has-text("Caricalo in questo account")') else None
     B.wait_for_function("db.cards.length===17 && sync.status==='ok'")
     check(True, 'B: pulled archive from cloud')
-    check(B.evaluate("db.sales.length") == 4 and B.evaluate("db.settings.sale.platforms.length") == 5, 'B: sales & settings came along')
+    check(B.evaluate("db.sales.length") == 4 and B.evaluate("db.settings.sale.platforms.length") == 6, 'B: sales & settings came along')
     # B edits -> push
     B.evaluate("db.cards[0].qty += 5; save()")
     B.wait_for_function("sync.status==='ok' && !sync.dirty", timeout=10000)

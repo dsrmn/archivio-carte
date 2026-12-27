@@ -258,6 +258,9 @@ textarea{resize:vertical;min-height:70px}
 .srow .amt{text-align:right;font-variant-numeric:tabular-nums}
 .sum{display:grid;grid-template-columns:1fr auto;gap:4px 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-variant-numeric:tabular-nums}
 .sum b{text-align:right}
+.hsday{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}.hsday summary{cursor:pointer;color:var(--mut);font-size:13px;padding:8px 0 2px}
+.hsrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.hsrow .art{width:34px;border-radius:4px}.hsrow .ph b{font-size:11px}.hsrow .ph span{display:none}.hsrow .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hsrow .st{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hsseg{flex-wrap:nowrap}.hsseg button{min-height:36px}.hsseg button.on{background:var(--ac);color:#06121a;font-weight:700}
 .ptab{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 10px}
 input[type=date]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;outline:none;color-scheme:dark}
 input[type=email],input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px;outline:none}
@@ -601,11 +604,15 @@ function normOrder(x){
 function normLot(x){ if(!x || typeof x !== 'object') return null; const desc = str(x.desc, 200); if(!desc) return null; return {id: str(x.id, 60) || uid(), desc, date: vDate(x.date) || today(), total: num(x.total) ?? 0}; }
 /* su Cardmarket conta solo la commissione, mai la spedizione */
 function isCm(pl){ return /^cardmarket$/i.test(String(pl || '').trim()); }
+/* di persona, in qualunque modo sia pagata (“IRL contanti”, “IRL PayPal”); isHandGen: senza dire come */
+function isHand(pl){ return /^(di persona|in persona|irl|a mano|mano)(?![a-zà-ÿ0-9])/i.test(String(pl || '').trim()); }
+function isHandGen(pl){ return /^(di persona|in persona|irl|a mano|mano)$/i.test(String(pl || '').trim()); }
 function defaultSaleSettings(){ return {platforms:[
   {id:'cm', name:'Cardmarket', pct:5, fix:0, ship:0},
   {id:'ct', name:'CardTrader', pct:0, fix:0, ship:0},
   {id:'vin', name:'Vinted', pct:0, fix:0, ship:0},
-  {id:'hand', name:'Di persona', pct:0, fix:0, ship:0},
+  {id:'irlc', name:'IRL contanti', pct:0, fix:0, ship:0},
+  {id:'irlp', name:'IRL PayPal', pct:0, fix:0, ship:0},
   {id:'oth', name:'Altro', pct:0, fix:0, ship:0}], def:'Cardmarket', margin:30}; }
 const MONTHS = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
 const MONTHS_L = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
@@ -712,8 +719,11 @@ function normSaleSettings(x){
   const d = defaultSaleSettings();
   if(!x || typeof x !== 'object') return d;
   const ps = Array.isArray(x.platforms) ? x.platforms.map(p => p && str(p.name, 40) ? {id: str(p.id, 40) || uid(), name: str(p.name, 40), pct: Math.min(100, num(p.pct) || 0), fix: num(p.fix) || 0, ship: isCm(p.name) ? 0 : num(p.ship) || 0} : null).filter(Boolean) : [];
+  // la vecchia voce unica “Di persona” diventa contanti + PayPal
+  let def = str(x.def, 40) || d.def; const gi = ps.findIndex(p => p.id === 'hand' && isHandGen(p.name));
+  if(gi >= 0){ const g = ps[gi], two = ps.some(p => isHand(p.name) && !isHandGen(p.name)) ? [] : d.platforms.filter(p => isHand(p.name)).map(p => ({...p, pct:g.pct, fix:g.fix})); ps.splice(gi, 1, ...two); if(isHandGen(def)) def = (ps.find(p => isHand(p.name)) || d.platforms[0]).name; }
   const seen = new Set(); const plats = ps.filter(p => { const k = p.name.toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; });
-  return {platforms: plats.length ? plats : d.platforms, def: str(x.def, 40) || d.def, margin: num(x.margin) ?? d.margin};
+  return {platforms: plats.length ? plats : d.platforms, def, margin: num(x.margin) ?? d.margin};
 }
 function normDb(d){
   const out = emptyDb();
@@ -2677,7 +2687,8 @@ function viewSales(){
   if(R.page === 'vet') return top + viewVetrina();
   if(R.page === 'stat') return top + viewStats();
   if(R.page === 'stale') return top + viewStale();
-  return top + `
+  const hs = handKinds().length > 1 ? db.sales.reduce((t, x) => t + (isHandGen(x.platform) ? 1 : 0), 0) : 0, irl = byP.filter(x => isHand(x.pn)), irlS = f => irl.reduce((t, x) => t + x.a[f], 0);
+  return top + `${hs ? `<div class="alert tap" data-act="alGo" style="margin-bottom:12px">${ic('euro')} <div class="spacer"><b>${plural(hs, 'vendita di persona non dice', 'vendite di persona non dicono')} se in contanti o PayPal</b><div class="small mut">Dividile una volta sola: puoi scegliere per giornata.</div></div><button class="btn sm" data-act="handSplit">Dividi</button></div>` : ''}
   <div class="row">
     <select data-rg="year" style="width:auto">${years.map(y => `<option value="${y}" ${y === R.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
     <select data-rg="month" style="width:auto"><option value="0">Tutto l'anno</option>${MONTHS_L.map((m, i) => `<option value="${i + 1}" ${R.month === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>
@@ -2702,7 +2713,7 @@ function viewSales(){
   <h2 style="margin:18px 0 8px">Registro annuale</h2>
   <div class="tbl"><table>${head}${years.slice().sort((a, b) => a - b).map(y => row(String(y), aggregate(String(y), R.plat, P), `class="click" data-act="regYear" data-y="${y}"`)).join('')}</table></div>
   <h2 style="margin:18px 0 8px">Per piattaforma · ${esc(R.month ? MONTHS_L[R.month - 1] + ' ' : '')}${R.year}</h2>
-  ${byP.length ? `<div class="tbl"><table><tr><th>Piattaforma</th><th>Vendite</th><th>Copie</th><th>Incassato</th><th>Commissioni</th><th>Sped. pagate</th><th>Guadagno netto</th><th>Quota incasso</th></tr>${byP.map(x => `<tr class="click" data-act="regPlat" data-p="${esc(x.pn)}"><td><b>${esc(x.pn)}</b></td><td>${x.a.n}</td><td>${x.a.copies}</td><td>${money(x.a.rev)}</td><td>${money(x.a.fees)}</td><td>${money(x.a.shipOut)}</td><td class="${cls(x.a.net)}"><b>${moneyS(x.a.net)}</b></td><td>${Math.round(x.a.rev / totRev * 100)}%</td></tr>`).join('')}</table></div>` : '<div class="empty">Nessuna vendita nel periodo.</div>'}
+  ${byP.length ? `<div class="tbl"><table><tr><th>Piattaforma</th><th>Vendite</th><th>Copie</th><th>Incassato</th><th>Commissioni</th><th>Sped. pagate</th><th>Guadagno netto</th><th>Quota incasso</th></tr>${byP.map(x => `<tr class="click" data-act="regPlat" data-p="${esc(x.pn)}"><td><b>${esc(x.pn)}</b></td><td>${x.a.n}</td><td>${x.a.copies}</td><td>${money(x.a.rev)}</td><td>${money(x.a.fees)}</td><td>${money(x.a.shipOut)}</td><td class="${cls(x.a.net)}"><b>${moneyS(x.a.net)}</b></td><td>${Math.round(x.a.rev / totRev * 100)}%</td></tr>`).join('')}</table></div>${irl.length > 1 ? `<div class="small mut" style="margin-top:6px">IRL in tutto: ${plural(irlS('n'), 'vendita', 'vendite')}, ${money(irlS('rev'))} incassati, <span class="${cls(irlS('net'))}">${moneyS(irlS('net'))}</span> di guadagno netto.</div>` : ''}` : '<div class="empty">Nessuna vendita nel periodo.</div>'}
   <div class="ptab"><button class="gchip ${R.list === 'sales' ? 'on' : ''}" data-act="regList" data-l="sales">Vendite</button><button class="gchip ${R.list === 'buy' ? 'on' : ''}" data-act="regList" data-l="buy">Acquisti</button><button class="gchip ${R.list === 'exp' ? 'on' : ''}" data-act="regList" data-l="exp">Altre spese</button><button class="gchip ${R.list === 'lots' ? 'on' : ''}" data-act="regList" data-l="lots">Lotti (${db.lots.length})</button></div>
   <div class="list">${list}</div>`;
 }
@@ -2711,7 +2722,44 @@ function viewSales(){
 const orderById = id => db.orders.find(o => o.id === id) || null;
 const orderSales = o => db.sales.filter(x => x.order === o.id);
 function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t, x) => t + x.qty, 0), rev: r2(xs.reduce((t, x) => t + saleRev(x), 0)), net: r2(xs.reduce((t, x) => t + saleNet(x), 0))}; }
-const isHand = pl => /^(di persona|in persona|irl|a mano|mano)$/i.test(String(pl || '').trim());
+/* ============ IRL: contanti o PayPal ============
+   Le vendite segnate solo “Di persona” si dividono qui, a giornate o una per una. Un ordine si divide tutto insieme. */
+const handKinds = () => SS().platforms.map(p => p.name).filter(n => isHand(n) && !isHandGen(n)).slice(0, 3);
+const handShort = n => { const t = n.replace(/^(di persona|in persona|irl|a mano|mano)[\s·–-]*/i, ''); return t ? t[0].toUpperCase() + t.slice(1) : n; };
+function handTodo(){
+  const m = new Map(); db.sales.forEach(x => { if(!isHandGen(x.platform)) return; const k = x.order && orderById(x.order) ? 'o' + x.order : 's' + x.id; let g = m.get(k); if(!g){ g = {k, date:x.date, xs:[], rev:0, at:0}; m.set(k, g); } g.xs.push(x); g.rev += saleRev(x); g.at = Math.max(g.at, x.created); });
+  return [...m.values()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+}
+function handSplit(){
+  const gs = handTodo(), kinds = handKinds(); if(!gs.length || kinds.length < 2){ toast(gs.length ? 'Nelle impostazioni servono almeno due voci IRL, per esempio “IRL contanti” e “IRL PayPal”.' : 'Nessuna vendita da dividere.', 'warn', 5000); return; }
+  const days = new Map(); gs.forEach(g => { if(!days.has(g.date)) days.set(g.date, []); days.get(g.date).push(g); });
+  const w = openModal(`<div class="mh"><h2>Contanti o PayPal?</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
+    <div class="small mut">Scegli per una giornata intera, poi apri il giorno se qualche vendita è diversa. Quelle che non tocchi restano “Di persona” e puoi finirle un'altra volta.</div>
+    <div class="row"><b>Tutte</b><span class="spacer"></span>${handSeg('all', '')}</div>
+    ${[...days].map(([d, l]) => { const n = l.reduce((t, g) => t + g.xs.length, 0); return `<div class="hsday"><div class="row"><div><b>${fmtD(d)}</b><div class="small mut">${plural(n, 'vendita', 'vendite')} · ${money(l.reduce((t, g) => t + g.rev, 0))}</div></div><span class="spacer"></span>${handSeg('day', d)}</div><details data-hsd="${d}"><summary>Una per una</summary><div class="hslist"></div></details></div>`; }).join('')}</div>
+    <div class="mf"><div class="small mut" id="hs_n" style="flex:1"></div><button class="btn pri" data-act="hsSave" id="hs_go" disabled>Salva</button></div>`, {wide:true, lock:true});
+  w._hs = {gs, days, kinds, pick:new Map()};
+  $$('details', w).forEach(e => e.addEventListener('toggle', () => { const box = $('.hslist', e); if(!e.open || box.firstChild) return;
+    box.innerHTML = days.get(e.dataset.hsd).map(g => { const x = g.xs[0], q = g.xs.reduce((t, y) => t + y.qty, 0); return `<div class="hsrow" style="--g:${GAMES[x.snap.game].color}">${art(x.snap)}<div style="min-width:0"><div class="nm">${q > 1 ? q + '× ' : ''}${esc(x.snap.name)}${g.xs.length > 1 ? ` <span class="dim">e ${plural(g.xs.length - 1, 'altra', 'altre')}</span>` : ''}</div><div class="st">${money(g.rev)}${x.snap.set ? ' · ' + esc(x.snap.set) : ''}</div></div>${handSeg('one', g.k)}</div>`; }).join(''); handDraw(w); }));
+  handDraw(w);
+}
+function handSeg(t, k){ return `<div class="seg hsseg" data-t="${t}" data-k="${esc(k)}">${handKinds().map((n, i) => `<button type="button" data-act="hsPick" data-i="${i}">${esc(handShort(n))}</button>`).join('')}</div>`; }
+const handOf = (H, t, k) => t === 'all' ? H.gs : t === 'day' ? H.days.get(k) : H.gs.filter(g => g.k === k);
+function handDraw(w){
+  const H = w._hs; $$('.hsseg', w).forEach(e => { const l = handOf(H, e.dataset.t, e.dataset.k), v = H.pick.get(l[0].k), same = l.every(g => H.pick.get(g.k) === v); $$('button', e).forEach((b, i) => { b.classList.toggle('on', same && v === i); b.setAttribute('aria-pressed', same && v === i); }); });
+  const sum = H.kinds.map((n, i) => { const l = H.gs.filter(g => H.pick.get(g.k) === i); return l.length ? `${handShort(n)} ${money(l.reduce((t, g) => t + g.rev, 0))}` : ''; }).filter(Boolean), tot = H.gs.reduce((t, g) => t + g.xs.length, 0), n = H.gs.reduce((t, g) => t + (H.pick.has(g.k) ? g.xs.length : 0), 0);
+  $('#hs_n', w).textContent = `${n} su ${tot}${sum.length ? ' · ' + sum.join(' · ') : ''}`; $('#hs_go', w).disabled = !n;
+}
+function handPick(w, seg, i){
+  const H = w._hs, l = handOf(H, seg.dataset.t, seg.dataset.k), off = l.every(g => H.pick.get(g.k) === i);   // secondo tocco: torna da decidere
+  l.forEach(g => off ? H.pick.delete(g.k) : H.pick.set(g.k, i)); w._dirty = H.pick.size > 0; handDraw(w);
+}
+function handSave(w){
+  const H = w._hs, by = new Map(); H.pick.forEach((i, k) => by.set(k, H.kinds[i])); let n = 0;
+  db.sales.forEach(x => { if(!isHandGen(x.platform)) return; const o = x.order && orderById(x.order), to = by.get(o ? 'o' + x.order : 's' + x.id); if(!to) return; x.platform = to; if(o && isHandGen(o.platform)) o.platform = to; n++; });
+  if(!n) return; save(); closeModal(w); render(); const left = handTodo().reduce((t, g) => t + g.xs.length, 0);
+  toastU(`${plural(n, 'vendita divisa', 'vendite divise')}${left ? `, ${left === 1 ? 'ne resta 1' : `ne restano ${left}`}` : ''}`);
+}
 /* di persona non si spedisce: un ordine passato a “Di persona” non resta da spedire */
 function handDone(o){ if(isHand(o.platform) && (o.status === 'da_spedire' || o.status === 'spedito')) o.status = 'consegnato'; }
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0].toUpperCase()}</span>` : ''; }
@@ -4848,11 +4896,11 @@ function sampleData(){
   const sales = [
     S('Accesscode Talker', 70, 1, 14, 'Cardmarket'),
     S('Pikachu ex', 35, 1, 6.5, 'Vinted'),
-    S('Pikachu', 12, 2, 0.5, 'Di persona'),
+    S('Pikachu', 12, 2, 0.5, 'IRL contanti'),
     S('Nibiru, the Primal Being', 3, 1, 7.5, 'CardTrader')
   ];
   by('Pikachu').qty = 2; // ne restano 2 delle 4
-  const orders = sales.map(x => normOrder({date:x.date, platform:x.platform, status: x.snap.name.startsWith('Nibiru') ? 'da_spedire' : 'consegnato', buyer: x.platform === 'Di persona' ? '' : 'acquirente' + Math.floor(Math.random() * 900 + 100)}));
+  const orders = sales.map(x => normOrder({date:x.date, platform:x.platform, status: x.snap.name.startsWith('Nibiru') ? 'da_spedire' : 'consegnato', buyer: isHand(x.platform) ? '' : 'acquirente' + Math.floor(Math.random() * 900 + 100)}));
   sales.forEach((x, i) => { x.order = orders[i].id; });
   const expenses = [normExpense({date:daysAgo(50), amount:20, cat:'Lotto / acquisto carte', desc:'Lotto 30 carte da privato'}), normExpense({date:daysAgo(20), amount:6.9, cat:'Materiale (bustine, raccoglitori…)', desc:'Bustine protettive'})];
   return {cards, storages: st.map(normStore), sales, expenses, orders};
@@ -5401,6 +5449,9 @@ document.addEventListener('click', async e => {
     case 'expSave': expSave(); break;
     case 'expDel': if(await confirmBox('Eliminare questa spesa?', 'Elimina', true)){ db.expenses = db.expenses.filter(x => x.id !== id); save(); closeAll(); render(); toast('Spesa eliminata', 'ok'); } break;
     case 'saleSettings': saleSettingsForm(); break;
+    case 'handSplit': handSplit(); break;
+    case 'hsPick': handPick(topModal(), el.closest('.hsseg'), +el.dataset.i); break;
+    case 'hsSave': handSave(topModal()); break;
     case 'saleSettingsSave': saleSettingsSave(); break;
     case 'platAdd': { const w = topModal(); const box = $('#platRows'); const d = document.createElement('div'); d.innerHTML = w._rowH({name:'', pct:0, fix:0, ship:0}, box.children.length); box.appendChild(d.firstElementChild); $('.p_name', box.lastElementChild).focus(); break; }
     case 'platDel': { const box = $('#platRows'); if(box.children.length <= 1){ toast('Serve almeno una piattaforma.', 'warn'); break; } el.closest('[data-pi]').remove(); break; }
