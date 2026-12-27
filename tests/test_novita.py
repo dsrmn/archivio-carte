@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 from cloudmock import Cloud
 # Home, archivio (tabella, filtri, scorrimento), annunci, acquirenti, cerco, espansioni, ricerca tollerante, tastiera
 fails=[]; errs=[]; cq=[]
@@ -57,7 +58,7 @@ def run(vp, tag):
     ok(q('zzzzqqq') == [0, False], 'ricerca: niente risultati inventati')
     ev("ui.f = emptyF(); ui.archPage='cards'; ui.group=false; go('arch')")
     if mob: pg.click('.toolbar [data-act=toggleF]')
-    pg.select_option('[data-f=miss]', 'rarity'); ok(pg.inner_text('#count').startswith('1 voce'), 'filtro: senza rarità')
+    pg.select_option('[data-f=miss]', 'rarity'); ok(pg.inner_text('#count').startswith('1 carta'), 'filtro: senza rarità')
     if mob: ev("ui.filtersOpen=false; rerenderArch()")
     ok('Senza rarità' in pg.inner_text('.fchips'), 'filtro attivo mostrato'); pg.click('.fchip'); ok(ev("ui.f.miss===''") and pg.query_selector('.fchips') is None, 'filtro tolto con un tocco')
     # scorrimento continuo
@@ -75,7 +76,7 @@ def run(vp, tag):
     ev("$('[data-act=sortBy][data-a=sell_desc]').click()"); ok(ev("filtered()[0].sell") == 7.5, 'tabella: ordina toccando la colonna'); ev("$('[data-act=sortBy][data-a=sell_desc]').click()"); ok(ev("ui.sort") == 'sell_asc', 'tabella: ordine inverso')
     ev("ui.sort='added_desc'"); pg.reload(); pg.wait_for_function("db.cards.length>0"); ok(ev("ui.mode") == 'table', 'vista ricordata'); ev("ui.mode='grid'; go('arch')")
     # Annulla
-    ev("showCard('k9')"); pg.click('.mf [data-act=del]'); pg.click('[data-r="1"]'); pg.wait_for_function("!db.cards.some(c=>c.id==='k9')"); pg.click('#toast .tact'); ok(ev("db.cards.some(c=>c.id==='k9')"), 'Annulla dopo aver eliminato una carta')
+    ev("showCard('k9')"); pg.click('.mf details.menu > summary'); pg.click('.mf [data-act=del]'); pg.click('[data-r="1"]'); pg.wait_for_function("!db.cards.some(c=>c.id==='k9')"); pg.click('#toast .tact'); ok(ev("db.cards.some(c=>c.id==='k9')"), 'Annulla dopo aver eliminato una carta')
     # annunci
     ev("adOpen(['k1'])"); t = pg.input_value('#ad_title'); body = pg.input_value('#ad_body'); ok(t.startswith('Dark Magician Ultra Rare Legend of Blue Eyes') and len(t) <= 100 and 'Lingua: Italiano' in body and 'Near Mint' in body and '#yugioh' in body, 'annuncio di una carta')
     pg.fill('#ad_price', '4,50'); pg.check('#ad_mark'); pg.fill('#ad_end', 'Spedisco il lunedì.'); ok('Spedisco il lunedì.' in pg.input_value('#ad_body'), 'frase finale nel testo')

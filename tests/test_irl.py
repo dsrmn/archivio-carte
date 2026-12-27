@@ -1,6 +1,7 @@
 # Vendite di persona: contanti e PayPal separati, e divisione di quelle già registrate
 import os
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 fails=[]; errs=[]

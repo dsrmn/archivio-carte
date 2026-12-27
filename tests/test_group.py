@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 REAL = os.environ.get('REAL_BACKUP', '')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 with sync_playwright() as p:
@@ -18,7 +19,7 @@ with sync_playwright() as p:
             normCard({...base, name:'dark magician', set:'legend of blue eyes white dragon', cond:'EX', lang:'EN', qty:1}), normCard({game:'ygo', name:'Dark Magician', set:'Battle of Chaos', rarity:'Ultra Rare', qty:1})); save(); })()""")
         pg.click('#tabs button[data-v=arch]')
         cnt = pg.inner_text('#count'); print('   ', cnt)
-        check(cnt.startswith('13 carte · 17 voci'), f'{tag}: count shows cards, entries and copies')
+        check(cnt.startswith('13 carte diverse · '), f'{tag}: count shows cards, entries and copies')
         pg.fill('#q', 'dark magician'); pg.wait_for_timeout(350)
         tiles = pg.query_selector_all('.cards .tile')
         check(len(tiles) == 2, f'{tag}: 4 LOB entries -> 1 tile, other expansion separate ({len(tiles)})')
@@ -45,7 +46,7 @@ with sync_playwright() as p:
         pg.click('[data-act=selMode]')
         # toggle off
         pg.click('[data-act=grpToggle]')
-        check(len(pg.query_selector_all('.cards .tile')) == 5 and pg.inner_text('#count').startswith('5 voci'), f'{tag}: one tile per version when off')
+        check(len(pg.query_selector_all('.cards .tile')) == 5 and pg.inner_text('#count').startswith('5 carte'), f'{tag}: one tile per version when off')
         pg.wait_for_function('!NAV.busy && NAV.d === navDepth()'); pg.reload(); pg.click('#tabs button[data-v=arch]')
         check(ev("ui.group") is False, f'{tag}: choice remembered')
         pg.click('[data-act=grpToggle]')

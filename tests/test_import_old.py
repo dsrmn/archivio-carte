@@ -28,7 +28,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(); pg=b.new_page(); pg.set_default_timeout(15000)
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith('file:') else r.abort())
-    pg.goto(APP); pg.click('#tabs button[data-v=data]')
+    pg.goto(APP); pg.evaluate("go('data')")
     with pg.expect_file_chooser() as fc: pg.click('[data-act=imp][data-m=replace]')
     fc.value.set_files(f.name)
     pg.wait_for_selector('[data-act=oldApply]')

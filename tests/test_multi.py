@@ -3,6 +3,7 @@ import os
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 SEED = """()=>{ db.storages=[]; db.sales=[]; db.orders=[]; db.expenses=[]; db.lots=[normLot({id:'L1',desc:'Lotto prova',date:'2026-01-05',total:100})];

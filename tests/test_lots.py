@@ -3,6 +3,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 def run(vp, tag):
@@ -53,7 +54,7 @@ def run(vp, tag):
     # archive filter by lot
     pg.fill('#q',''); pg.wait_for_timeout(300)
     ev("ui.f.lot=db.lots[0].id; render()")
-    check(pg.inner_text('#count').startswith('4 voci'), f'{tag}: archive lot filter {pg.inner_text("#count")}')
+    check(pg.inner_text('#count').startswith('4 carte'), f'{tag}: archive lot filter {pg.inner_text("#count")}')
     ev("ui.f.lot=''; render()")
     # delete lot
     pg.click('#tabs button[data-v=sales]'); pg.click('[data-act=regPage][data-p=reg]'); pg.click('[data-act=regList][data-l=lots]')

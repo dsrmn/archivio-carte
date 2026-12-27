@@ -19,7 +19,8 @@ with sync_playwright() as p:
     ev("closeAll()")
     # vendita di più copie di quante ne hai, con una sola copia
     ev('''(()=>{db.cards=[normCard({id:'s',game:'ygo',name:'S1',set:'S',qty:1,status:'sale',sell:3})];save();sellForm('s')})()''')
-    g.wait_for_timeout(200); g.fill('#x_qty','3'); g.fill('#x_unit','2'); g.click('[data-act=sellSave]'); g.wait_for_timeout(200)
-    t=g.inner_text('body'); check('Hai solo 1 copia.' in t and '1 copie' not in t,'vendita: "Hai solo 1 copia"')
+    g.wait_for_timeout(200); ev("document.querySelector('#x_qty').value='3'");  # con una copia sola il campo è nascosto: il controllo resta (es. copie cambiate da un altro dispositivo)
+    g.fill('#x_unit','2'); g.click('[data-act=sellSave]'); g.wait_for_timeout(200)
+    t=g.inner_text('body'); check('Ne hai solo 1.' in t and '1 copie' not in t,'vendita: "Ne hai solo 1"')
     c.close(); b.close()
 print('errors',errs); print('FAILS',len(fails),fails)

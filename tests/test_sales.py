@@ -4,6 +4,7 @@ APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.p
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
 import json
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 def run(vp, tag):
@@ -53,7 +54,7 @@ def run(vp, tag):
     bu = ev("db.cards.find(c=>c.name==='Bulbasaur')")
     check(bu['qty'] == 1 and bu['status'] == 'coll', f'{tag}: partial sale reduces qty')
     # too many copies
-    pg.click('.cards .tile'); pg.click('[data-act=sell]'); pg.fill('#x_qty', '5'); pg.fill('#x_unit', '1'); pg.click('[data-act=sellSave]')
+    pg.click('.cards .tile'); pg.click('[data-act=sell]'); ev("$('#x_qty').value='5'"); pg.fill('#x_unit', '1'); pg.click('[data-act=sellSave]')
     check(len(pg.query_selector_all('.mwrap')) == 1, f'{tag}: over-qty blocked'); pg.click('.mh [data-act=close]')
     # missing price blocked
     pg.click('.cards .tile'); pg.click('[data-act=sell]'); pg.click('[data-act=sellSave]')
@@ -75,7 +76,7 @@ def run(vp, tag):
     pg.fill('#x_unit', '0,6'); pg.click('[data-act=sellSave]')
     check(ev("db.sales.find(x=>x.snap.name==='Bulbasaur').unit") == 0.6, f'{tag}: sale edited')
     # register sale via picker
-    pg.click('[data-act=sellPickOpen]'); pg.fill('#unq', 'zoro'); pg.click('#unlist .lrow:visible >> nth=0')
+    pg.click('#view [data-act=sellPickOpen]'); pg.fill('#unq', 'zoro'); pg.click('#unlist .lrow:visible >> nth=0')
     pg.fill('#x_unit', '3'); pg.fill('#x_cost', '1'); pg.click('[data-act=sellSave]')
     check(ev("db.cards.find(c=>c.name==='Roronoa Zoro').buy") == 1, f'{tag}: cost back-filled to card')
     # expense
@@ -115,7 +116,7 @@ def run(vp, tag):
     # archive plat filter
     pg.click('#tabs button[data-v=arch]')
     ev("ui.f.plat='Cardmarket'; render()")
-    check(pg.inner_text('#count').startswith('1 voce'), f'{tag}: plat filter in archive')
+    check(pg.inner_text('#count').startswith('1 carta'), f'{tag}: plat filter in archive')
     ev("ui.f.plat=''; render()")
     # home tile
     pg.click('#tabs button[data-v=home]'); pg.click('[data-act=goSalesNow]')

@@ -63,7 +63,7 @@ with sync_playwright() as p:
     B.wait_for_function('!NAV.busy && NAV.d === navDepth()'); B.reload(); B.wait_for_function("sync.status==='ok'", timeout=10000)
     check(B.evaluate("db.cards.length") == 17, 'B: data after reload')
     # wipe on A propagates
-    A.click('#tabs button[data-v=data]'); A.click('[data-act=wipe]')
+    A.evaluate("go('data')"); A.click('[data-act=wipe]')
     check('anche nel cloud' in A.inner_text('.mwrap'), 'A: wipe warns about cloud'); A.click('[data-r="0"]')
     # logout
     A.click('[data-act=sbLogout]'); A.click('.mwrap button:has-text("lascia i dati")'); A.wait_for_timeout(200)

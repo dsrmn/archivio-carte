@@ -1,6 +1,7 @@
 import os
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 from playwright.sync_api import sync_playwright
+import dettagli  # riquadri "Altri dettagli" già aperti
 fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 SETUP = """(()=>{ db.cards=[]; db.sales=[]; db.lots=[]; const L=normLot({desc:'Lotto Fiera', date:'2026-10-01', total:30}); db.lots.push(L); window._L=L.id;
