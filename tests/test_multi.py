@@ -57,7 +57,7 @@ with sync_playwright() as p:
         # di persona: niente ordine; acquirente già visto riconosciuto
         pg.click('[data-act=mcOpen]'); pg.fill('#mc_q','senza prezzo'); pg.click('#mc_res .srow'); pg.fill('.mcrow input','3'); pg.fill('#mc_buyer','MARIO88')
         check('Ha già comprato' in pg.inner_text('#mc_bh'), f'{tag}: acquirente già visto')
-        pg.select_option('#mc_plat','Di persona'); check(not pg.is_visible('#mc_shipIn'), f'{tag}: di persona senza spedizione')
+        pg.select_option('#mc_plat','IRL contanti'); check(not pg.is_visible('#mc_shipIn'), f'{tag}: di persona senza spedizione')
         pg.click('[data-act=mcSave]'); x=ev("db.sales[db.sales.length-1]"); check(ev("db.orders.length")==1 and x['order']=='' and x['shipOut']==0 and x['unit']==3, f'{tag}: vendita di persona senza ordine')
         # carta sparita nel frattempo
         ev("mcReset(); mcAdd('5')"); pg.click('[data-act=mcOpen]'); ev("db.cards.find(c=>c.id==='5').status='wish'"); n=ev("db.sales.length"); pg.click('[data-act=mcSave]'); check(ev("db.sales.length")==n, f'{tag}: carta non più disponibile: niente vendita'); ev("closeAll(); mcReset()")
