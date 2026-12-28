@@ -490,6 +490,12 @@ details.dmore>summary b{flex:none;font-weight:600}.msum{color:var(--mut);font-si
 .linkrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px dashed var(--line2);background:none;border-radius:10px;color:var(--mut);padding:10px 12px;margin-bottom:10px;font:inherit;font-size:14px;cursor:pointer}.linkrow b{color:var(--tx)}
 .stats.four{grid-template-columns:repeat(4,1fr)}.regl{margin:-4px 0 12px}details[data-more=tables]{border:0;background:none}details[data-more=tables]>summary{border:1px solid var(--line);border-radius:12px;background:var(--bg2)}details[data-more=tables]>.mbody{padding:12px 0 0}
 .mopen .toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto}   /* con una finestra aperta l'avviso sta in alto: in basso copriva i pulsanti */
+.ctsnav{justify-content:space-between}.ctsnav b{font:600 17px/1.2 "Chakra Petch","Barlow",sans-serif}.ctsnav .btn{min-width:44px;font-size:20px;line-height:1}
+.ctstot{text-align:center}.ctstot b{display:block;font:700 34px/1.1 "Chakra Petch","Barlow",sans-serif;font-variant-numeric:tabular-nums}.ctstot span{display:block;margin-top:4px;font-size:13.5px;color:var(--mut)}
+.ctsbars{display:flex;align-items:flex-end;gap:2px;height:84px;border-bottom:1px solid var(--line2)}.ctsbars i{flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--ac2)}.ctsbars i.on{background:var(--ac)}
+.ctsx{display:flex;justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--dim)}
+#ctsWhen{flex:1;min-width:0}#ctsBtn{flex:0 0 auto}
+.ctsl>*{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 2px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}.ctsl>*:first-child{border-top:0}.ctsl b{display:block;font-weight:600}.ctsl em{display:block;font-style:normal;font-size:12.5px;color:var(--mut)}.ctsl strong{font:600 17px/1.2 "Chakra Petch","Barlow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.ctsl button{cursor:pointer}.ctsl button.on b{color:var(--ac)}
 .lhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline;color:var(--mut);font-size:13px;padding:12px 2px 2px}.lhead b{color:var(--tx);font-size:14.5px}.list>.lhead:first-child{padding-top:2px}
 details.menu{position:relative}details.menu>summary{list-style:none}details.menu>summary::-webkit-details-marker{display:none}.mpop{position:absolute;left:0;bottom:calc(100% + 8px);z-index:5;min-width:190px;background:var(--panel2);border:1px solid var(--line2);border-radius:12px;padding:6px;box-shadow:0 14px 40px rgba(0,0,0,.55);animation:fade .12s}.mpop button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:inherit;font:inherit;padding:11px 12px;border-radius:8px;text-align:left}.mpop button:hover{background:var(--bg)}.mpop .neg{color:var(--bad)}
 @media (max-width:820px){
@@ -1068,6 +1074,65 @@ function homeMoney(){
   <div class="moneyg"><div class="figs">${fig('Guadagno netto', `<span class="${cls(A.net)}">${moneyS(A.net)}</span>`, B && moneyS(B.net), 'main', p === 'a' ? `su ${plural(A.copies, 'copia venduta', 'copie vendute')}` : '')}${fig('Incassato', money(A.rev), B && money(B.rev))}${fig('Speso in carte', money(A.buy), B && money(B.buy))}${fig('Costi di gestione', money(man(A)), B && money(man(B)))}</div>${wide}</div>
   ${more('soldi', 'Come si calcola', '', '<div class="small mut">I costi di gestione sono commissioni, spedizioni pagate e altre spese. Le carte da lotto contano come incasso: il loro costo si legge nel saldo del lotto.</div>')}</section>`;
 }
+/* ============ SPESA SU CARDTRADER ============
+   La funzione ct-spese rilegge gli acquisti (Zero e ordini diretti) e restituisce i totali per giorno, in centesimi:
+   e = carte, n = copie, p = pagamenti, r = rimborsi (già esclusi da e), s = spedizioni. Qui resta solo l'ultima lettura, su questo dispositivo:
+   non entra nell'archivio e non si somma a “Speso in carte”, che conta il prezzo pagato delle carte inserite. */
+const CTS_KEY = 'dsrArchive.ctspese', CTS_FRESH = 36e5;
+const CTS = {uid:'', at:0, days:{}, no:0, busy:false, tried:0, err:'', ym:''};
+const ctsUid = () => sbSession ? jwtSub(sbSession.access_token) || '' : '';
+const ctsClean = o => { const out = {}; Object.keys(o && typeof o === 'object' ? o : {}).forEach(k => { const d = o[k]; if(!/^\d{4}-\d{2}-\d{2}$/.test(k) || !d) return; const n = x => Math.max(0, Math.round(+d[x]) || 0); out[k] = {e:n('e'), n:n('n'), p:n('p'), r:n('r'), s:n('s')}; }); return out; };
+function ctsLoad(){ try{ const o = JSON.parse(localStorage.getItem(CTS_KEY) || 'null'); if(o){ CTS.uid = str(o.uid, 60); CTS.at = +o.at || 0; CTS.no = +o.no || 0; CTS.days = ctsClean(o.days); } }catch(e){} }
+function ctsStore(){ try{ localStorage.setItem(CTS_KEY, JSON.stringify({uid:CTS.uid, at:CTS.at, no:CTS.no, days:CTS.days})); }catch(e){} }
+/* true se per questo accesso c'è (o può esserci) una spesa da mostrare: CardTrader è collegato solo all'account del proprietario */
+function ctsOn(){ const u = ctsUid(); if(!u) return false; if(CTS.uid !== u) Object.assign(CTS, {uid:u, at:0, days:{}, no:0, tried:0, err:''}); return !(CTS.no > Date.now() - 7 * 864e5); }
+async function ctsRefresh(manual){
+  if(CTS.busy || !ctsOn()) return; if(!manual && (Date.now() - Math.max(CTS.at, CTS.tried) < CTS_FRESH || !navigator.onLine)) return;
+  const u = CTS.uid; CTS.busy = true; CTS.tried = Date.now(); CTS.err = ''; ctsPaint();
+  try{
+    const tok = await sbToken(); if(!tok) throw new Error('accedi di nuovo');
+    const q = await fetchJson(`${SB_URL}/functions/v1/ct-spese`, {method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json'}, body:'{}'}, 90000);
+    if(ctsUid() !== u) return;   // nel frattempo è cambiato account
+    if(q.status === 403){ CTS.no = Date.now(); CTS.days = {}; ctsStore(); return; }
+    if(!q.ok || !q.data || !q.data.ok) throw new Error(q.data && q.data.error || 'HTTP ' + q.status);
+    CTS.days = ctsClean(q.data.days); CTS.at = Date.now(); ctsStore();
+  }catch(e){ CTS.err = e.name === 'AbortError' ? 'CardTrader non risponde' : e instanceof TypeError ? 'connessione assente' : str(e.message, 160); if(manual) toast('Spesa CardTrader: ' + CTS.err + '.', 'bad', 6000); }
+  finally{ CTS.busy = false; ctsPaint(); }
+}
+/* somma dei giorni che iniziano con “pre” (2026-12-28, 2026-12, 2026) */
+function ctsSum(pre){ const t = {tot:0, e:0, n:0, p:0, r:0, s:0, d:0}; Object.keys(CTS.days).forEach(k => { if(!k.startsWith(pre)) return; const x = CTS.days[k]; ['e','n','p','r','s'].forEach(f => { t[f] += x[f]; }); if(x.n) t.d++; }); t.tot = t.e + t.s; return t; }
+const cMoney = c => money(c / 100);
+const ctsWhen = () => CTS.busy ? 'Leggo gli acquisti…' : !CTS.at ? (CTS.err ? 'Lettura non riuscita: ' + esc(CTS.err) : 'Mai letta') : `${CTS.err ? 'Non aggiornata (' + esc(CTS.err) + '). Ultima lettura' : 'Letta'} ${dayTxt(isoOf(new Date(CTS.at)))} alle ${new Date(CTS.at).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'})}`;
+const ctsBtn = () => `<button class="btn sm ghost" data-act="ctsNow" ${CTS.busy ? 'disabled' : ''}>${ic('down')} ${CTS.busy ? 'Leggo…' : 'Aggiorna'}</button>`;
+function ctsCard(){
+  const t = today(), y = daysAgo(1), ym = t.slice(0, 7), pm = isoOf(new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)).slice(0, 7), T = ctsSum(t), Y = ctsSum(y), M = ctsSum(ym), B = ctsSum(pm), mn = x => MONTHS_L[+x.slice(5) - 1];
+  const f = (l, v, sub, c='') => `<div class="fig ${c}"><span>${l}</span><b>${v}</b><em>${sub}</em></div>`, k = x => x.n ? plural(x.n, 'carta', 'carte') : x.s ? 'spedizione' : 'niente';
+  return `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Spesa su CardTrader</h2><span class="spacer"></span>${CTS.at ? '<button class="btn sm" data-act="ctsOpen">Giorno per giorno</button>' : ctsBtn()}</div>
+  ${CTS.at ? `<div class="figs">${f('Oggi', cMoney(T.tot), k(T), 'main')}${f('Ieri', cMoney(Y.tot), k(Y))}${f(mn(ym), cMoney(M.tot), k(M))}${f(mn(pm), cMoney(B.tot), k(B))}</div>` : ''}
+  <div class="small dim" style="margin-top:10px">${ctsWhen()}</div>`;
+}
+const homeCts = () => { if(!ctsOn()) return ''; setTimeout(ctsRefresh, 0); return `<section class="panel" id="ctsCard">${ctsCard()}</section>`; };
+function ctsBody(){
+  const ym = CTS.ym, [y, m] = ym.split('-').map(Number), S = ctsSum(ym), nd = new Date(y, m, 0).getDate(), t = today(), keys = Object.keys(CTS.days).filter(k => k.startsWith(ym)).sort().reverse();
+  const all = [...new Set(Object.keys(CTS.days).map(k => k.slice(0, 7)))].sort().reverse(), first = all[all.length - 1] || ym, val = d => { const x = CTS.days[ym + '-' + pad2(d)]; return x ? x.e + x.s : 0; };
+  const mx = Math.max(1, ...Array.from({length:nd}, (_, i) => val(i + 1))), nav = (d, l, off) => `<button class="btn sm" data-act="ctsMonth" data-d="${d}" aria-label="${l}" ${off ? 'disabled' : ''}>${d < 0 ? '‹' : '›'}</button>`;
+  return `<div class="row nowrap ctsnav">${nav(-1, 'Mese precedente', ym <= first)}<b>${MONTHS_L[m - 1]} ${y}</b>${nav(1, 'Mese dopo', ym >= t.slice(0, 7))}</div>
+  <div class="ctstot"><b>${cMoney(S.tot)}</b><span>${S.n ? `${plural(S.n, 'carta', 'carte')} in ${plural(S.d, 'giorno', 'giorni')}` : 'Nessun acquisto in questo mese'}${S.s ? ` · spedizioni comprese (${cMoney(S.s)})` : ''}${S.r ? ` · già tolti ${cMoney(S.r)} rimborsati` : ''}</span></div>
+  ${S.tot ? `<div><div class="ctsbars" role="img" aria-label="Spesa giorno per giorno">${Array.from({length:nd}, (_, i) => { const v = val(i + 1), iso = ym + '-' + pad2(i + 1); return `<i class="${iso === t ? 'on' : ''}" title="${i + 1} ${MONTHS_L[m - 1].toLowerCase()}: ${cMoney(v)}" style="height:${v ? Math.max(3, v / mx * 100) : 0}%"></i>`; }).join('')}</div><div class="ctsx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div></div>` : ''}
+  <div class="ctsl">${keys.map(k => { const x = CTS.days[k], sub = [x.n ? plural(x.n, 'carta', 'carte') : '', x.n && x.p > 1 ? `${x.p} pagamenti` : '', x.s ? `spedizione ${cMoney(x.s)}` : '', x.r ? `rimborsati ${cMoney(x.r)}` : ''].filter(Boolean).join(' · '); return `<div><span><b>${cap1(dayTxt(k))}</b><em>${sub}</em></span><strong>${cMoney(x.e + x.s)}</strong></div>`; }).join('')}</div>
+  ${all.length > 1 ? more('ctsm', 'Mese per mese', '', `<div class="ctsl">${all.map(k => { const x = ctsSum(k); return `<button data-act="ctsMonth" data-ym="${k}" class="${k === ym ? 'on' : ''}"><span><b>${MONTHS_L[+k.slice(5) - 1]} ${k.slice(0, 4)}</b><em>${plural(x.n, 'carta', 'carte')}</em></span><strong>${cMoney(x.tot)}</strong></button>`; }).join('')}</div>`) : ''}
+  <div class="small dim">Ogni carta conta nel giorno in cui l'hai pagata, anche con CardTrader Zero, e anche se hai usato il credito. Questa cifra è a parte: non si somma a “Speso in carte”.</div>`;
+}
+function ctsOpen(){
+  CTS.ym = today().slice(0, 7);
+  openModal(`<div class="mh"><h2>Spesa su CardTrader</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack" id="ctsBox">${ctsBody()}</div><div class="mf"><div class="row nowrap" style="width:100%"><span class="small dim" id="ctsWhen">${ctsWhen()}</span><span id="ctsBtn">${ctsBtn()}</span></div></div>`);
+  ctsRefresh();
+}
+function ctsPaint(){
+  const c = $('#ctsCard'), b = $('#ctsBox');
+  if(c){ if(ctsOn()) c.innerHTML = ctsCard(); else c.remove(); }
+  if(b){ b.innerHTML = ctsBody(); $('#ctsWhen').innerHTML = ctsWhen(); $('#ctsBtn').innerHTML = ctsBtn(); }
+}
 /* valore delle carte in vendita: prezzo richiesto × copie; netto = tolte le commissioni della piattaforma, una vendita per copia */
 function saleValue(){
   const r = {gross:0, net:0, gain:0, gainQ:0, qty:0, priced:0, games:new Map()};
@@ -1133,6 +1198,7 @@ function viewHome(){
   ${!sbSession ? `<div class="alert warn" style="margin:0 0 14px">${ic('cloud')} <div class="spacer"><b>Non sei collegato</b><div class="small mut">I dati restano solo su questo dispositivo. Accedi per sincronizzarli con PC e telefono.</div></div><button class="btn sm pri" data-act="sbLoginOpen">Accedi</button></div>` : ''}
   <div class="homeg">
     <div class="stack">${homeMoney()}
+      ${homeCts()}
       ${homeValue()}
       <section class="panel"><h2>La collezione</h2><div class="cnts">${cnt(copies, copies === 1 ? 'carta' : 'carte', 'status', '', 'var(--ac)')}${cnt(new Set(owned.map(grpKey)).size, 'diverse', 'status', '', 'var(--ygo)')}${cnt(sets, 'espansioni', '', 'sets', 'var(--pkm)')}${cnt(sale, 'in vendita', 'status', 'sale', 'var(--ok)')}${cnt(wish, 'che cerchi', '', 'wish', 'var(--ac2)')}${db.storages.length && unplaced && noPlaceTag() ? cnt(unplaced, 'senza posto', 'loc', 'none', 'var(--warn)') : ''}</div>
       ${byGame.map(x => `<button class="gbar" data-act="goArch" data-k="game" data-val="${x.g}" style="--g:${GAMES[x.g].color}"><b>${GAMES[x.g].name}</b><span class="tr"><i style="width:${Math.max(2, x.n / max * 100)}%"></i></span><span class="mut">${x.n}</span></button>`).join('')}</section></div>
@@ -1755,7 +1821,7 @@ async function sbLogin(email, password){
   if(!r.ok || !r.data || !r.data.access_token) throw new Error(r.data && (r.data.error_description || r.data.msg || r.data.message) || 'Accesso non riuscito');
   sbSet(r.data, email);
 }
-function sbLogout(){ sbSession = null; sbStore(); }
+function sbLogout(){ sbSession = null; sbStore(); try{ localStorage.removeItem(CTS_KEY); }catch(e){} Object.assign(CTS, {uid:'', at:0, days:{}, no:0, tried:0, err:''}); }
 let tokP = null;   // un rinnovo alla volta: il codice di rinnovo vale una volta sola
 async function sbToken(force){
   if(!sbSession) return null;
@@ -5312,6 +5378,9 @@ document.addEventListener('click', async e => {
     case 'goSpot': go(el.dataset.v); spot(el.dataset.to); break;
     case 'alHide': hideSet(el.dataset.k); render(); toast('Avviso nascosto per 60 giorni', 'ok'); break;
     case 'alShow': hideSet(''); render(); break;
+    case 'ctsOpen': ctsOpen(); break;
+    case 'ctsNow': ctsRefresh(true); break;
+    case 'ctsMonth': { const [y, m] = CTS.ym.split('-').map(Number); CTS.ym = el.dataset.ym || isoOf(new Date(y, m - 1 + (+el.dataset.d), 1)).slice(0, 7); ctsPaint(); if(el.dataset.ym) $('#ctsBox').scrollTop = 0; break; }
     case 'goMonth': ui.reg.year = +el.dataset.y; ui.reg.month = +el.dataset.m; ui.reg.plat = ''; ui.reg.page = 'reg'; go('sales'); break;
     case 'archPage': closeAll(); ui.archPage = el.dataset.p; if(ui.view !== 'arch') go('arch'); else { ui.selMode = false; ui.sel.clear(); render(); window.scrollTo(0, 0); } break;
     case 'clearQ': ui.f.q = ''; $('#q').value = ''; rerenderArch(); break;
@@ -5699,7 +5768,7 @@ if(GUEST_RE.test(location.hash)){
   guestBoot();
   window.addEventListener('hashchange', () => location.reload());
 } else {
-sbLoad();
+sbLoad(); ctsLoad();
 syncLoadMeta();
 load();
 setTimeout(() => snapDaily(), 2500);

@@ -1,0 +1,50 @@
+// ct-spese: quanto spende il proprietario su CardTrader (ordini diretti e CardTrader Zero). SOLO LETTURA:
+// chiama CardTrader solo in GET e non scrive niente nel database.
+// Restituisce solo i totali per giorno (vedi logic.ts), mai venditori o indirizzi. Ogni volta rilegge tutto lo storico.
+// Accesso: login del proprietario oppure header x-run-key (chiave "ct" in sync_keys).
+// Segreto: CARDTRADER_TOKEN.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { spese } from "./logic.ts";
+
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-run-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+const API = "https://api.cardtrader.com/api/v2";
+const sleep = (ms: number) => new Promise((s) => setTimeout(s, ms));
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const token = Deno.env.get("CARDTRADER_TOKEN");
+    if (!token) return json({ error: "Manca CARDTRADER_TOKEN nei segreti di Supabase." }, 500);
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+
+    let userId = "";
+    const runKey = req.headers.get("x-run-key");
+    const { data: k } = await db.from("sync_keys").select("user_id,key").eq("name", "ct").maybeSingle();
+    if (runKey) { if (k && k.key === runKey) userId = k.user_id; }
+    else { const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""); const { data } = await db.auth.getUser(jwt); userId = data?.user?.id ?? ""; }
+    if (!userId) return json({ error: "Accesso negato." }, 401);
+    if (!k || k.user_id !== userId) return json({ error: "CardTrader è collegato solo all'account del proprietario: questo account non può usarlo." }, 403);
+
+    const ct = async (path: string) => {
+      for (let i = 0; i < 5; i++) {
+        const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60_000) });
+        if (r.status === 429) { await sleep(1500 * (i + 1)); continue; }
+        if (!r.ok) throw new Error(`CardTrader ${path.split("?")[0]}: ${r.status}`);
+        const j = await r.json(), list = Array.isArray(j) ? j : j?.array ?? j?.orders ?? j?.ct0_box_items;
+        if (!Array.isArray(list)) throw new Error(`CardTrader ${path.split("?")[0]}: risposta inattesa (nessun elenco)`);
+        return list as any[];
+      }
+      throw new Error("CardTrader: troppe richieste, riprova tra poco");
+    };
+
+    const boxP = ct("/ct0_box_items"); boxP.catch(() => {});   // in parallelo agli ordini
+    const orders: any[] = [];
+    for (let page = 1; page <= 20; page++) { const l = await ct(`/orders?order_as=buyer&from=2015-01-01&limit=100&page=${page}&sort=date.desc`); orders.push(...l); if (l.length < 100) break; }
+    const box = await boxP;
+
+    return json({ ok: true, at: new Date().toISOString(), ...spese(orders, box) });
+  } catch (e) {
+    return json({ error: String((e as Error)?.message || e) }, 500);
+  }
+});
