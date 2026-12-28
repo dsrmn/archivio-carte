@@ -5380,7 +5380,7 @@ document.addEventListener('click', async e => {
     case 'alShow': hideSet(''); render(); break;
     case 'ctsOpen': ctsOpen(); break;
     case 'ctsNow': ctsRefresh(true); break;
-    case 'ctsMonth': { const [y, m] = CTS.ym.split('-').map(Number); CTS.ym = el.dataset.ym || isoOf(new Date(y, m - 1 + (+el.dataset.d), 1)).slice(0, 7); ctsPaint(); if(el.dataset.ym) $('#ctsBox').scrollTop = 0; break; }
+    case 'ctsMonth': { const [y, m] = CTS.ym.split('-').map(Number); CTS.ym = el.dataset.ym || isoOf(new Date(y, m - 1 + (+el.dataset.d), 1)).slice(0, 7); ctsPaint(); if(el.dataset.ym) $('.ctsnav').scrollIntoView({block:'center'}); break; }
     case 'goMonth': ui.reg.year = +el.dataset.y; ui.reg.month = +el.dataset.m; ui.reg.plat = ''; ui.reg.page = 'reg'; go('sales'); break;
     case 'archPage': closeAll(); ui.archPage = el.dataset.p; if(ui.view !== 'arch') go('arch'); else { ui.selMode = false; ui.sel.clear(); render(); window.scrollTo(0, 0); } break;
     case 'clearQ': ui.f.q = ''; $('#q').value = ''; rerenderArch(); break;
