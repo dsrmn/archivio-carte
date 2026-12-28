@@ -1,4 +1,4 @@
-# Vendite di persona: contanti e PayPal separati, e divisione di quelle già registrate
+# Vendite di persona: contanti e PayPal separati per quelle nuove; quelle già registrate restano “Di persona”, senza richieste
 import os
 from playwright.sync_api import sync_playwright
 import dettagli  # riquadri "Altri dettagli" già aperti
@@ -24,16 +24,12 @@ with sync_playwright() as p:
         ev("sellForm('a')"); eq(g.locator('#x_plat option').all_inner_texts(),['Cardmarket','IRL contanti','IRL PayPal','Altro'],f'{tag}: le due voci nel modulo'); g.select_option('#x_plat','IRL PayPal')
         check(g.is_visible('#x_handnote') and not g.is_visible('#x_shipOut') and not g.is_visible('#x_order'),f'{tag}: IRL PayPal senza spedizione e senza ordine')
         g.click('[data-act=sellSave]'); x=ev("db.sales[db.sales.length-1]"); eq([x['platform'],x['order'],x['shipOut']],['IRL PayPal','',0],f'{tag}: vendita salvata'); ev("db.sales.pop();db.cards[0].qty=3;save();render()")
-        # divisione di quelle vecchie
-        g.wait_for_timeout(100); check('6 vendite di persona non dicono' in g.inner_text('#view'),f'{tag}: avviso nei registri'); g.click('.alert:has-text("vendite di persona non dicono") b'); g.wait_for_selector('.hsday')
-        eq(g.locator('.hsday b').all_inner_texts(),['27/12/2026','25/12/2026','26/11/2026'],f'{tag}: giorni dal più recente'); check(g.is_disabled('#hs_go'),f'{tag}: niente da salvare finché non scegli')
-        g.click('.hsday >> nth=0 >> .hsseg button >> nth=0'); g.click('.hsday >> nth=0 >> summary'); g.wait_for_selector('.hsrow'); g.click('.hsrow >> nth=1 >> button:has-text("PayPal")')
-        check(ev("!$('.hsday .hsseg .on')") is False and ev("$$('.hsday')[0].querySelector('[data-t=day] .on')")is None,f'{tag}: giornata mista'); g.click('.hsday >> nth=2 >> .hsseg button >> nth=1')
-        check('5 su 6' in g.inner_text('#hs_n'),f'{tag}: riepilogo {g.inner_text("#hs_n")}'); check(ev("document.documentElement.scrollWidth-innerWidth")<=0 and ev("$('.modal').scrollWidth-$('.modal').clientWidth")<=0,f'{tag}: non sborda'); g.wait_for_timeout(350); g.screenshot(path=f'{SHOTS}/irl_{tag}.png')
-        g.click('#hs_go'); g.wait_for_timeout(100); m=ev("Object.fromEntries(db.sales.map(x=>[x.id,x.platform]))")
-        eq([m['s4'],m['s5'],m['s6'],m['v'],ev("orderById('o1').platform")],['Di persona','IRL PayPal','IRL PayPal','Vinted','IRL PayPal'],f'{tag}: ordine diviso tutto insieme, il resto fermo'); eq(sorted([m['s1'],m['s2'],m['s3']]),['IRL PayPal','IRL contanti','IRL contanti'],f'{tag}: eccezione rispettata')
-        t=g.inner_text('#view'); check('1 vendita di persona non dice' in t and 'IRL contanti' in t and 'IRL PayPal' in t and 'IRL in tutto: 6 vendite' in t,f'{tag}: registro separato con totale IRL'); g.wait_for_timeout(200); g.evaluate("[...document.querySelectorAll('h2')].find(h=>h.textContent.startsWith('Per piattaforma')).scrollIntoView();scrollBy(0,-90)"); g.wait_for_timeout(200); g.screenshot(path=f'{SHOTS}/irl_reg_{tag}.png')
-        ev("undoLast()"); g.wait_for_timeout(100); eq(ev("db.sales.filter(x=>x.platform==='Di persona').length"),6,f'{tag}: si può annullare')
+        # quelle vecchie restano come sono: nessuna richiesta, in nessuna pagina
+        for v in ('home','sales'):
+            ev(f"go('{v}')"); g.wait_for_timeout(100); t=g.inner_text('#view'); check('non dicono' not in t and 'contanti o PayPal' not in t and g.locator('#view [data-act=handSplit]').count()==0,f'{tag}: {v}, non chiede contanti o PayPal')
+        g.click('[data-more=tables] > summary') if not ev("$('[data-more=tables]').open") else None; t=g.inner_text('#view'); check('Di persona' in t,f'{tag}: nella tabella restano “Di persona”'); check(ev("document.documentElement.scrollWidth-innerWidth")<=0,f'{tag}: non sborda'); g.screenshot(path=f'{SHOTS}/irl_{tag}.png')
+        ev("sellForm(null,'s1')"); eq(ev("$('#x_plat').value"),'Di persona',f'{tag}: aprendo una vendita vecchia resta “Di persona”'); g.fill('#x_unit','11'); g.click('[data-act=sellSave]'); g.wait_for_timeout(100); x=ev("db.sales.find(x=>x.id==='s1')"); eq([x['platform'],x['unit'],ev("modals.length")],['Di persona',11,0],f'{tag}: correggo il prezzo e salva senza chiedere altro')
+        ev("sellForm(null,'s4')"); g.select_option('#x_plat','IRL contanti'); g.click('[data-act=sellSave]'); g.wait_for_timeout(100); eq(ev("db.sales.find(x=>x.id==='s4').platform"),'IRL contanti',f'{tag}: volendo si cambia a mano dalla singola vendita'); t=g.inner_text('#view'); check('IRL in tutto: 6 vendite' in t,f'{tag}: totale di tutte le vendite di persona')
         ev("ui.reg.page='ord';render()"); check(ev("$$('#view .list .srow').length")==0,f'{tag}: ordini IRL consegnati nascosti'); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)

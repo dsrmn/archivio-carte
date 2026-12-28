@@ -258,9 +258,6 @@ textarea{resize:vertical;min-height:70px}
 .srow .amt{text-align:right;font-variant-numeric:tabular-nums}
 .sum{display:grid;grid-template-columns:1fr auto;gap:4px 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-variant-numeric:tabular-nums}
 .sum b{text-align:right}
-.hsday{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}.hsday summary{cursor:pointer;color:var(--mut);font-size:13px;padding:8px 0 2px}
-.hsrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.hsrow .art{width:34px;border-radius:4px}.hsrow .ph b{font-size:11px}.hsrow .ph span{display:none}.hsrow .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hsrow .st{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hsseg{flex-wrap:nowrap}.hsseg button{min-height:36px}.hsseg button.on{background:var(--ac);color:#06121a;font-weight:700}
 .ptab{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 10px}
 input[type=date]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;outline:none;color-scheme:dark}
 input[type=email],input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:8px 10px;outline:none}
@@ -2943,9 +2940,8 @@ function viewSales(){
   if(R.page === 'vet') return top + viewVetrina();
   if(R.page === 'stat') return top + viewStats();
   if(R.page === 'stale') return top + viewStale();
-  const hs = handKinds().length > 1 ? db.sales.reduce((t, x) => t + (isHandGen(x.platform) ? 1 : 0), 0) : 0, irl = byP.filter(x => isHand(x.pn)), irlS = f => irl.reduce((t, x) => t + x.a[f], 0);
-  return top + `${hs ? `<div class="alert tap" data-act="alGo" style="margin-bottom:12px">${ic('euro')} <div class="spacer"><b>${plural(hs, 'vendita di persona non dice', 'vendite di persona non dicono')} se in contanti o PayPal</b><div class="small mut">Dividile una volta sola: puoi scegliere per giornata.</div></div><button class="btn sm" data-act="handSplit">Dividi</button></div>` : ''}
-  <div class="row">
+  const irl = byP.filter(x => isHand(x.pn)), irlS = f => irl.reduce((t, x) => t + x.a[f], 0);
+  return top + `<div class="row">
     <select data-rg="year" style="width:auto">${years.map(y => `<option value="${y}" ${y === R.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
     <select data-rg="month" style="width:auto"><option value="0">Tutto l'anno</option>${MONTHS_L.map((m, i) => `<option value="${i + 1}" ${R.month === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>
     <select data-rg="plat" style="width:auto"><option value="">Tutte le piattaforme</option>${plats.map(p => `<option ${p === R.plat ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
@@ -2977,44 +2973,6 @@ function viewSales(){
 const orderById = id => db.orders.find(o => o.id === id) || null;
 const orderSales = o => db.sales.filter(x => x.order === o.id);
 function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t, x) => t + x.qty, 0), rev: r2(xs.reduce((t, x) => t + saleRev(x), 0)), net: r2(xs.reduce((t, x) => t + saleNet(x), 0))}; }
-/* ============ IRL: contanti o PayPal ============
-   Le vendite segnate solo “Di persona” si dividono qui, a giornate o una per una. Un ordine si divide tutto insieme. */
-const handKinds = () => SS().platforms.map(p => p.name).filter(n => isHand(n) && !isHandGen(n)).slice(0, 3);
-const handShort = n => { const t = n.replace(/^(di persona|in persona|irl|a mano|mano)[\s·–-]*/i, ''); return t ? t[0].toUpperCase() + t.slice(1) : n; };
-function handTodo(){
-  const m = new Map(); db.sales.forEach(x => { if(!isHandGen(x.platform)) return; const k = x.order && orderById(x.order) ? 'o' + x.order : 's' + x.id; let g = m.get(k); if(!g){ g = {k, date:x.date, xs:[], rev:0, at:0}; m.set(k, g); } g.xs.push(x); g.rev += saleRev(x); g.at = Math.max(g.at, x.created); });
-  return [...m.values()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
-}
-function handSplit(){
-  const gs = handTodo(), kinds = handKinds(); if(!gs.length || kinds.length < 2){ toast(gs.length ? 'Nelle impostazioni servono almeno due voci IRL, per esempio “IRL contanti” e “IRL PayPal”.' : 'Nessuna vendita da dividere.', 'warn', 5000); return; }
-  const days = new Map(); gs.forEach(g => { if(!days.has(g.date)) days.set(g.date, []); days.get(g.date).push(g); });
-  const w = openModal(`<div class="mh"><h2>Contanti o PayPal?</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
-    <div class="small mut">Scegli per una giornata intera, poi apri il giorno se qualche vendita è diversa. Quelle che non tocchi restano “Di persona” e puoi finirle un'altra volta.</div>
-    <div class="row"><b>Tutte</b><span class="spacer"></span>${handSeg('all', '')}</div>
-    ${[...days].map(([d, l]) => { const n = l.reduce((t, g) => t + g.xs.length, 0); return `<div class="hsday"><div class="row"><div><b>${fmtD(d)}</b><div class="small mut">${plural(n, 'vendita', 'vendite')} · ${money(l.reduce((t, g) => t + g.rev, 0))}</div></div><span class="spacer"></span>${handSeg('day', d)}</div><details data-hsd="${d}"><summary>Una per una</summary><div class="hslist"></div></details></div>`; }).join('')}</div>
-    <div class="mf"><div class="small mut" id="hs_n" style="flex:1"></div><button class="btn pri" data-act="hsSave" id="hs_go" disabled>Salva</button></div>`, {wide:true, lock:true});
-  w._hs = {gs, days, kinds, pick:new Map()};
-  $$('details', w).forEach(e => e.addEventListener('toggle', () => { const box = $('.hslist', e); if(!e.open || box.firstChild) return;
-    box.innerHTML = days.get(e.dataset.hsd).map(g => { const x = g.xs[0], q = g.xs.reduce((t, y) => t + y.qty, 0); return `<div class="hsrow" style="--g:${GAMES[x.snap.game].color}">${art(x.snap)}<div style="min-width:0"><div class="nm">${q > 1 ? q + '× ' : ''}${esc(x.snap.name)}${g.xs.length > 1 ? ` <span class="dim">e ${plural(g.xs.length - 1, 'altra', 'altre')}</span>` : ''}</div><div class="st">${money(g.rev)}${x.snap.set ? ' · ' + esc(x.snap.set) : ''}</div></div>${handSeg('one', g.k)}</div>`; }).join(''); handDraw(w); }));
-  handDraw(w);
-}
-function handSeg(t, k){ return `<div class="seg hsseg" data-t="${t}" data-k="${esc(k)}">${handKinds().map((n, i) => `<button type="button" data-act="hsPick" data-i="${i}">${esc(handShort(n))}</button>`).join('')}</div>`; }
-const handOf = (H, t, k) => t === 'all' ? H.gs : t === 'day' ? H.days.get(k) : H.gs.filter(g => g.k === k);
-function handDraw(w){
-  const H = w._hs; $$('.hsseg', w).forEach(e => { const l = handOf(H, e.dataset.t, e.dataset.k), v = H.pick.get(l[0].k), same = l.every(g => H.pick.get(g.k) === v); $$('button', e).forEach((b, i) => { b.classList.toggle('on', same && v === i); b.setAttribute('aria-pressed', same && v === i); }); });
-  const sum = H.kinds.map((n, i) => { const l = H.gs.filter(g => H.pick.get(g.k) === i); return l.length ? `${handShort(n)} ${money(l.reduce((t, g) => t + g.rev, 0))}` : ''; }).filter(Boolean), tot = H.gs.reduce((t, g) => t + g.xs.length, 0), n = H.gs.reduce((t, g) => t + (H.pick.has(g.k) ? g.xs.length : 0), 0);
-  $('#hs_n', w).textContent = `${n} su ${tot}${sum.length ? ' · ' + sum.join(' · ') : ''}`; $('#hs_go', w).disabled = !n;
-}
-function handPick(w, seg, i){
-  const H = w._hs, l = handOf(H, seg.dataset.t, seg.dataset.k), off = l.every(g => H.pick.get(g.k) === i);   // secondo tocco: torna da decidere
-  l.forEach(g => off ? H.pick.delete(g.k) : H.pick.set(g.k, i)); w._dirty = H.pick.size > 0; handDraw(w);
-}
-function handSave(w){
-  const H = w._hs, by = new Map(); H.pick.forEach((i, k) => by.set(k, H.kinds[i])); let n = 0;
-  db.sales.forEach(x => { if(!isHandGen(x.platform)) return; const o = x.order && orderById(x.order), to = by.get(o ? 'o' + x.order : 's' + x.id); if(!to) return; x.platform = to; if(o && isHandGen(o.platform)) o.platform = to; n++; });
-  if(!n) return; save(); closeModal(w); render(); const left = handTodo().reduce((t, g) => t + g.xs.length, 0);
-  toastU(`${plural(n, 'vendita divisa', 'vendite divise')}${left ? `, ${left === 1 ? 'ne resta 1' : `ne restano ${left}`}` : ''}`);
-}
 /* di persona non si spedisce: un ordine passato a “Di persona” non resta da spedire */
 function handDone(o){ if(isHand(o.platform) && (o.status === 'da_spedire' || o.status === 'spedito')) o.status = 'consegnato'; }
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0].toUpperCase()}</span>` : ''; }
@@ -5738,9 +5696,6 @@ document.addEventListener('click', async e => {
     case 'expSave': expSave(); break;
     case 'expDel': if(await confirmBox('Eliminare questa spesa?', 'Elimina', true)){ db.expenses = db.expenses.filter(x => x.id !== id); save(); closeAll(); render(); toast('Spesa eliminata', 'ok'); } break;
     case 'saleSettings': saleSettingsForm(); break;
-    case 'handSplit': handSplit(); break;
-    case 'hsPick': handPick(topModal(), el.closest('.hsseg'), +el.dataset.i); break;
-    case 'hsSave': handSave(topModal()); break;
     case 'saleSettingsSave': saleSettingsSave(); break;
     case 'platAdd': { const w = topModal(); const box = $('#platRows'); const d = document.createElement('div'); d.innerHTML = w._rowH({name:'', pct:0, fix:0, ship:0}, box.children.length); box.appendChild(d.firstElementChild); $('.p_name', box.lastElementChild).focus(); break; }
     case 'platDel': { const box = $('#platRows'); if(box.children.length <= 1){ toast('Serve almeno una piattaforma.', 'warn'); break; } el.closest('[data-pi]').remove(); break; }
