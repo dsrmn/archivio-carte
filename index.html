@@ -491,7 +491,11 @@ details.dmore>summary b{flex:none;font-weight:600}.msum{color:var(--mut);font-si
 .stats.four{grid-template-columns:repeat(4,1fr)}.regl{margin:-4px 0 12px}details[data-more=tables]{border:0;background:none}details[data-more=tables]>summary{border:1px solid var(--line);border-radius:12px;background:var(--bg2)}details[data-more=tables]>.mbody{padding:12px 0 0}
 .mopen .toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto}   /* con una finestra aperta l'avviso sta in alto: in basso copriva i pulsanti */
 .ctsa{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.ctsa b{display:block}.ctsa em{display:block;font-style:normal;font-size:12.5px;color:var(--mut)}.ctsa .btn{flex:0 0 auto}
-.ctsi>div{justify-content:flex-start;padding:8px 0}.ctsi>div>span{flex:1;min-width:0}.ctsi .art{width:38px;flex:0 0 38px}.ctsi .ph b{font-size:12px}.ctsi .ph span{display:none}.ctsi strong i{font-style:normal;font-weight:400;color:var(--mut)}
+.ctstop{position:sticky;top:54px;z-index:2;background:var(--panel);padding:12px 16px;border-bottom:1px solid var(--line)}.ctstop input{margin-top:10px}.ctspb{height:6px;margin-top:8px;border-radius:3px;background:var(--line);overflow:hidden}.ctspb i{display:block;height:100%;border-radius:3px;background:var(--ok);transition:width .2s}
+.ctr{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;gap:10px;align-items:center;min-height:92px;padding:8px 0;border-top:1px solid var(--line)}.ctr:first-child{border-top:0}.ctr .art{width:44px}.ctr .ph b{font-size:12px}.ctr .ph span{display:none}.ctr.hidden{display:none}
+.cti{min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left}button.cti{cursor:pointer}.cti b{display:block;font-weight:600;line-height:1.25}.cti em{display:block;font-style:normal;font-size:12.5px;line-height:1.35;color:var(--mut)}.cti strong{color:var(--tx);font-weight:600}.cti em.pos{color:var(--ok)}
+.ctb{width:44px;height:44px;padding:0;border:1px solid var(--line2);border-radius:12px;background:none;color:var(--mut);font-size:18px;cursor:pointer}.ctb.ok{border-color:var(--ok);background:var(--ok);color:#04130c;font-weight:700}.ctb:active{transform:scale(.94)}
+.ctr.done{grid-template-columns:44px minmax(0,1fr) auto}.ctr.done .art,.ctr.done .cti>b,.ctr.done .cti>em:not(.pos){opacity:.5}.cte{grid-column:1/-1;margin:0 0 6px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}.cte output{flex:1;display:flex;align-items:center;justify-content:center;font-weight:600}
 .ctsnav{justify-content:space-between}.ctsnav b{font:600 17px/1.2 "Chakra Petch","Barlow",sans-serif}.ctsnav .btn{min-width:44px;font-size:20px;line-height:1}
 .ctstot{text-align:center}.ctstot b{display:block;font:700 34px/1.1 "Chakra Petch","Barlow",sans-serif;font-variant-numeric:tabular-nums}.ctstot span{display:block;margin-top:4px;font-size:13.5px;color:var(--mut)}
 .ctsbars{display:flex;align-items:flex-end;gap:2px;height:84px;border-bottom:1px solid var(--line2)}.ctsbars i{flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--ac2)}.ctsbars i.on{background:var(--ac)}
@@ -792,7 +796,11 @@ function normDb(d){
     // ordini CardTrader eliminati a mano: la sincronizzazione CardTrader non li registra di nuovo
     if(d.settings.ad && typeof d.settings.ad === 'object') out.settings.ad = {end: str(d.settings.ad.end, 600)};
     if(Array.isArray(d.settings.log)) out.settings.log = d.settings.log.filter(x => typeof x === 'string').slice(-30);   // ultimi invii al cloud (vedi SENT)
-    if(Array.isArray(d.settings.ctIn)) out.settings.ctIn = d.settings.ctIn.map(x => str(x, 40)).filter(Boolean).slice(-500);   // spedizioni CardTrader già inserite in archivio
+    if(Array.isArray(d.settings.ctIn)) out.settings.ctIn = d.settings.ctIn.map(x => str(x, 40)).filter(Boolean).slice(-500);   // spedizioni CardTrader controllate del tutto
+    if(d.settings.ctPart && typeof d.settings.ctPart === 'object'){   // spedizioni a metà: {numero: {voce: copie già controllate}}
+      const cp = {}; Object.keys(d.settings.ctPart).filter(o => /^\d{1,12}$/.test(o)).slice(-20).forEach(o => { const v = d.settings.ctPart[o], q = {}; if(v && typeof v === 'object') Object.keys(v).slice(0, 3000).forEach(k => { const n = int(v[k], 1, 9999, 0); if(n && k.length <= 60) q[k] = n; }); if(Object.keys(q).length) cp[o] = q; });
+      if(Object.keys(cp).length) out.settings.ctPart = cp;
+    }
     if(Array.isArray(d.settings.ctSkip)) out.settings.ctSkip = d.settings.ctSkip.map(x => str(x, 40)).filter(Boolean).slice(-500);
   }
   return out;
@@ -1080,10 +1088,10 @@ function homeMoney(){
 /* ============ SPESA SU CARDTRADER ============
    La funzione ct-spese rilegge gli acquisti (Zero e ordini diretti) e restituisce i totali per giorno, in centesimi:
    e = carte, n = copie, p = pagamenti, r = rimborsi (già esclusi da e), s = spedizioni. Ogni carta costa il suo prezzo più il 5% (CTS_UP):
-   è la cifra mostrata qui ed è il prezzo d'acquisto con cui la carta entra in archivio quando parte la spedizione. Qui resta solo l'ultima lettura, su questo dispositivo:
+   è la cifra mostrata qui ed è il prezzo d'acquisto con cui la carta entra in archivio quando la confermi. Qui resta solo l'ultima lettura, su questo dispositivo:
    non si somma a “Speso in carte”, che conta il prezzo pagato delle carte già inserite. */
 const CTS_KEY = 'dsrArchive.ctspese', CTS_FRESH = 36e5, CTS_UP = 5, CTS_FROM = '2026-11-18';   // le spedizioni di prima dell'archivio non vanno inserite
-const CTS = {uid:'', at:0, days:{}, ships:[], no:0, busy:false, tried:0, err:'', ym:''};
+const CTS = {uid:'', at:0, days:{}, ships:[], raw:{}, no:0, busy:false, tried:0, err:'', ym:''};
 const ctsUid = () => sbSession ? jwtSub(sbSession.access_token) || '' : '';
 const ctsClean = o => { const out = {}; Object.keys(o && typeof o === 'object' ? o : {}).forEach(k => { const d = o[k]; if(!/^\d{4}-\d{2}-\d{2}$/.test(k) || !d) return; const n = x => Math.max(0, Math.round(+d[x]) || 0); out[k] = {e:n('e'), n:n('n'), p:n('p'), r:n('r'), s:n('s')}; }); return out; };
 const ctsShips = a => (Array.isArray(a) ? a : []).map(x => ({i:int(x && x.i, 1, 1e12, 0), d:vDate(x && x.d), sent:vDate(x && x.sent), n:int(x && x.n, 0, 1e6, 0), e:int(x && x.e, 0, 1e9, 0), s:int(x && x.s, 0, 1e9, 0)})).filter(x => x.i && x.d && x.n).slice(0, 300);
@@ -1091,7 +1099,7 @@ const ctsUp = c => Math.round(c * (100 + CTS_UP) / 100);
 function ctsLoad(){ try{ const o = JSON.parse(localStorage.getItem(CTS_KEY) || 'null'); if(o){ CTS.uid = str(o.uid, 60); CTS.at = +o.at || 0; CTS.no = +o.no || 0; CTS.days = ctsClean(o.days); CTS.ships = ctsShips(o.ships); } }catch(e){} }
 function ctsStore(){ try{ localStorage.setItem(CTS_KEY, JSON.stringify({uid:CTS.uid, at:CTS.at, no:CTS.no, days:CTS.days, ships:CTS.ships})); }catch(e){} }
 /* true se per questo accesso c'è (o può esserci) una spesa da mostrare: CardTrader è collegato solo all'account del proprietario */
-function ctsOn(){ const u = ctsUid(); if(!u) return false; if(CTS.uid !== u) Object.assign(CTS, {uid:u, at:0, days:{}, ships:[], no:0, tried:0, err:''}); return !(CTS.no > Date.now() - 7 * 864e5); }
+function ctsOn(){ const u = ctsUid(); if(!u) return false; if(CTS.uid !== u) Object.assign(CTS, {uid:u, at:0, days:{}, ships:[], raw:{}, no:0, tried:0, err:''}); return !(CTS.no > Date.now() - 7 * 864e5); }
 async function ctsCall(body){
   const tok = await sbToken(); if(!tok) throw new Error('accedi di nuovo');
   return fetchJson(`${SB_URL}/functions/v1/ct-spese`, {method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json'}, body:JSON.stringify(body)}, 90000);
@@ -1119,14 +1127,17 @@ function ctsCard(){
   const f = (l, v, sub, c='') => `<div class="fig ${c}"><span>${l}</span><b>${v}</b><em>${sub}</em></div>`, k = x => x.n ? plural(x.n, 'carta', 'carte') : x.s ? 'spedizione' : 'niente';
   return `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Spesa su CardTrader</h2><span class="spacer"></span>${CTS.at ? '<button class="btn sm" data-act="ctsOpen">Giorno per giorno</button>' : ctsBtn()}</div>
   ${CTS.at ? `<div class="figs">${f('Oggi', cMoney(T.tot), k(T), 'main')}${f('Ieri', cMoney(Y.tot), k(Y))}${f(mn(ym), cMoney(M.tot), k(M))}${f(mn(pm), cMoney(B.tot), k(B))}</div>` : ''}
-  ${ctsTodo().map(x => `<div class="alert ctsa"><span><b>${x.sent ? `${plural(x.n, 'carta spedita', 'carte spedite')} verso casa` : `Spedizione in preparazione: ${plural(x.n, 'carta', 'carte')}`}</b><em>${x.sent ? `${cap1(dayTxt(x.sent))} · ${cMoney(ctsUp(x.e))}` : 'Quando parte potrai inserirle in archivio con un tocco.'}</em></span>${x.sent ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Inserisci in archivio</button>` : ''}</div>`).join('')}
+  ${ctsTodo().map(x => { const k = ctsSeen(x.i); return `<div class="alert ctsa"><span><b>${!x.sent ? `Spedizione in preparazione: ${plural(x.n, 'carta', 'carte')}` : k ? `${plural(Math.max(0, x.n - k), 'carta', 'carte')} ancora da confermare` : `${plural(x.n, 'carta spedita', 'carte spedite')}, da confermare`}</b><em>${!x.sent ? 'Quando parte potrai confermarle una per una.' : k ? `${k} di ${x.n} già controllate` : `${cap1(dayTxt(x.sent))} · ${cMoney(ctsUp(x.e))}`}</em></span>${x.sent ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Controlla</button>` : ''}</div>`; }).join('')}
   <div class="small dim" style="margin-top:10px">${ctsWhen()}</div>`;
 }
-/* ---- spedizioni da inserire in archivio ---- */
-const ctsDone = i => (db.settings.ctIn || []).includes(String(i)) || db.cards.some(c => c.id.startsWith(`ct${i}-`));
+/* ---- carte spedite: una bozza da controllare; entra in archivio solo la carta confermata ----
+   settings.ctIn = spedizioni finite, settings.ctPart = voci già controllate (confermate o scartate) di quelle a metà */
+const ctsDone = i => (db.settings.ctIn || []).includes(String(i));
 const ctsTodo = () => CTS.ships.filter(x => x.d >= CTS_FROM && !ctsDone(x.i));
+const ctsSeen = i => Object.values((db.settings.ctPart || {})[i] || {}).reduce((t, q) => t + q, 0);
 const CT_COND = {'mint':'NM', 'near mint':'NM', 'slightly played':'EX', 'moderately played':'GD', 'played':'LP', 'heavily played':'PL', 'poor':'PO'};
-/* una voce per stampa, condizione, lingua, edizione, giorno e prezzo; codici fissi, così la stessa spedizione inserita da due dispositivi non raddoppia */
+/* una voce per stampa, condizione, lingua, edizione, giorno e prezzo. Il codice dipende solo dai dati di CardTrader:
+   resta uguale fra una volta e l'altra, e la stessa carta confermata da due dispositivi non raddoppia */
 function ctsRows(order, list, cat){
   const m = new Map(), yes = v => v === true || v === 'true' || v === 1;
   (Array.isArray(list) ? list : []).forEach(x => {
@@ -1135,45 +1146,83 @@ function ctsRows(order, list, cat){
     const o = {game: k ? k.game : ({4:'ygo', 5:'pkm', 15:'op'})[+x.g] || 'other', name: k ? k.name : x.name, set: k ? k.set : x.exp, code: k ? k.code : str(find(/collector_number/i), 40), rarity: k ? k.rarity : str(find(/rarity/i), 60), img: k ? k.img : '', ct: +x.b || null, cm: k ? k.cm : null,
       lang: LANGS.includes(lang) ? lang : 'EN', cond: CT_COND[str(find(/^condition$/i), 40).toLowerCase()] || 'NM', edition: yes(find(/first_edition/i)) ? '1st' : '', foil: Object.keys(p).some(k => /foil|reverse/i.test(k) && yes(p[k])),
       buy: Math.round((+x.p || 0) * (100 + CTS_UP)) / 1e4, buyDate: vDate(x.d), buySrc:'CardTrader', status:'coll', notes: [yes(p.signed) && 'Firmata', yes(p.altered) && 'Alterata', x.graded && 'Gradata'].filter(Boolean).join(', ')};
-    const key = [o.name, o.set, o.code, o.rarity, o.ct, o.cond, o.lang, o.edition, o.foil ? 1 : 0, o.buyDate, o.buy, o.notes].join('|'), g = m.get(key);
-    if(g) g.qty += int(x.q, 1, 9999, 1); else m.set(key, {...o, key, qty:int(x.q, 1, 9999, 1), miss:!k});
+    const key = [+x.b || fold(x.name).replace(/[^a-z0-9]/g, '').slice(0, 16), o.cond + o.lang + (o.edition ? 1 : 0) + (o.foil ? 1 : 0) + (yes(p.signed) ? 's' : '') + (yes(p.altered) ? 'a' : '') + (x.graded ? 'g' : ''), o.buyDate.slice(2).replace(/-/g, ''), +x.p || 0].join('-'), g = m.get(key), q = int(x.q, 1, 9999, 1);
+    if(g) g.o.qty += q; else m.set(key, {k:key, o:{...o, qty:q}, miss:!k});
   });
-  return [...m.values()].sort((a, b) => a.key < b.key ? -1 : 1).map((o, n) => { const c = normCard({...o, id:`ct${order}-${n + 1}`}); return c && {c, miss:o.miss}; }).filter(Boolean);
+  return [...m.values()].map(x => { const c = normCard({...x.o, id:`ct${order}-${x.k}`}); return c && {k:x.k, c, all:c.qty, miss:x.miss, st:'', open:false}; }).filter(Boolean).sort((a, b) => cmpStr(a.c.name, b.c.name) || cmpStr(a.c.set, b.c.set) || cmpStr(a.k, b.k));
 }
+let CTR = null;   // spedizione aperta: {i, rows, own, chg}
 async function ctsIn(i){
   const s = CTS.ships.find(x => x.i === i); if(!s || ctsDone(i)) return;
-  const w = openModal(`<div class="mh"><h2>Carte spedite</h2></div><div class="mb mut">Leggo le carte della spedizione…</div>`, {lock:true}); let rows;
-  try{
-    const q = await ctsCall({order:i}); if(!q.ok || !q.data || !Array.isArray(q.data.cards)) throw new Error(q.data && q.data.error || 'HTTP ' + q.status);
-    const ids = [...new Set(q.data.cards.map(x => +x.b).filter(Boolean))], cat = new Map();
-    for(let n = 0; n < ids.length; n += 150){
-      const r = await sbRest(`catalog?select=ct_blueprint,game,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${ids.slice(n, n + 150).join(',')})`); if(!r.ok || !Array.isArray(r.data)) throw new Error('catalogo non raggiungibile');
-      r.data.forEach(x => cat.set(+x.ct_blueprint, {...catRow(x), game: Object.keys(CT_GAME).find(g => CT_GAME[g].game === x.game) || 'other'}));
-    }
-    rows = ctsRows(i, q.data.cards, cat); if(!rows.length) throw new Error('la spedizione è vuota');
-  }catch(e){ closeModal(w); toast('Non riesco a leggere la spedizione: ' + ctsErr(e) + '.', 'bad', 6000); return; }
-  closeModal(w);
-  const n = rows.reduce((t, x) => t + x.c.qty, 0), tot = r2(rows.reduce((t, x) => t + x.c.buy * x.c.qty, 0)), miss = rows.filter(x => x.miss).length;
-  const v = openModal(`<div class="mh"><h2>Carte spedite</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
-  <div class="ctstot"><b>${plural(n, 'carta', 'carte')}</b><span>${money(tot)} in tutto, con il ${CTS_UP}% già aggiunto a ogni carta</span></div>
-  ${miss ? `<div class="alert warn">${ic('warn')} ${plural(miss, 'voce non è nel catalogo: la inserisco', 'voci non sono nel catalogo: le inserisco')} con i dati di CardTrader, senza immagine.</div>` : ''}
-  <div class="ctsl ctsi">${rows.slice().sort((a, b) => cmpStr(a.c.name, b.c.name)).map(({c}) => `<div>${art(c)}<span><b>${esc(c.name)}</b><em>${[c.set, c.rarity].filter(Boolean).map(esc).join(' · ')}</em><em>${[c.cond, c.lang, c.edition ? EDITIONS[c.edition] : '', c.foil ? 'foil' : '', esc(c.notes)].filter(Boolean).join(' · ')}</em></span><strong>${c.qty > 1 ? `<i>${c.qty} ×</i> ` : ''}${money(c.buy)}</strong></div>`).join('')}</div>
-  <div class="small dim">Entrano in archivio senza posto, con prezzo e giorno d'acquisto già scritti.</div></div>
-  <div class="mf"><button class="btn" data-act="ctsSkip">Le ho già inserite</button><button class="btn pri" data-act="ctsGo">Inserisci ${plural(n, 'carta', 'carte')}</button></div>`, {lock:true});
-  v._cts = {i, rows, n};
+  let raw = CTS.raw[i];
+  if(!raw){
+    const w = openModal(`<div class="mh"><h2>Carte da confermare</h2></div><div class="mb mut">Leggo le carte della spedizione…</div>`, {lock:true});
+    try{
+      const q = await ctsCall({order:i}); if(!q.ok || !q.data || !Array.isArray(q.data.cards)) throw new Error(q.data && q.data.error || 'HTTP ' + q.status);
+      const ids = [...new Set(q.data.cards.map(x => +x.b).filter(Boolean))], cat = new Map();
+      for(let n = 0; n < ids.length; n += 150){
+        const r = await sbRest(`catalog?select=ct_blueprint,game,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${ids.slice(n, n + 150).join(',')})`); if(!r.ok || !Array.isArray(r.data)) throw new Error('catalogo non raggiungibile');
+        r.data.forEach(x => cat.set(+x.ct_blueprint, {...catRow(x), game: Object.keys(CT_GAME).find(g => CT_GAME[g].game === x.game) || 'other'}));
+      }
+      if(!q.data.cards.length) throw new Error('la spedizione è vuota');
+      raw = CTS.raw[i] = {cards:q.data.cards, cat};
+    }catch(e){ closeModal(w); toast('Non riesco a leggere la spedizione: ' + ctsErr(e) + '.', 'bad', 6000); return; }
+    closeModal(w);
+  }
+  const seen = (db.settings.ctPart || {})[i] || {}, have = new Set(db.cards.map(c => c.id)), own = new Map();
+  db.cards.forEach(c => { if(c.ct && placeable(c)) own.set(c.ct, (own.get(c.ct) || 0) + c.qty); });
+  const every = ctsRows(i, raw.cards, raw.cat), rows = every.filter(x => !seen[x.k] && !have.has(x.c.id));
+  if(!rows.length){ ctsMark(i); save(); render(); toast('Questa spedizione è già stata controllata tutta.', 'ok', 4000); return; }
+  const X = CTR = {i, rows, own, chg:false, tot:every.reduce((t, x) => t + x.all, 0), old:every.filter(x => !rows.includes(x))};
+  const miss = rows.filter(x => x.miss).length;
+  const w = openModal(`<div class="mh"><h2>Carte da confermare</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
+  <div class="ctstop"><div id="ctsProg"></div><input type="search" id="ctsQ" placeholder="Cerca la carta che hai in mano" aria-label="Cerca fra le carte spedite" autocomplete="off" enterkeyhint="search"></div>
+  <div class="mb stack">${miss ? `<div class="alert warn">${ic('warn')} ${plural(miss, 'carta non è nel catalogo: ha', 'carte non sono nel catalogo: hanno')} solo i dati di CardTrader, senza immagine.</div>` : ''}
+  <div id="ctsList">${rows.map(ctsRow).join('')}</div><div class="empty hidden" id="ctsNone">Nessuna carta con questo nome fra quelle da confermare.</div>
+  <div class="small dim">Tocca una carta per cambiare copie, condizione, lingua o edizione prima di confermarla.</div>
+  <div><button class="btn sm ghost" data-act="ctsSkip">Non inserire le carte rimaste</button></div></div>
+  <div class="mf"><button class="btn pri" data-act="close">Continuo dopo</button></div>`, {lock:true, onClose:() => { if(CTR === X) CTR = null; if(X.chg) render(); }});
+  const q = $('#ctsQ', w); q.addEventListener('input', ctsFind); q.addEventListener('focus', () => q.select());
+  w.addEventListener('change', e => { const f = e.target.dataset.ctf, x = f && ctsX(e.target); if(x){ x.c[f] = e.target.value; ctsDraw(x); } });
+  ctsProg();
 }
-function ctsMark(i){ const l = db.settings.ctIn || (db.settings.ctIn = []); if(!l.includes(String(i))) l.push(String(i)); }
-async function ctsGo(){
-  const w = topModal(), x = w && w._cts; if(!x || x.busy) return; x.busy = true;
-  if(ctsDone(x.i)){ closeAll(); toast('Questa spedizione è già in archivio.', 'warn'); render(); return; }
-  await snapTake('Prima di inserire una spedizione CardTrader');
-  const now = Date.now(); db.cards.push(...x.rows.map(({c}, n) => ({...c, added:now + n, updated:now + n}))); ctsMark(x.i);
-  save(); closeAll(); render(); toastU(`${plural(x.n, 'carta inserita', 'carte inserite')} in archivio`);
+const ctsX = el => { const e = el.closest('.ctr'); return e && CTR ? CTR.rows.find(x => x.k === e.dataset.k) : null; };
+function ctsRow(x){
+  const c = x.c, n = CTR ? CTR.own.get(c.ct) || 0 : 0, nm = esc(c.name), sel = (f, o, l) => `<div class="f m2"><label>${l}</label><select data-ctf="${f}" aria-label="${l}">${o.map(([v, t]) => `<option value="${v}" ${v === c[f] ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>`;
+  const info = `<b>${nm}</b><em>${[c.set, c.rarity].filter(Boolean).map(esc).join(' · ')}</em><em>${[c.cond, c.lang, c.edition ? EDITIONS[c.edition] : '', c.foil ? 'foil' : '', esc(c.notes)].filter(Boolean).join(' · ')}</em>`;
+  if(x.st) return `<div class="ctr done ${x.st}" data-k="${esc(x.k)}">${art(c)}<span class="cti">${info}<em class="${x.st === 'ok' ? 'pos' : ''}">${x.st === 'ok' ? `✓ ${x.all > 1 ? (c.qty < x.all ? `${c.qty} di ${x.all}` : c.qty) + ' in archivio' : 'In archivio'}` : 'Non inserita'}</em></span><button class="btn sm" data-act="ctsBack">Annulla</button></div>`;
+  return `<div class="ctr" data-k="${esc(x.k)}">${art(c)}<button type="button" class="cti" data-act="ctsEd" aria-expanded="${x.open}">${info}<em><strong>${c.qty > 1 || x.all > 1 ? `${c.qty} × ` : ''}${money(c.buy)}</strong>${c.buyDate ? ` · presa il ${fmtD(c.buyDate).slice(0, 5)}` : ''}${n ? ` · ne hai già ${n}` : ''}</em></button>
+  <button type="button" class="ctb" data-act="ctsNo" aria-label="Non inserire ${nm}">✕</button><button type="button" class="ctb ok" data-act="ctsOk" aria-label="Conferma ${nm}">✓</button>
+  ${x.open ? `<div class="form cte">${x.all > 1 ? `<div class="f m2"><label>Copie arrivate</label><div class="stepper"><button type="button" data-act="ctsQty" data-d="-1" aria-label="Una in meno">−</button><output>${c.qty}</output><button type="button" data-act="ctsQty" data-d="1" aria-label="Una in più">+</button></div></div>` : ''}${sel('cond', CONDS.map(([k, t]) => [k, `${k} · ${t}`]), 'Condizione')}${sel('lang', LANGS.map(l => [l, l]), 'Lingua')}${sel('edition', Object.entries(EDITIONS), 'Edizione')}</div>` : ''}</div>`;
+}
+function ctsDraw(x){ const e = $$('#ctsList .ctr').find(e => e.dataset.k === x.k); if(!e) return; const t = document.createElement('div'); t.innerHTML = ctsRow(x); const n = t.firstElementChild; e.replaceWith(n); return n; }
+function ctsProg(){
+  const X = CTR, p = $('#ctsProg'); if(!X || !p) return;
+  const sum = a => a.reduce((t, x) => t + x.all, 0), done = sum(X.old) + sum(X.rows.filter(x => x.st)), left = X.tot - done;
+  p.innerHTML = `<div class="row nowrap"><b>${left ? (left === 1 ? 'Manca 1 carta' : `Mancano ${left} carte`) : 'Hai controllato tutto'}</b><span class="spacer"></span><span class="small mut">${done} di ${X.tot}</span></div><div class="ctspb"><i style="width:${X.tot ? done / X.tot * 100 : 0}%"></i></div>`;
+  const b = $('.mf .pri', p.closest('.mwrap')); if(b) b.textContent = left ? 'Continuo dopo' : 'Fatto';
+}
+function ctsFind(){
+  const nz = v => fold(v).replace(/[^a-z0-9]+/g, ' '), ws = nz($('#ctsQ').value).split(' ').filter(Boolean); let n = 0;
+  $$('#ctsList .ctr').forEach(e => { const x = CTR.rows.find(x => x.k === e.dataset.k), h = x ? nz([x.c.name, x.c.set, x.c.code, x.c.rarity].join(' ')) : '', on = ws.every(w => h.includes(w)); e.classList.toggle('hidden', !on); if(on) n++; });
+  $('#ctsNone').classList.toggle('hidden', n > 0);
+}
+function ctsMark(i){ const l = db.settings.ctIn || (db.settings.ctIn = []); if(!l.includes(String(i))) l.push(String(i)); if(db.settings.ctPart){ delete db.settings.ctPart[i]; if(!Object.keys(db.settings.ctPart).length) delete db.settings.ctPart; } }
+/* conferma ('ok'), scarta ('no') o annulla ('') una voce */
+function ctsSet(x, st){
+  const X = CTR, now = Date.now(); if(!X || !x || x.st === st || now - (x.t || 0) < 350) return;   // un doppio tocco non annulla subito
+  if(x.st === 'ok') db.cards = db.cards.filter(c => c.id !== x.c.id);
+  if(st === 'ok' && !db.cards.some(c => c.id === x.c.id)) db.cards.push({...normCard(x.c), added:now, updated:now});
+  x.st = st; x.t = now; x.open = false; X.chg = true;
+  const seen = X.old.concat(X.rows.filter(y => y.st));
+  if(seen.length === X.old.length + X.rows.length) ctsMark(X.i);
+  else { db.settings.ctIn = (db.settings.ctIn || []).filter(o => o !== String(X.i)); (db.settings.ctPart || (db.settings.ctPart = {}))[X.i] = Object.fromEntries(seen.map(y => [y.k, y.all])); }
+  save(); const n = ctsDraw(x), f = n && $(st ? '[data-act=ctsBack]' : '[data-act=ctsOk]', n); if(f) f.focus({preventScroll:true}); if(n && $('#ctsQ').value) ctsFind(); ctsProg(); ctsPaint();
 }
 async function ctsSkip(){
-  const w = topModal(), x = w && w._cts; if(!x) return;
-  if(!(await confirmBox('Tolgo questa spedizione dalle cose da inserire, senza aggiungere carte. Va bene?', 'Sì, sono già dentro'))) return;
-  ctsMark(x.i); save(); closeAll(); render(); toastU('Spedizione segnata come già inserita');
+  const X = CTR; if(!X) return;
+  if(!(await confirmBox('Le carte che non hai ancora confermato non entrano in archivio, e questa spedizione non ti viene più proposta. Va bene?', 'Sì, non inserirle'))) return;
+  ctsMark(X.i); save(); X.chg = false; closeAll(); render(); toastU('Fatto: la spedizione non è più da confermare');
 }
 const homeCts = () => { if(!ctsOn()) return ''; setTimeout(ctsRefresh, 0); return `<section class="panel" id="ctsCard">${ctsCard()}</section>`; };
 function ctsBody(){
@@ -1185,8 +1234,8 @@ function ctsBody(){
   ${S.tot ? `<div><div class="ctsbars" role="img" aria-label="Spesa giorno per giorno">${Array.from({length:nd}, (_, i) => { const v = val(i + 1), iso = ym + '-' + pad2(i + 1); return `<i class="${iso === t ? 'on' : ''}" title="${i + 1} ${MONTHS_L[m - 1].toLowerCase()}: ${cMoney(v)}" style="height:${v ? Math.max(3, v / mx * 100) : 0}%"></i>`; }).join('')}</div><div class="ctsx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div></div>` : ''}
   <div class="ctsl">${keys.map(k => { const x = CTS.days[k], sub = [x.n ? plural(x.n, 'carta', 'carte') : '', x.n && x.p > 1 ? `${x.p} pagamenti` : '', x.s ? `spedizione ${cMoney(x.s)}` : '', x.r ? `rimborsati ${cMoney(ctsUp(x.r))}` : ''].filter(Boolean).join(' · '); return `<div><span><b>${cap1(dayTxt(k))}</b><em>${sub}</em></span><strong>${cMoney(ctsUp(x.e) + x.s)}</strong></div>`; }).join('')}</div>
   ${all.length > 1 ? more('ctsm', 'Mese per mese', '', `<div class="ctsl">${all.map(k => { const x = ctsSum(k); return `<button data-act="ctsMonth" data-ym="${k}" class="${k === ym ? 'on' : ''}"><span><b>${MONTHS_L[+k.slice(5) - 1]} ${k.slice(0, 4)}</b><em>${plural(x.n, 'carta', 'carte')}</em></span><strong>${cMoney(x.tot)}</strong></button>`; }).join('')}</div>`) : ''}
-  ${CTS.ships.length ? more('ctss', 'Spedizioni a casa', '', `<div class="ctsl">${CTS.ships.map(x => { const dn = ctsDone(x.i), old = x.d < CTS_FROM, go = !dn && !old && x.sent; return `<div><span><b>${cap1(dayTxt(x.d))}</b><em>${plural(x.n, 'carta', 'carte')} · ${cMoney(ctsUp(x.e))} · ${dn ? 'in archivio' : old ? 'prima dell\'archivio' : x.sent ? 'da inserire' : 'in preparazione'}</em></span>${go ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Inserisci</button>` : ''}</div>`; }).join('')}</div>`) : ''}
-  <div class="small dim">Al prezzo di ogni carta è aggiunto il ${CTS_UP}%; la spedizione resta com'è. Ogni carta conta nel giorno in cui l'hai pagata, anche con CardTrader Zero e anche se hai usato il credito. Questa cifra è a parte: “Speso in carte” conta solo le carte già inserite in archivio.</div>`;
+  ${CTS.ships.length ? more('ctss', 'Spedizioni a casa', '', `<div class="ctsl">${CTS.ships.map(x => { const dn = ctsDone(x.i), old = x.d < CTS_FROM, go = !dn && !old && x.sent; return `<div><span><b>${cap1(dayTxt(x.d))}</b><em>${plural(x.n, 'carta', 'carte')} · ${cMoney(ctsUp(x.e))} · ${dn ? 'controllata' : old ? 'prima dell\'archivio' : x.sent ? 'da confermare' : 'in preparazione'}</em></span>${go ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Controlla</button>` : ''}</div>`; }).join('')}</div>`) : ''}
+  <div class="small dim">Al prezzo di ogni carta è aggiunto il ${CTS_UP}%; la spedizione resta com'è. Ogni carta conta nel giorno in cui l'hai pagata, anche con CardTrader Zero e anche se hai usato il credito. Questa cifra è a parte: “Speso in carte” conta solo le carte già in archivio.</div>`;
 }
 function ctsOpen(){
   CTS.ym = today().slice(0, 7);
@@ -1886,7 +1935,7 @@ async function sbLogin(email, password){
   if(!r.ok || !r.data || !r.data.access_token) throw new Error(r.data && (r.data.error_description || r.data.msg || r.data.message) || 'Accesso non riuscito');
   sbSet(r.data, email);
 }
-function sbLogout(){ sbSession = null; sbStore(); try{ localStorage.removeItem(CTS_KEY); }catch(e){} Object.assign(CTS, {uid:'', at:0, days:{}, ships:[], no:0, tried:0, err:''}); }
+function sbLogout(){ sbSession = null; sbStore(); try{ localStorage.removeItem(CTS_KEY); }catch(e){} Object.assign(CTS, {uid:'', at:0, days:{}, ships:[], raw:{}, no:0, tried:0, err:''}); }
 let tokP = null;   // un rinnovo alla volta: il codice di rinnovo vale una volta sola
 async function sbToken(force){
   if(!sbSession) return null;
@@ -4174,6 +4223,7 @@ function mergeDb(B, L, R){
   }
   const skip = [...new Set([...(r.ctSkip || []), ...(l.ctSkip || [])])]; if(skip.length) out.settings.ctSkip = skip.slice(-500);
   const cin = [...new Set([...(r.ctIn || []), ...(l.ctIn || [])])]; if(cin.length) out.settings.ctIn = cin.slice(-500);
+  const cpa = {}; [r.ctPart || {}, l.ctPart || {}].forEach(p => Object.keys(p).forEach(o => { if(!cin.includes(o)) cpa[o] = {...cpa[o], ...p[o]}; })); if(Object.keys(cpa).length) out.settings.ctPart = cpa; else delete out.settings.ctPart;
   out.settings.log = [...new Set([...(l.log || []), ...(r.log || [])])].slice(-30);
   out.undo = L.undo || null;
   return {db: normDb(out), check};
@@ -5446,7 +5496,11 @@ document.addEventListener('click', async e => {
     case 'alShow': hideSet(''); render(); break;
     case 'ctsOpen': ctsOpen(); break;
     case 'ctsIn': ctsIn(+el.dataset.i); break;
-    case 'ctsGo': ctsGo(); break;
+    case 'ctsOk': ctsSet(ctsX(el), 'ok'); break;
+    case 'ctsNo': ctsSet(ctsX(el), 'no'); break;
+    case 'ctsBack': ctsSet(ctsX(el), ''); break;
+    case 'ctsEd': { const x = ctsX(el); if(x){ x.open = !x.open; const n = ctsDraw(x); if(n) $('.cti', n).focus({preventScroll:true}); } break; }
+    case 'ctsQty': { const x = ctsX(el); if(x){ x.c.qty = Math.min(x.all, Math.max(1, x.c.qty + (+el.dataset.d))); ctsDraw(x); } break; }
     case 'ctsSkip': ctsSkip(); break;
     case 'ctsNow': ctsRefresh(true); break;
     case 'ctsMonth': { const [y, m] = CTS.ym.split('-').map(Number); CTS.ym = el.dataset.ym || isoOf(new Date(y, m - 1 + (+el.dataset.d), 1)).slice(0, 7); ctsPaint(); if(el.dataset.ym) $('.ctsnav').scrollIntoView({block:'center'}); break; }
