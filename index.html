@@ -1308,7 +1308,8 @@ async function edImgs(names){
   try{
     for(let i = 0; i < need.length; i += 30){
       const part = need.slice(i, i + 30), r = await sbRest(`catalog?select=name,image_url&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&image_url=not.is.null&name=in.(${encodeURIComponent(part.map(n => `"${n.replace(/["\\]/g, '\\$&')}"`).join(','))})&order=ct_blueprint.asc&limit=1000`);
-      part.forEach(n => { ED.img[edKey(n)] = ''; }); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => { const k = edKey(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
+      if(!r.ok || !Array.isArray(r.data)) break;   // server in difficoltà: non segno “senza immagine” (resterebbe salvato per sempre), riprovo alla prossima apertura
+      part.forEach(n => { ED.img[edKey(n)] = ''; }); r.data.forEach(x => { const k = edKey(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
     }
     edStore(); ctsPaint();
   }catch(e){} finally{ ED.imb = false; }

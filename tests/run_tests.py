@@ -22,6 +22,16 @@ if shutil.which('npx'):
     ok = t.returncode == 0 and ' 0 falliti' in t.stdout
     print(f"{'OK  ' if ok else 'KO  '} ct_archivio_index_test.ts")
     if not ok: bad.append('ct_archivio_index_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
+    # conti della funzione Supabase ct-spese (Acquisti CardTrader)
+    t = subprocess.run(['npx', '--yes', 'tsx', os.path.join(HERE, 'ct_spese_test.ts')], capture_output=True, text=True, timeout=600)
+    ok = t.returncode == 0 and 'FAILS 0' in t.stdout
+    print(f"{'OK  ' if ok else 'KO  '} ct_spese_test.ts")
+    if not ok: bad.append('ct_spese_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
+    # funzione Supabase ct-immagini (CardTrader e supabase-js finti)
+    t = subprocess.run(['npx', '--yes', 'deno', 'run', '--allow-env', '--allow-read', '--import-map', os.path.join(HERE, 'deno', 'import_map.json'), os.path.join(HERE, 'ct_immagini_test.ts')], capture_output=True, text=True, timeout=600)
+    ok = t.returncode == 0 and ' 0 falliti' in t.stdout
+    print(f"{'OK  ' if ok else 'KO  '} ct_immagini_test.ts")
+    if not ok: bad.append('ct_immagini_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
 for s in SUITES:
     t0 = time.time()
     r = subprocess.run([sys.executable, os.path.join(HERE, s)], capture_output=True, text=True, timeout=900)
