@@ -43,3 +43,16 @@ export function spese(orders: any[], box: any[]) {
   for (const [g, t] of Object.entries(times)) { t.sort((a, b) => a - b); days[g].p = t.filter((x, i) => !i || x - t[i - 1] > 60_000).length; }
   return { days, other };
 }
+
+/** ordini arrivati o in viaggio verso casa, dal più recente: i = numero, d = giorno del pagamento, sent = giorno di partenza ("" se non ancora partito), n = copie, e = carte, s = spedizione */
+export function shipments(orders: any[]) {
+  return orders.filter((o) => !o.cancelled_at && !CANCELED.test(String(o.state)) && o.paid_at).map((o) => {
+    const it = (o.order_items ?? []).filter((i: any) => !i.deleted_at);
+    return { i: Number(o.id), d: dayOf(o.paid_at), sent: dayOf(o.sent_at), state: String(o.state ?? ""), zero: o.via_cardtrader_zero === true, n: it.reduce((a: number, i: any) => a + (Number(i.quantity) || 1), 0), e: it.reduce((a: number, i: any) => a + cents(i.buyer_price) * (Number(i.quantity) || 1), 0), s: cents(o.order_shipping_method?.buyer_price) };
+  }).sort((a, b) => b.d.localeCompare(a.d) || b.i - a.i);
+}
+/** le carte di una spedizione, una per riga: b = blueprint, p = prezzo di una copia in centesimi, d = giorno in cui è stata pagata */
+export function shipCards(o: any) {
+  const zero = o.via_cardtrader_zero === true;
+  return (o.order_items ?? []).filter((i: any) => !i.deleted_at).map((i: any) => ({ b: Number(i.blueprint_id) || 0, g: Number(i.game_id) || 0, c: Number(i.category_id) || 0, name: String(i.name ?? ""), exp: String(i.expansion ?? ""), q: Number(i.quantity) || 1, p: cents(i.buyer_price), d: dayOf(zero ? i.created_at ?? o.paid_at : o.paid_at), props: i.properties ?? {}, graded: i.graded === true }));
+}
