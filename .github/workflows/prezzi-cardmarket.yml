@@ -14,7 +14,7 @@ jobs:
   prezzi:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Recupera i file del giro precedente
         # se un gioco non si scarica, lo script tiene il suo file di ieri invece di cancellarlo dal ramo cm-data
         run: |

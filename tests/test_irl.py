@@ -34,6 +34,10 @@ with sync_playwright() as p:
         eq([m['s4'],m['s5'],m['s6'],m['v'],ev("orderById('o1').platform")],['Di persona','IRL PayPal','IRL PayPal','Vinted','IRL PayPal'],f'{tag}: ordine diviso tutto insieme, il resto fermo'); eq(sorted([m['s1'],m['s2'],m['s3']]),['IRL PayPal','IRL contanti','IRL contanti'],f'{tag}: eccezione rispettata')
         t=g.inner_text('#view'); check('1 vendita di persona non dice' in t and 'IRL contanti' in t and 'IRL PayPal' in t and 'IRL in tutto: 6 vendite' in t,f'{tag}: registro separato con totale IRL'); g.wait_for_timeout(200); g.evaluate("[...document.querySelectorAll('h2')].find(h=>h.textContent.startsWith('Per piattaforma')).scrollIntoView();scrollBy(0,-90)"); g.wait_for_timeout(200); g.screenshot(path=f'{SHOTS}/irl_reg_{tag}.png')
         ev("undoLast()"); g.wait_for_timeout(100); eq(ev("db.sales.filter(x=>x.platform==='Di persona').length"),6,f'{tag}: si può annullare')
-        ev("ui.reg.page='ord';render()"); check(ev("$$('#view .list .srow').length")==0,f'{tag}: ordini IRL consegnati nascosti'); c.close()
+        ev("ui.reg.page='ord';render()"); check(ev("$$('#view .list .srow').length")==0,f'{tag}: ordini IRL consegnati nascosti')
+        # carta ancora segnata “In vendita su: Di persona”: il modulo propone una voce IRL vera, non quella vecchia da dividere
+        ev("closeAll();db.cards[1].plat='Di persona';db.cards[0].plat='Vinted';sellForm('b')"); eq(ev("[$('#x_plat').value,[...$('#x_plat').options].map(o=>o.text).includes('Di persona')]"),['IRL PayPal',False],f'{tag}: carta “Di persona” → ultima voce IRL usata')
+        ev("closeAll();PREF.plat='Vinted';sellForm('b')"); eq(ev("$('#x_plat').value"),'IRL contanti',f'{tag}: senza una voce IRL usata di recente → la prima')
+        ev("closeAll();sellForm('a')"); eq(ev("$('#x_plat').value"),'Vinted',f'{tag}: le altre piattaforme della carta restano'); ev("closeAll()"); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)

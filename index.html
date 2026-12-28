@@ -1043,7 +1043,10 @@ function prefSave(){ try{ localStorage.setItem('dsrArchive.pref', JSON.stringify
 const more = (k, title, sum, html, open) => `<details class="dmore" data-more="${k}" ${open || PREF.more[k] ? 'open' : ''}><summary><b>${title}</b><span class="msum" data-msum="${k}">${sum || ''}</span></summary><div class="mbody">${html}</div></details>`;
 const showField = q => { const e = $(q), d = e && e.closest('details'); if(d) d.open = true; };
 /* piattaforma proposta: quella della carta, poi l'ultima che hai usato, poi la predefinita */
-const curPlat = c => (c && c.plat) || (PREF.plat && platByName(PREF.plat) ? PREF.plat : SS().def);
+const curPlat = c => { const lp = PREF.plat && platByName(PREF.plat) ? PREF.plat : SS().def; if(!c || !c.plat) return lp;
+  // carta segnata ancora “Di persona” ma la voce è stata divisa in contanti e PayPal: proponi una delle due, se no la vendita nasce da dividere
+  if(isHandGen(c.plat) && !platByName(c.plat)){ const ks = SS().platforms.map(p => p.name).filter(n => isHand(n) && !isHandGen(n)); if(ks.length) return ks.includes(PREF.plat) ? PREF.plat : ks[0]; }
+  return c.plat; };
 function platUsed(p){ if(p && p !== PREF.plat && platByName(p)){ PREF.plat = p; prefSave(); } }
 /* scelta della piattaforma a pulsanti; il menu resta sotto, nascosto, ed è lui a tenere il valore */
 const platPick = (id, cur) => `<div class="pchips" data-pc="${id}"></div><select id="${id}" class="vh" tabindex="-1" aria-hidden="true">${platOpts(cur)}</select>`;
