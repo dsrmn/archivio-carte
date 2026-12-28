@@ -7,6 +7,7 @@ fails=[]; errs=[]
 def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 jwt='x.'+base64.urlsafe_b64encode(json.dumps({'sub':'u1'}).encode()).decode().rstrip('=')+'.y'
 H={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
+RETE=re.compile(r'^https?://')   # niente rete vera: 'http**' non basta con tutte le versioni di Playwright
 NOMI=['Heavy Storm','Solemn Judgment','Icarus Attack',"Vanity's Fiend",'Kycoo the Ghost Destroyer']+[f'Riempitivo {i}' for i in range(6,221)]
 RANK=[{'name':n,'decks':400-i,'copies':(400-i)*(3 if n=='Icarus Attack' else 1)} for i,n in enumerate(NOMI)]
 CAT=[{'ct_blueprint':b,'game':'Yu-Gi-Oh!','expansion':e,'expansion_code':'x','name':n,'version':'','rarity':r,'number':'1','image_url':f'https://img.test/{b}.jpg','cm_ids':[]} for b,n,e,r in ((11,'Solemn Judgment','Magic Force','Ultra Rare'),(12,'Solemn Judgment','Gold Series','Gold Rare'),(13,"Vanity's Fiend",'Strike of Neos','Rare'),(14,'Icarus Attack','Force of the Breaker','Common'))]
@@ -18,7 +19,7 @@ with sync_playwright() as p:
     b=p.chromium.launch()
     for tag,vp in (('pc',{'width':1280,'height':850}),('tel',{'width':360,'height':700})):
         tel=tag=='tel'; srv={'full':0,'light':0,'ed':'ok','ct':'ok','img':0}
-        c=b.new_context(viewport=vp,service_workers='block',is_mobile=tel,has_touch=tel,timezone_id='Europe/Rome'); c.route('http**',lambda r:r.abort()); c.clock.install(time='2026-12-15T10:00:00+01:00')
+        c=b.new_context(viewport=vp,service_workers='block',is_mobile=tel,has_touch=tel,timezone_id='Europe/Rome'); c.route(RETE,lambda r:r.abort()); c.clock.install(time='2026-12-15T10:00:00+01:00')
         def ct(r):
             if r.request.method!='POST': return r.fulfill(status=200,headers=H)
             full=bool(json.loads(r.request.post_data or '{}').get('buys')); srv['full' if full else 'light']+=1
@@ -58,6 +59,6 @@ with sync_playwright() as p:
         srv['ct']='500'; srv['ed']='no'; g.reload(); ev("t=>{sbSession={access_token:t,refresh_token:'r',expires_at:Date.now()+36e6,email:'a@b.it'};ctsOn();ctsOpen()}",jwt); g.wait_for_function("CTS.buys&&ED.list.length"); g.wait_for_timeout(150); check('Solemn Judgment' in T('.ctcs') and ev("edRows()[4].tot")==0,f'{tag}: senza rete restano carte e lista dell\'ultima volta')
         g.go_back(); g.wait_for_function("ui.view==='home'"); check(True,f'{tag}: indietro torna in Home'); ev("sbLogout()"); g.wait_for_timeout(150); check(ev("idbRun(['kv'],'readonly',t=>t.objectStore('kv').get('ctsBuys'))")is None and ev("CTS.buys")is None,f'{tag}: uscendo le carte comprate si cancellano'); c.close()
     # lista non raggiungibile la prima volta
-    c=b.new_context(service_workers='block'); c.route('http**',lambda r:r.abort()); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(APP); g.evaluate("t=>{sbSession={access_token:t,refresh_token:'r',expires_at:Date.now()+36e6};ctsOn();ctsOpen();CTS.tab='ed';ctsPaint()}",jwt); g.wait_for_function("ED.err&&!ED.busy"); check('Non riesco a leggere la lista Edison' in g.inner_text('#ctsBox'),'lista non raggiungibile: detto chiaro'); c.close()
+    c=b.new_context(service_workers='block'); c.route(RETE,lambda r:r.abort()); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(APP); g.evaluate("t=>{sbSession={access_token:t,refresh_token:'r',expires_at:Date.now()+36e6};ctsOn();ctsOpen();CTS.tab='ed';ctsPaint()}",jwt); g.wait_for_function("ED.err&&!ED.busy"); check('Non riesco a leggere la lista Edison' in g.inner_text('#ctsBox'),'lista non raggiungibile: detto chiaro'); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)
