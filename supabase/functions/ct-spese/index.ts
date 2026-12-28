@@ -1,12 +1,13 @@
 // ct-spese: quanto spende il proprietario su CardTrader (ordini diretti e CardTrader Zero). SOLO LETTURA:
 // chiama CardTrader solo in GET e non scrive niente nel database.
 //  {}            totali per giorno (vedi logic.ts) ed elenco delle spedizioni; ogni volta rilegge tutto lo storico
+//  {buys: true}  in più le carte comprate, giorno per giorno
 //  {order: id}   le carte di una spedizione, per inserirle nell'archivio: lo fa il sito, dopo la conferma
 // Mai venditori o indirizzi.
 // Accesso: login del proprietario oppure header x-run-key (chiave "ct" in sync_keys).
 // Segreto: CARDTRADER_TOKEN.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { shipCards, shipments, spese } from "./logic.ts";
+import { bought, shipCards, shipments, spese } from "./logic.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-run-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
     for (let page = 1; page <= 20; page++) { const l = await ct(`/orders?order_as=buyer&from=2015-01-01&limit=100&page=${page}&sort=date.desc`); orders.push(...l); if (l.length < 100) break; }
     const box = await boxP;
 
-    return json({ ok: true, at: new Date().toISOString(), ...spese(orders, box), ships: shipments(orders) });
+    return json({ ok: true, at: new Date().toISOString(), ...spese(orders, box), ships: shipments(orders), ...(body.buys === true ? { buys: bought(orders, box) } : {}) });
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);
   }
