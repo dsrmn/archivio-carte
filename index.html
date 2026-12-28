@@ -493,6 +493,10 @@ details.dmore>summary b{flex:none;font-weight:600}.msum{color:var(--mut);font-si
 .cti{min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left}button.cti{cursor:pointer}.cti b{display:block;font-weight:600;line-height:1.25}.cti em{display:block;font-style:normal;font-size:12.5px;line-height:1.35;color:var(--mut)}.cti strong{color:var(--tx);font-weight:600}.cti em.pos{color:var(--ok)}
 .ctb{width:44px;height:44px;padding:0;border:1px solid var(--line2);border-radius:12px;background:none;color:var(--mut);font-size:18px;cursor:pointer}.ctb.ok{border-color:var(--ok);background:var(--ok);color:#04130c;font-weight:700}.ctb:active{transform:scale(.94)}
 .ctr.done{grid-template-columns:44px minmax(0,1fr) auto}.ctr.done .art,.ctr.done .cti>b,.ctr.done .cti>em:not(.pos){opacity:.5}.cte{grid-column:1/-1;margin:0 0 6px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}.cte output{flex:1;display:flex;align-items:center;justify-content:center;font-weight:600}
+.ctsw{max-width:860px}.tapf{cursor:pointer}.stats.two{grid-template-columns:1fr 1fr;margin:0}.edlow{display:flex;align-items:center;gap:8px}.edlow select{width:auto}
+.ctsl>.ctday{position:relative;padding-right:26px}.chev{position:absolute;right:4px;top:50%;width:8px;height:8px;margin-top:-6px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s}[aria-expanded=true]>.chev{margin-top:-2px;transform:rotate(225deg)}
+.ctsl>.ctcs{display:block;margin:0 0 10px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)}.ctc{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.ctcs>.ctc:first-child{border-top:0}.ctc>span{flex:1;min-width:0}.ctc .art,.edr .art{width:40px;flex:0 0 40px}.ctc .ph b,.edr .ph b{font-size:12px}.ctc .ph span,.edr .ph span{display:none}.ctc strong{font-size:15px}.ctc strong i{font-style:normal;font-weight:400;color:var(--mut)}.edt{color:var(--ac)}
+.ctsl>.edr{justify-content:flex-start}.edr>span{flex:1;min-width:0}.edn{flex:0 0 26px;font:600 13px/1 "Chakra Petch","Barlow",sans-serif;font-style:normal;color:var(--dim);text-align:right}.edr strong{text-align:right;font-size:20px}.edr strong u{display:block;text-decoration:none;font:400 11.5px/1.3 "Barlow",sans-serif;color:var(--mut)}.edr.zero strong{color:var(--bad)}.edr.few strong{color:var(--warn)}
 .ctsnav{justify-content:space-between}.ctsnav b{font:600 17px/1.2 "Chakra Petch","Barlow",sans-serif}.ctsnav .btn{min-width:44px;font-size:20px;line-height:1}
 .ctstot{text-align:center}.ctstot b{display:block;font:700 34px/1.1 "Chakra Petch","Barlow",sans-serif;font-variant-numeric:tabular-nums}.ctstot span{display:block;margin-top:4px;font-size:13.5px;color:var(--mut)}
 .ctsbars{display:flex;align-items:flex-end;gap:2px;height:84px;border-bottom:1px solid var(--line2)}.ctsbars i{flex:1;min-width:0;border-radius:3px 3px 0 0;background:var(--ac2)}.ctsbars i.on{background:var(--ac)}
@@ -1022,13 +1026,14 @@ function render(){ LOTBAL = null; NOPL = null; fitPlaceholder(); navSoon();
   catch(err){ console.error(err); $('#view').innerHTML = `<div class="alert bad">Si è verificato un errore di visualizzazione. I dati sono salvi: prova a ricaricare la pagina.<br><span class="small mono">${esc(err && err.message)}</span></div>`; }
 }
 function renderInner(){
-  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === (ui.view === 'org' ? 'store' : ui.view)));
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === (ui.view === 'org' ? 'store' : ui.view === 'cts' ? 'home' : ui.view)));
   const v = $('#view');
   if(ui.view === 'home') v.innerHTML = viewHome();
   else if(ui.view === 'arch'){ v.innerHTML = viewArch(); renderResults(); }
   else if(ui.view === 'store') v.innerHTML = viewStore();
   else if(ui.view === 'org') v.innerHTML = viewOrg();
   else if(ui.view === 'sales') v.innerHTML = viewSales();
+  else if(ui.view === 'cts') v.innerHTML = viewCts();
   else if(ui.view === 'data'){ v.innerHTML = viewData(); snapFill(); }
   ui.highlight = null;
   $$('.subnav .on', v).forEach(b => { const n = b.parentElement; if(n.scrollWidth > n.clientWidth) n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; });
@@ -1052,7 +1057,7 @@ function spot(id){
 /* avvisi della Home: quelli che non ti interessano si possono nascondere (su questo dispositivo, per 60 giorni) */
 const HIDE_KEY = 'dsrArchive.hide';
 /* cosa ricorda questo dispositivo: parti aperte e ultima piattaforma usata */
-const PREF = (() => { let o = {}; try{ o = JSON.parse(localStorage.getItem('dsrArchive.pref') || '{}') || {}; }catch(e){} return {more: o.more && typeof o.more === 'object' ? o.more : {}, plat: typeof o.plat === 'string' ? o.plat : ''}; })();
+const PREF = (() => { let o = {}; try{ o = JSON.parse(localStorage.getItem('dsrArchive.pref') || '{}') || {}; }catch(e){} return {more: o.more && typeof o.more === 'object' ? o.more : {}, plat: typeof o.plat === 'string' ? o.plat : '', edLow: +o.edLow || 3}; })();
 function prefSave(){ try{ localStorage.setItem('dsrArchive.pref', JSON.stringify(PREF)); }catch(e){} }
 const more = (k, title, sum, html, open) => `<details class="dmore" data-more="${k}" ${open || PREF.more[k] ? 'open' : ''}><summary><b>${title}</b><span class="msum" data-msum="${k}">${sum || ''}</span></summary><div class="mbody">${html}</div></details>`;
 const showField = q => { const e = $(q), d = e && e.closest('details'); if(d) d.open = true; };
@@ -1088,7 +1093,7 @@ function homeMoney(){
    è la cifra mostrata qui ed è il prezzo d'acquisto con cui la carta entra in archivio quando la confermi. Qui resta solo l'ultima lettura, su questo dispositivo:
    non si somma a “Speso in carte”, che conta il prezzo pagato delle carte già inserite. */
 const CTS_KEY = 'dsrArchive.ctspese', CTS_FRESH = 36e5, CTS_UP = 5, CTS_FROM = '2026-11-18';   // le spedizioni di prima dell'archivio non vanno inserite
-const CTS = {uid:'', at:0, days:{}, ships:[], raw:{}, no:0, busy:false, tried:0, err:'', ym:''};
+const CTS = {uid:'', at:0, days:{}, ships:[], raw:{}, buys:null, open:null, no:0, busy:false, tried:0, triedB:0, err:'', ym:'', tab:'buys', cat:new Map()};
 const ctsUid = () => sbSession ? jwtSub(sbSession.access_token) || '' : '';
 const ctsClean = o => { const out = {}; Object.keys(o && typeof o === 'object' ? o : {}).forEach(k => { const d = o[k]; if(!/^\d{4}-\d{2}-\d{2}$/.test(k) || !d) return; const n = x => Math.max(0, Math.round(+d[x]) || 0); out[k] = {e:n('e'), n:n('n'), p:n('p'), r:n('r'), s:n('s')}; }); return out; };
 const ctsShips = a => (Array.isArray(a) ? a : []).map(x => ({i:int(x && x.i, 1, 1e12, 0), d:vDate(x && x.d), sent:vDate(x && x.sent), n:int(x && x.n, 0, 1e6, 0), e:int(x && x.e, 0, 1e9, 0), s:int(x && x.s, 0, 1e9, 0)})).filter(x => x.i && x.d && x.n).slice(0, 300);
@@ -1096,23 +1101,26 @@ const ctsUp = c => Math.round(c * (100 + CTS_UP) / 100);
 function ctsLoad(){ try{ const o = JSON.parse(localStorage.getItem(CTS_KEY) || 'null'); if(o){ CTS.uid = str(o.uid, 60); CTS.at = +o.at || 0; CTS.no = +o.no || 0; CTS.days = ctsClean(o.days); CTS.ships = ctsShips(o.ships); } }catch(e){} }
 function ctsStore(){ try{ localStorage.setItem(CTS_KEY, JSON.stringify({uid:CTS.uid, at:CTS.at, no:CTS.no, days:CTS.days, ships:CTS.ships})); }catch(e){} }
 /* true se per questo accesso c'è (o può esserci) una spesa da mostrare: CardTrader è collegato solo all'account del proprietario */
-function ctsOn(){ const u = ctsUid(); if(!u) return false; if(CTS.uid !== u) Object.assign(CTS, {uid:u, at:0, days:{}, ships:[], raw:{}, no:0, tried:0, err:''}); return !(CTS.no > Date.now() - 7 * 864e5); }
+function ctsOn(){ const u = ctsUid(); if(!u) return false; if(CTS.uid !== u) Object.assign(CTS, {uid:u, at:0, days:{}, ships:[], raw:{}, buys:null, open:null, no:0, tried:0, triedB:0, err:''}); return !(CTS.no > Date.now() - 7 * 864e5); }
 async function ctsCall(body){
   const tok = await sbToken(); if(!tok) throw new Error('accedi di nuovo');
   return fetchJson(`${SB_URL}/functions/v1/ct-spese`, {method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json'}, body:JSON.stringify(body)}, 90000);
 }
 const ctsErr = e => e.name === 'AbortError' ? 'CardTrader non risponde' : e instanceof TypeError ? 'connessione assente' : str(e.message, 160);
 async function ctsRefresh(manual){
-  if(CTS.busy || !ctsOn()) return; if(!manual && (Date.now() - Math.max(CTS.at, CTS.tried) < CTS_FRESH || !navigator.onLine)) return;
-  const u = CTS.uid; CTS.busy = true; CTS.tried = Date.now(); CTS.err = ''; ctsPaint();
+  const full = ui.view === 'cts';
+  if(CTS.busy || !ctsOn()) return; const last = full ? Math.max(CTS.buys ? CTS.buys.at : 0, CTS.triedB) : Math.max(CTS.at, CTS.tried);   // la lettura con le carte ha i suoi tempi: quella leggera della Home non basta
+  if(!manual && (Date.now() - last < CTS_FRESH || !navigator.onLine)) return;
+  const u = CTS.uid; CTS.busy = true; CTS.tried = Date.now(); if(full) CTS.triedB = CTS.tried; CTS.err = ''; ctsPaint();
   try{
-    const q = await ctsCall({});
+    const q = await ctsCall(full ? {buys:true} : {});
     if(ctsUid() !== u) return;   // nel frattempo è cambiato account
     if(q.status === 403){ CTS.no = Date.now(); CTS.days = {}; CTS.ships = []; ctsStore(); return; }
     if(!q.ok || !q.data || !q.data.ok) throw new Error(q.data && q.data.error || 'HTTP ' + q.status);
     CTS.days = ctsClean(q.data.days); CTS.ships = ctsShips(q.data.ships); CTS.at = Date.now(); ctsStore();
+    if(q.data.buys){ CTS.buys = {at:CTS.at, ...ctsBuysClean(q.data.buys)}; idbRun(['kv'], 'readwrite', t => t.objectStore('kv').put({uid:u, ...CTS.buys}, 'ctsBuys')); }
   }catch(e){ CTS.err = ctsErr(e); if(manual) toast('Spesa CardTrader: ' + CTS.err + '.', 'bad', 6000); }
-  finally{ CTS.busy = false; ctsPaint(); }
+  finally{ CTS.busy = false; ctsPaint(); if(!full && ui.view === 'cts') setTimeout(ctsRefresh, 0); }
 }
 /* somma dei giorni che iniziano con “pre” (2026-12-28, 2026-12, 2026) */
 function ctsSum(pre){ const t = {tot:0, e:0, n:0, p:0, r:0, s:0, d:0}; Object.keys(CTS.days).forEach(k => { if(!k.startsWith(pre)) return; const x = CTS.days[k]; ['e','n','p','r','s'].forEach(f => { t[f] += x[f]; }); if(x.n) t.d++; }); t.r = ctsUp(t.r); t.tot = ctsUp(t.e) + t.s; return t; }
@@ -1122,8 +1130,8 @@ const ctsBtn = () => `<button class="btn sm ghost" data-act="ctsNow" ${CTS.busy 
 function ctsCard(){
   const t = today(), y = daysAgo(1), ym = t.slice(0, 7), pm = isoOf(new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)).slice(0, 7), T = ctsSum(t), Y = ctsSum(y), M = ctsSum(ym), B = ctsSum(pm), mn = x => MONTHS_L[+x.slice(5) - 1];
   const f = (l, v, sub, c='') => `<div class="fig ${c}"><span>${l}</span><b>${v}</b><em>${sub}</em></div>`, k = x => x.n ? plural(x.n, 'carta', 'carte') : x.s ? 'spedizione' : 'niente';
-  return `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Spesa su CardTrader</h2><span class="spacer"></span>${CTS.at ? '<button class="btn sm" data-act="ctsOpen">Giorno per giorno</button>' : ctsBtn()}</div>
-  ${CTS.at ? `<div class="figs">${f('Oggi', cMoney(T.tot), k(T), 'main')}${f('Ieri', cMoney(Y.tot), k(Y))}${f(mn(ym), cMoney(M.tot), k(M))}${f(mn(pm), cMoney(B.tot), k(B))}</div>` : ''}
+  return `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Spesa su CardTrader</h2><span class="spacer"></span>${CTS.at ? '<button class="btn sm" data-act="ctsOpen">Vedi le carte</button>' : ctsBtn()}</div>
+  ${CTS.at ? `<div class="figs tapf" data-act="ctsOpen">${f('Oggi', cMoney(T.tot), k(T), 'main')}${f('Ieri', cMoney(Y.tot), k(Y))}${f(mn(ym), cMoney(M.tot), k(M))}${f(mn(pm), cMoney(B.tot), k(B))}</div>` : ''}
   ${ctsTodo().map(x => { const k = ctsSeen(x.i); return `<div class="alert ctsa"><span><b>${!x.sent ? `Spedizione in preparazione: ${plural(x.n, 'carta', 'carte')}` : k ? `${plural(Math.max(0, x.n - k), 'carta', 'carte')} ancora da confermare` : `${plural(x.n, 'carta spedita', 'carte spedite')}, da confermare`}</b><em>${!x.sent ? 'Quando parte potrai confermarle una per una.' : k ? `${k} di ${x.n} già controllate` : `${cap1(dayTxt(x.sent))} · ${cMoney(ctsUp(x.e))}`}</em></span>${x.sent ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Controlla</button>` : ''}</div>`; }).join('')}
   <div class="small dim" style="margin-top:10px">${ctsWhen()}</div>`;
 }
@@ -1229,20 +1237,113 @@ function ctsBody(){
   return `<div class="row nowrap ctsnav">${nav(-1, 'Mese precedente', ym <= first)}<b>${MONTHS_L[m - 1]} ${y}</b>${nav(1, 'Mese dopo', ym >= t.slice(0, 7))}</div>
   <div class="ctstot"><b>${cMoney(S.tot)}</b><span>${S.n ? `${plural(S.n, 'carta', 'carte')} in ${plural(S.d, 'giorno', 'giorni')}` : 'Nessun acquisto in questo mese'}${S.s ? ` · spedizioni comprese (${cMoney(S.s)})` : ''}${S.r ? ` · già tolti ${cMoney(S.r)} rimborsati` : ''}</span></div>
   ${S.tot ? `<div><div class="ctsbars" role="img" aria-label="Spesa giorno per giorno">${Array.from({length:nd}, (_, i) => { const v = val(i + 1), iso = ym + '-' + pad2(i + 1); return `<i class="${iso === t ? 'on' : ''}" title="${i + 1} ${MONTHS_L[m - 1].toLowerCase()}: ${cMoney(v)}" style="height:${v ? Math.max(3, v / mx * 100) : 0}%"></i>`; }).join('')}</div><div class="ctsx"><span>1</span><span>${Math.ceil(nd / 2)}</span><span>${nd}</span></div></div>` : ''}
-  <div class="ctsl">${keys.map(k => { const x = CTS.days[k], sub = [x.n ? plural(x.n, 'carta', 'carte') : '', x.n && x.p > 1 ? `${x.p} pagamenti` : '', x.s ? `spedizione ${cMoney(x.s)}` : '', x.r ? `rimborsati ${cMoney(ctsUp(x.r))}` : ''].filter(Boolean).join(' · '); return `<div><span><b>${cap1(dayTxt(k))}</b><em>${sub}</em></span><strong>${cMoney(ctsUp(x.e) + x.s)}</strong></div>`; }).join('')}</div>
+  <div class="ctsl">${keys.map(k => { const x = CTS.days[k], on = CTS.open === k, sub = [x.n ? plural(x.n, 'carta', 'carte') : '', x.n && x.p > 1 ? `${x.p} pagamenti` : '', x.s ? `spedizione ${cMoney(x.s)}` : '', x.r ? `rimborsati ${cMoney(ctsUp(x.r))}` : ''].filter(Boolean).join(' · '); return x.n ? `<button data-act="ctsDay" data-k="${k}" aria-expanded="${on}" class="ctday"><span><b>${cap1(dayTxt(k))}</b><em>${sub}</em></span><strong>${cMoney(ctsUp(x.e) + x.s)}</strong><i class="chev"></i></button>${on ? `<div class="ctcs">${ctsDayCards(k)}</div>` : ''}` : `<div><span><b>${cap1(dayTxt(k))}</b><em>${sub}</em></span><strong>${cMoney(ctsUp(x.e) + x.s)}</strong></div>`; }).join('')}</div>
   ${all.length > 1 ? more('ctsm', 'Mese per mese', '', `<div class="ctsl">${all.map(k => { const x = ctsSum(k); return `<button data-act="ctsMonth" data-ym="${k}" class="${k === ym ? 'on' : ''}"><span><b>${MONTHS_L[+k.slice(5) - 1]} ${k.slice(0, 4)}</b><em>${plural(x.n, 'carta', 'carte')}</em></span><strong>${cMoney(x.tot)}</strong></button>`; }).join('')}</div>`) : ''}
   ${CTS.ships.length ? more('ctss', 'Spedizioni a casa', '', `<div class="ctsl">${CTS.ships.map(x => { const dn = ctsDone(x.i), old = x.d < CTS_FROM, go = !dn && !old && x.sent; return `<div><span><b>${cap1(dayTxt(x.d))}</b><em>${plural(x.n, 'carta', 'carte')} · ${cMoney(ctsUp(x.e))} · ${dn ? 'controllata' : old ? 'prima dell\'archivio' : x.sent ? 'da confermare' : 'in preparazione'}</em></span>${go ? `<button class="btn sm pri" data-act="ctsIn" data-i="${x.i}">Controlla</button>` : ''}</div>`; }).join('')}</div>`) : ''}
   <div class="small dim">Al prezzo di ogni carta è aggiunto il ${CTS_UP}%; la spedizione resta com'è. Ogni carta conta nel giorno in cui l'hai pagata, anche con CardTrader Zero e anche se hai usato il credito. Questa cifra è a parte: “Speso in carte” conta solo le carte già in archivio.</div>`;
 }
-function ctsOpen(){
-  CTS.ym = today().slice(0, 7);
-  openModal(`<div class="mh"><h2>Spesa su CardTrader</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack" id="ctsBox">${ctsBody()}</div><div class="mf"><div class="row nowrap" style="width:100%"><span class="small dim" id="ctsWhen">${ctsWhen()}</span><span id="ctsBtn">${ctsBtn()}</span></div></div>`);
-  ctsRefresh();
+/* ---- pagina “Acquisti CardTrader”: carte comprate giorno per giorno e carte Edison da ricomprare ---- */
+function ctsBuysClean(b){
+  const prints = {}, rows = [];
+  Object.keys(b && b.prints || {}).forEach(k => { const p = b.prints[k]; if(/^\d{1,12}$/.test(k) && Array.isArray(p)) prints[k] = [str(p[0], 200), str(p[1], 120), int(p[2], 0, 1e6, 0)]; });
+  (Array.isArray(b && b.rows) ? b.rows : []).forEach(x => { if(!Array.isArray(x) || !vDate(x[0]) || !prints[x[1]]) return; rows.push([x[0], +x[1], int(x[2], 1, 9999, 1), int(x[3], 0, 1e8, 0), int(x[4], 0, 1e12, 0), str(x[5], 1)]); });
+  return {prints, rows};
 }
+async function ctsBuysLoad(){
+  if(CTS.buys) return; const u = CTS.uid, o = await idbRun(['kv'], 'readonly', t => t.objectStore('kv').get('ctsBuys'));
+  if(!CTS.buys && o && o.uid === u && CTS.uid === u){ CTS.buys = {at:+o.at || 0, ...ctsBuysClean(o)}; ctsPaint(); }
+}
+/* rarità e immagine dal catalogo, solo per le carte che si stanno guardando */
+async function ctsCat(ids){
+  const need = [...new Set(ids)].filter(b => b && !CTS.cat.has(b)); if(!need.length) return; need.forEach(b => CTS.cat.set(b, null));
+  try{
+    for(let n = 0; n < need.length; n += 150){ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${need.slice(n, n + 150).join(',')})`); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => CTS.cat.set(+x.ct_blueprint, catRow(x))); }
+    ctsPaint();
+  }catch(e){ need.forEach(b => { if(!CTS.cat.get(b)) CTS.cat.delete(b); }); }
+}
+/* copie possedute e in arrivo, per nome (tutte le stampe Yu-Gi-Oh!). In arrivo = pagate e non ancora in archivio: ferme da CardTrader, in viaggio o da confermare */
+function ctsCopies(){
+  const own = new Map(), inc = new Map(), add = (m, n, q) => { const k = normTxt(n); m.set(k, Math.max(0, (m.get(k) || 0) + q)); };
+  db.cards.forEach(c => { if(c.game === 'ygo' && placeable(c)) add(own, c.name, c.qty); });
+  if(CTS.buys){
+    const wait = new Set(ctsTodo().map(x => x.i)), done = {};
+    wait.forEach(i => Object.entries((db.settings.ctPart || {})[i] || {}).forEach(([k, q]) => { const b = k.split('-')[0]; done[b] = (done[b] || 0) + q; }));
+    CTS.buys.rows.forEach(([, b, q, , o, st]) => { const p = CTS.buys.prints[b]; if(p[2] !== 4 || !(st !== 's' || wait.has(o))) return; if(o && done[b]){ const x = Math.min(q, done[b]); done[b] -= x; q -= x; } if(q) add(inc, p[0], q); });
+  }
+  return {own, inc};
+}
+function ctsDayCards(day){
+  if(!CTS.buys) return `<div class="small mut">${CTS.busy ? 'Leggo le carte…' : 'Non riesco a leggere le carte: tocca “Aggiorna”.'}</div>`;
+  const m = new Map(); CTS.buys.rows.forEach(x => { if(x[0] !== day) return; const k = x[1] + '|' + x[3] + '|' + x[5], g = m.get(k); if(g) g.q += x[2]; else m.set(k, {b:x[1], q:x[2], p:x[3], st:x[5], o:x[4]}); });
+  const xs = [...m.values()].map(x => ({...x, pr:CTS.buys.prints[x.b], k:CTS.cat.get(x.b)})).sort((a, b) => cmpStr(a.pr[0], b.pr[0])); if(!xs.length) return '<div class="small mut">Le carte di questo giorno arrivano con il prossimo aggiornamento.</div>';
+  ctsCat(xs.map(x => x.b)); const C = ctsCopies(), rank = edRank();
+  return xs.map(({b, q, p, st, o, pr, k}) => { const game = ({4:'ygo', 5:'pkm', 15:'op'})[pr[2]] || 'other', n = normTxt(pr[0]), ow = C.own.get(n) || 0, ed = game === 'ygo' ? rank.get(n) : 0;
+    const where = st === 'p' ? 'in viaggio verso CardTrader' : st === 'k' ? 'pronta da CardTrader' : st === 'w' ? 'in partenza' : !ctsDone(o) && ctsTodo().some(t => t.i === o) ? 'spedita, da confermare' : 'arrivata';
+    return `<div class="ctc">${art({name:pr[0], game, img:k ? k.img : ''})}<span><b>${esc(pr[0])}</b><em>${[pr[1], k && k.rarity].filter(Boolean).map(esc).join(' · ')}</em><em>${where}${game === 'ygo' ? ` · ${ow ? `ne hai ${ow}` : 'non ne hai'}` : ''}${ed ? ` · <span class="edt">Edison n. ${ed}</span>` : ''}</em></span><strong>${q > 1 ? `<i>${q} ×</i> ` : ''}${cMoney(ctsUp(p))}</strong></div>`; }).join('');
+}
+/* ---- Edison: le 200 carte più giocate, dalla lista del bot ping-carte (mazzi di Format Library, aggiornata ogni settimana) ---- */
+const ED_KEY = 'dsrArchive.edison', ED_URL = 'https://raw.githubusercontent.com/dsrmn/ping-carte/HEAD/format_library_stats.json';
+const ED = {at:0, upd:'', decks:0, list:[], img:{}, busy:false, err:'', tried:0, show:'low', open:'', prints:{}};
+const edClean = a => (Array.isArray(a) ? a : []).map(x => ({n:str(x && (x.n || x.name), 120), d:int(x && (x.d || x.decks), 0, 1e6, 0), c:int(x && (x.c || x.copies), 0, 1e6, 0)})).filter(x => x.n).slice(0, 200);
+const edLow = () => int(PREF.edLow, 2, 20, 3);
+let ED_RANK = null; function edRank(){ return ED_RANK || (ED_RANK = new Map(ED.list.map((x, i) => [normTxt(x.n), i + 1]))); }
+function edStore(){ try{ localStorage.setItem(ED_KEY, JSON.stringify({at:ED.at, upd:ED.upd, decks:ED.decks, list:ED.list, img:ED.img})); }catch(e){} }
+async function edLoad(manual){
+  if(!ED.list.length && !ED.at) try{ const o = JSON.parse(localStorage.getItem(ED_KEY) || 'null'); if(o){ ED.list = edClean(o.list); ED.at = +o.at || 0; ED.upd = str(o.upd, 40); ED.decks = int(o.decks, 0, 1e6, 0); Object.keys(o.img || {}).forEach(k => { const u = safeUrl(o.img[k]); if(u) ED.img[k] = u; }); ED_RANK = null; } }catch(e){}
+  if(ED.busy || (!manual && (Date.now() - ED.at < 864e5 || Date.now() - ED.tried < 6e4))) return;
+  ED.busy = true; ED.tried = Date.now(); ED.err = '';
+  try{
+    const r = await fetchJson(ED_URL, {cache:'no-cache'}, 30000), f = r.ok && r.data && r.data.formats && r.data.formats.Edison, l = f ? edClean(f.ranking) : []; if(l.length < 50) throw new Error('lista non trovata');
+    Object.assign(ED, {list:l, at:Date.now(), upd:str(r.data.updated_at, 40), decks:int(f.decks_read, 0, 1e6, 0)}); ED_RANK = null; edStore();
+  }catch(e){ ED.err = ctsErr(e); }
+  finally{ ED.busy = false; ctsPaint(); }
+}
+/* immagini delle carte che non hai: la prima stampa del catalogo che ne ha una */
+async function edImgs(names){
+  const need = names.filter(n => ED.img[normTxt(n)] === undefined); if(!need.length || ED.imb) return; ED.imb = true;
+  try{
+    for(let i = 0; i < need.length; i += 30){
+      const part = need.slice(i, i + 30), r = await sbRest(`catalog?select=name,image_url&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&image_url=not.is.null&name=in.(${encodeURIComponent(part.map(n => `"${n.replace(/["\\]/g, '\\$&')}"`).join(','))})&order=ct_blueprint.asc&limit=1000`);
+      part.forEach(n => { ED.img[normTxt(n)] = ''; }); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => { const k = normTxt(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
+    }
+    edStore(); ctsPaint();
+  }catch(e){} finally{ ED.imb = false; }
+}
+function edRows(){ const C = ctsCopies(); return ED.list.map((x, i) => { const k = normTxt(x.n), own = C.own.get(k) || 0, inc = C.inc.get(k) || 0; return {...x, k, i:i + 1, own, inc, tot:own + inc}; }); }
+function edBody(){
+  if(!ED.list.length) return `<div class="empty">${ED.busy || !ED.err ? 'Leggo la lista delle carte più giocate…' : 'Non riesco a leggere la lista Edison: ' + esc(ED.err) + '.'}</div>`;
+  const low = edLow(), xs = edRows(), zero = xs.filter(x => !x.tot), few = xs.filter(x => x.tot && x.tot < low), l = ED.show === 'zero' ? zero : ED.show === 'all' ? xs : xs.filter(x => x.tot < low), img = new Map(); db.cards.forEach(c => { if(c.game === 'ygo' && c.img){ const k = normTxt(c.name); if(!img.has(k)) img.set(k, c.img); } });
+  edImgs(l.filter(x => !img.has(x.k)).map(x => x.n));
+  const chip = (k, t, n) => `<button class="gchip ${ED.show === k ? 'on' : ''}" data-act="edShow" data-k="${k}" aria-pressed="${ED.show === k}">${t} (${n})</button>`;
+  return `<div class="stats two"><div class="stat" style="--c:var(--bad)"><b class="${zero.length ? 'neg' : ''}">${zero.length}</b><span>${zero.length === 1 ? 'carta a zero copie' : 'carte a zero copie'}</span></div><div class="stat" style="--c:var(--warn)"><b>${few.length}</b><span>con poche copie (meno di ${low})</span></div></div>
+  <div class="row"><div class="ptab" style="margin:0">${chip('low', 'Da prendere', zero.length + few.length)}${chip('zero', 'A zero', zero.length)}${chip('all', 'Tutte', xs.length)}</div><span class="spacer"></span><label class="small mut edlow">Poche = meno di <select id="edLow" aria-label="Quante copie sono poche">${[2, 3, 4, 5, 6, 8, 10].map(n => `<option ${n === low ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+  ${CTS.buys ? '' : `<div class="alert">${CTS.busy ? 'Leggo gli acquisti per contare anche le carte in arrivo…' : 'Le carte in arrivo non sono contate: tocca “Aggiorna”.'}</div>`}
+  <div class="ctsl">${l.map(x => { const on = ED.open === x.k, av = x.d ? x.c / x.d : 0; return `<button data-act="edOpen" data-k="${x.k}" aria-expanded="${on}" class="edr ${x.tot ? x.tot < low ? 'few' : '' : 'zero'}"><i class="edn">${x.i}</i>${art({name:x.n, game:'ygo', img:img.get(x.k) || ED.img[x.k] || ''})}<span><b>${esc(x.n)}</b><em>${ED.decks ? `nel ${Math.max(1, Math.round(x.d / ED.decks * 100))}% dei mazzi` : `in ${x.d} mazzi`}, di solito ${plural(Math.max(1, Math.round(av)), 'copia', 'copie')}</em></span><strong>${x.own}<u>${x.inc ? `+${x.inc} in arrivo` : x.own === 1 ? 'copia' : 'copie'}</u></strong></button>${on ? `<div class="ctcs">${edPrints(x)}</div>` : ''}`; }).join('') || '<div class="empty">Nessuna: di tutte le 200 hai abbastanza copie.</div>'}</div>
+  <div class="small dim">Le 200 carte più giocate in Edison, dalla lista del tuo bot (mazzi di Format Library${ED.upd ? `, aggiornata ${dayTxt(isoOf(new Date(ED.upd)))}` : ''}). Conto tutte le stampe e le lingue: le copie in archivio non vendute, più quelle già pagate su CardTrader e in arrivo.</div>`;
+}
+/* stampe di una carta, con il collegamento alla pagina CardTrader */
+function edPrints(x){
+  const l = ED.prints[x.k]; if(!l) return '<div class="small mut">Cerco le stampe…</div>'; if(!l.length) return '<div class="small mut">Non riesco a leggere le stampe adesso.</div>';
+  return `<div class="small mut" style="padding:8px 0 2px">Aprile su CardTrader:</div>` + l.map(r => `<a class="ctc" href="https://www.cardtrader.com/en/cards/${r.ct}" target="_blank" rel="noopener">${art({name:r.name, game:'ygo', img:r.img})}<span><b>${esc(r.set)}</b><em>${[r.rarity, r.code].filter(Boolean).map(esc).join(' · ')}</em></span>${ic('link')}</a>`).join('');
+}
+async function edOpen(k){
+  ED.open = ED.open === k ? '' : k; ctsPaint(); if(!ED.open || (ED.prints[k] && ED.prints[k].length)) return; const x = ED.list.find(x => normTxt(x.n) === k); let l = [];
+  try{ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&name=eq.${encodeURIComponent(x.n)}&order=ct_blueprint.asc&limit=100`); if(r.ok && Array.isArray(r.data)) l = r.data.map(catRow).filter(r => r.ct); }catch(e){}
+  ED.prints[k] = l; ctsPaint();
+}
+function viewCts(){
+  if(!ctsOn()){ ui.view = 'home'; return viewHome(); }
+  if(!CTS.ym) CTS.ym = today().slice(0, 7);
+  setTimeout(() => { ctsBuysLoad().then(() => ctsRefresh()); edLoad(); }, 0);
+  return `<div class="ctsw"><div class="row nowrap"><h1 style="margin:0;flex:1">Acquisti CardTrader</h1><span id="ctsBtn">${ctsBtn()}</span></div><div class="small dim" id="ctsWhen" style="margin:4px 0 12px">${ctsWhen()}</div>
+  <div id="ctsTabs">${ctsTabs()}</div><div class="stack" id="ctsBox">${CTS.tab === 'ed' ? edBody() : ctsBody()}</div></div>`;
+}
+function ctsTabs(){ const n = ED.list.length ? edRows().filter(x => x.tot < edLow()).length : 0; return `<div class="subnav" role="tablist">${[['buys', 'Carte comprate'], ['ed', `Edison da prendere${n ? ` · <b style="color:var(--warn)">${n}</b>` : ''}`]].map(([k, l]) => `<button role="tab" aria-selected="${CTS.tab === k}" class="${CTS.tab === k ? 'on' : ''}" data-act="ctsTab" data-k="${k}">${l}</button>`).join('')}</div>`; }
+function ctsOpen(){ closeAll(); CTS.ym = today().slice(0, 7); CTS.tab = 'buys'; CTS.open = Object.keys(CTS.days).filter(k => k.startsWith(CTS.ym) && CTS.days[k].n).sort().pop() || null; go('cts'); }
 function ctsPaint(){
   const c = $('#ctsCard'), b = $('#ctsBox');
   if(c){ if(ctsOn()) c.innerHTML = ctsCard(); else c.remove(); }
-  if(b){ b.innerHTML = ctsBody(); $('#ctsWhen').innerHTML = ctsWhen(); $('#ctsBtn').innerHTML = ctsBtn(); }
+  if(b){ if(!ctsOn()){ go('home'); return; } const f = document.activeElement, sel = f && b.contains(f) && f.dataset.act ? `[data-act="${f.dataset.act}"]${f.dataset.k ? `[data-k="${CSS.escape(f.dataset.k)}"]` : ''}` : ''; b.innerHTML = CTS.tab === 'ed' ? edBody() : ctsBody(); $('#ctsTabs').innerHTML = ctsTabs(); $('#ctsWhen').innerHTML = ctsWhen(); $('#ctsBtn').innerHTML = ctsBtn(); if(sel){ const e = $(sel, b); if(e) e.focus({preventScroll:true}); } }
 }
 /* valore delle carte in vendita: prezzo richiesto × copie; netto = tolte le commissioni della piattaforma, una vendita per copia */
 function saleValue(){
@@ -1932,7 +2033,7 @@ async function sbLogin(email, password){
   if(!r.ok || !r.data || !r.data.access_token) throw new Error(r.data && (r.data.error_description || r.data.msg || r.data.message) || 'Accesso non riuscito');
   sbSet(r.data, email);
 }
-function sbLogout(){ sbSession = null; sbStore(); try{ localStorage.removeItem(CTS_KEY); }catch(e){} Object.assign(CTS, {uid:'', at:0, days:{}, ships:[], raw:{}, no:0, tried:0, err:''}); }
+function sbLogout(){ sbSession = null; sbStore(); try{ localStorage.removeItem(CTS_KEY); }catch(e){} idbRun(['kv'], 'readwrite', t => t.objectStore('kv').delete('ctsBuys')); Object.assign(CTS, {uid:'', at:0, days:{}, ships:[], raw:{}, buys:null, open:null, no:0, tried:0, triedB:0, err:''}); }
 let tokP = null;   // un rinnovo alla volta: il codice di rinnovo vale una volta sola
 async function sbToken(force){
   if(!sbSession) return null;
@@ -5461,6 +5562,10 @@ document.addEventListener('click', async e => {
     case 'ctsQty': { const x = ctsX(el); if(x){ x.c.qty = Math.min(x.all, Math.max(1, x.c.qty + (+el.dataset.d))); ctsDraw(x); } break; }
     case 'ctsSkip': ctsSkip(); break;
     case 'ctsNow': ctsRefresh(true); break;
+    case 'ctsTab': CTS.tab = el.dataset.k; ctsPaint(); break;
+    case 'ctsDay': CTS.open = CTS.open === el.dataset.k ? null : el.dataset.k; ctsPaint(); break;
+    case 'edShow': ED.show = el.dataset.k; ctsPaint(); break;
+    case 'edOpen': edOpen(el.dataset.k); break;
     case 'ctsMonth': { const [y, m] = CTS.ym.split('-').map(Number); CTS.ym = el.dataset.ym || isoOf(new Date(y, m - 1 + (+el.dataset.d), 1)).slice(0, 7); ctsPaint(); if(el.dataset.ym) $('.ctsnav').scrollIntoView({block:'center'}); break; }
     case 'goMonth': ui.reg.year = +el.dataset.y; ui.reg.month = +el.dataset.m; ui.reg.plat = ''; ui.reg.page = 'reg'; go('sales'); break;
     case 'archPage': closeAll(); ui.archPage = el.dataset.p; if(ui.view !== 'arch') go('arch'); else { ui.selMode = false; ui.sel.clear(); render(); window.scrollTo(0, 0); } break;
@@ -5736,6 +5841,7 @@ document.addEventListener('change', e => {
   if(t.id === 'bulkStatus'){ const v = t.value; if(!v || !ui.sel.size) { t.value = ''; return; } let n = 0; db.cards.forEach(c => { if(ui.sel.has(c.id)){ c.status = v; if(!placeable(c)) c.loc = {s:null, p:null, sl:null}; c.updated = Date.now(); n++; } }); save(); rerenderArch(); toastU(`Stato aggiornato per ${plural(n, 'voce', 'voci')}.`); return; }
   if(t.id === 'gsort'){ G.sort = t.value; guestRender(); return; }
   if(t.matches('[data-rs]')){ ui.reg[t.dataset.rs] = t.value; render(); return; }
+  if(t.id === 'edLow'){ PREF.edLow = +t.value; prefSave(); ctsPaint(); return; }
   if(t.matches('[data-rg]')){ const k = t.dataset.rg; ui.reg[k] = k === 'plat' ? t.value : +t.value; ui.reg.limit = 60; render(); return; }
   if(t.id === 'x_order'){ const p = platByName($('#x_plat').value), w = topModal(); if(w && w._sell && !w._sell.shipManual) $('#x_shipOut').value = t.value ? '0' : inTxt(p ? p.ship : 0); sellOrderVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
   if(t.id === 'x_plat'){ const w = topModal(); const p = platByName(t.value); if(w && w._sell && !w._sell.saleId && p) $('#x_shipOut').value = String(p.ship).replace('.', ','); sellHandVis(); if(w && w._sell && !w._sell.feeManual) sellAutoFee(); sellSum(); return; }
