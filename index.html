@@ -1264,9 +1264,10 @@ async function ctsCat(ids){
     ctsPaint();
   }catch(e){ need.forEach(b => { if(!CTS.cat.get(b)) CTS.cat.delete(b); }); }
 }
+const edKey = n => normTxt(bareName(n));
 /* copie possedute e in arrivo, per nome (tutte le stampe Yu-Gi-Oh!). In arrivo = pagate e non ancora in archivio: ferme da CardTrader, in viaggio o da confermare */
 function ctsCopies(){
-  const own = new Map(), inc = new Map(), add = (m, n, q) => { const k = normTxt(n); m.set(k, Math.max(0, (m.get(k) || 0) + q)); };
+  const own = new Map(), inc = new Map(), add = (m, n, q) => { const k = edKey(n); m.set(k, Math.max(0, (m.get(k) || 0) + q)); };
   db.cards.forEach(c => { if(c.game === 'ygo' && placeable(c)) add(own, c.name, c.qty); });
   if(CTS.buys){
     const wait = new Set(ctsTodo().map(x => x.i)), done = {};
@@ -1280,7 +1281,7 @@ function ctsDayCards(day){
   const m = new Map(); CTS.buys.rows.forEach(x => { if(x[0] !== day) return; const k = x[1] + '|' + x[3] + '|' + x[5], g = m.get(k); if(g) g.q += x[2]; else m.set(k, {b:x[1], q:x[2], p:x[3], st:x[5], o:x[4]}); });
   const xs = [...m.values()].map(x => ({...x, pr:CTS.buys.prints[x.b], k:CTS.cat.get(x.b)})).sort((a, b) => cmpStr(a.pr[0], b.pr[0])); if(!xs.length) return '<div class="small mut">Le carte di questo giorno arrivano con il prossimo aggiornamento.</div>';
   ctsCat(xs.map(x => x.b)); const C = ctsCopies(), rank = edRank();
-  return xs.map(({b, q, p, st, o, pr, k}) => { const game = ({4:'ygo', 5:'pkm', 15:'op'})[pr[2]] || 'other', n = normTxt(pr[0]), ow = C.own.get(n) || 0, ed = game === 'ygo' ? rank.get(n) : 0;
+  return xs.map(({b, q, p, st, o, pr, k}) => { const game = ({4:'ygo', 5:'pkm', 15:'op'})[pr[2]] || 'other', n = edKey(pr[0]), ow = C.own.get(n) || 0, ed = game === 'ygo' ? rank.get(n) : 0;
     const where = st === 'p' ? 'in viaggio verso CardTrader' : st === 'k' ? 'pronta da CardTrader' : st === 'w' ? 'in partenza' : !ctsDone(o) && ctsTodo().some(t => t.i === o) ? 'spedita, da confermare' : 'arrivata';
     return `<div class="ctc">${art({name:pr[0], game, img:k ? k.img : ''})}<span><b>${esc(pr[0])}</b><em>${[pr[1], k && k.rarity].filter(Boolean).map(esc).join(' · ')}</em><em>${where}${game === 'ygo' ? ` · ${ow ? `ne hai ${ow}` : 'non ne hai'}` : ''}${ed ? ` · <span class="edt">Edison n. ${ed}</span>` : ''}</em></span><strong>${q > 1 ? `<i>${q} ×</i> ` : ''}${cMoney(ctsUp(p))}</strong></div>`; }).join('');
 }
@@ -1289,7 +1290,7 @@ const ED_KEY = 'dsrArchive.edison', ED_URL = 'https://raw.githubusercontent.com/
 const ED = {at:0, upd:'', decks:0, list:[], img:{}, busy:false, err:'', tried:0, show:'low', open:'', prints:{}};
 const edClean = a => (Array.isArray(a) ? a : []).map(x => ({n:str(x && (x.n || x.name), 120), d:int(x && (x.d || x.decks), 0, 1e6, 0), c:int(x && (x.c || x.copies), 0, 1e6, 0)})).filter(x => x.n).slice(0, 200);
 const edLow = () => int(PREF.edLow, 2, 20, 3);
-let ED_RANK = null; function edRank(){ return ED_RANK || (ED_RANK = new Map(ED.list.map((x, i) => [normTxt(x.n), i + 1]))); }
+let ED_RANK = null; function edRank(){ return ED_RANK || (ED_RANK = new Map(ED.list.map((x, i) => [edKey(x.n), i + 1]))); }
 function edStore(){ try{ localStorage.setItem(ED_KEY, JSON.stringify({at:ED.at, upd:ED.upd, decks:ED.decks, list:ED.list, img:ED.img})); }catch(e){} }
 async function edLoad(manual){
   if(!ED.list.length && !ED.at) try{ const o = JSON.parse(localStorage.getItem(ED_KEY) || 'null'); if(o){ ED.list = edClean(o.list); ED.at = +o.at || 0; ED.upd = str(o.upd, 40); ED.decks = int(o.decks, 0, 1e6, 0); Object.keys(o.img || {}).forEach(k => { const u = safeUrl(o.img[k]); if(u) ED.img[k] = u; }); ED_RANK = null; } }catch(e){}
@@ -1303,19 +1304,19 @@ async function edLoad(manual){
 }
 /* immagini delle carte che non hai: la prima stampa del catalogo che ne ha una */
 async function edImgs(names){
-  const need = names.filter(n => ED.img[normTxt(n)] === undefined); if(!need.length || ED.imb) return; ED.imb = true;
+  const need = names.filter(n => ED.img[edKey(n)] === undefined); if(!need.length || ED.imb) return; ED.imb = true;
   try{
     for(let i = 0; i < need.length; i += 30){
       const part = need.slice(i, i + 30), r = await sbRest(`catalog?select=name,image_url&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&image_url=not.is.null&name=in.(${encodeURIComponent(part.map(n => `"${n.replace(/["\\]/g, '\\$&')}"`).join(','))})&order=ct_blueprint.asc&limit=1000`);
-      part.forEach(n => { ED.img[normTxt(n)] = ''; }); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => { const k = normTxt(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
+      part.forEach(n => { ED.img[edKey(n)] = ''; }); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => { const k = edKey(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
     }
     edStore(); ctsPaint();
   }catch(e){} finally{ ED.imb = false; }
 }
-function edRows(){ const C = ctsCopies(); return ED.list.map((x, i) => { const k = normTxt(x.n), own = C.own.get(k) || 0, inc = C.inc.get(k) || 0; return {...x, k, i:i + 1, own, inc, tot:own + inc}; }); }
+function edRows(){ const C = ctsCopies(); return ED.list.map((x, i) => { const k = edKey(x.n), own = C.own.get(k) || 0, inc = C.inc.get(k) || 0; return {...x, k, i:i + 1, own, inc, tot:own + inc}; }); }
 function edBody(){
   if(!ED.list.length) return `<div class="empty">${ED.busy || !ED.err ? 'Leggo la lista delle carte più giocate…' : 'Non riesco a leggere la lista Edison: ' + esc(ED.err) + '.'}</div>`;
-  const low = edLow(), xs = edRows(), zero = xs.filter(x => !x.tot), few = xs.filter(x => x.tot && x.tot < low), l = ED.show === 'zero' ? zero : ED.show === 'all' ? xs : xs.filter(x => x.tot < low), img = new Map(); db.cards.forEach(c => { if(c.game === 'ygo' && c.img){ const k = normTxt(c.name); if(!img.has(k)) img.set(k, c.img); } });
+  const low = edLow(), xs = edRows(), zero = xs.filter(x => !x.tot), few = xs.filter(x => x.tot && x.tot < low), l = ED.show === 'zero' ? zero : ED.show === 'all' ? xs : xs.filter(x => x.tot < low), img = new Map(); db.cards.forEach(c => { if(c.game === 'ygo' && c.img){ const k = edKey(c.name); if(!img.has(k)) img.set(k, c.img); } });
   edImgs(l.filter(x => !img.has(x.k)).map(x => x.n));
   const chip = (k, t, n) => `<button class="gchip ${ED.show === k ? 'on' : ''}" data-act="edShow" data-k="${k}" aria-pressed="${ED.show === k}">${t} (${n})</button>`;
   return `<div class="stats two"><div class="stat" style="--c:var(--bad)"><b class="${zero.length ? 'neg' : ''}">${zero.length}</b><span>${zero.length === 1 ? 'carta a zero copie' : 'carte a zero copie'}</span></div><div class="stat" style="--c:var(--warn)"><b>${few.length}</b><span>con poche copie (meno di ${low})</span></div></div>
@@ -1330,7 +1331,7 @@ function edPrints(x){
   return `<div class="small mut" style="padding:8px 0 2px">Aprile su CardTrader:</div>` + l.map(r => `<a class="ctc" href="https://www.cardtrader.com/en/cards/${r.ct}" target="_blank" rel="noopener">${art({name:r.name, game:'ygo', img:r.img})}<span><b>${esc(r.set)}</b><em>${[r.rarity, r.code].filter(Boolean).map(esc).join(' · ')}</em></span>${ic('link')}</a>`).join('');
 }
 async function edOpen(k){
-  ED.open = ED.open === k ? '' : k; ctsPaint(); if(!ED.open || (ED.prints[k] && ED.prints[k].length)) return; const x = ED.list.find(x => normTxt(x.n) === k); let l = [];
+  ED.open = ED.open === k ? '' : k; ctsPaint(); if(!ED.open || (ED.prints[k] && ED.prints[k].length)) return; const x = ED.list.find(x => edKey(x.n) === k); let l = [];
   try{ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&name=eq.${encodeURIComponent(x.n)}&order=ct_blueprint.asc&limit=100`); if(r.ok && Array.isArray(r.data)) l = r.data.map(catRow).filter(r => r.ct); }catch(e){}
   ED.prints[k] = l; ctsPaint();
 }
@@ -2417,6 +2418,8 @@ function formPick(i){
   $('#f_results').classList.add('hidden');
   formPreview(); toast('Campi compilati: controlla lingua e condizione.', 'ok'); jpForm();
 }
+/* nome senza le note di versione in fondo: “Cold Wave (©1996)” e “Genex Ally Birdman (Alternate Art)” sono sempre la stessa carta */
+const bareName = n => str(n).replace(/(?:\s*\([^()]*\))+\s*$/, '') || str(n);
 const normTxt = v => str(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 async function findImage(c){
   // restituisce {img, ct, cm} se trova la stampa giusta, '' se non sicuro, null se errore di rete/accesso
@@ -5010,8 +5013,8 @@ function cmForm(rows, name){
 function cmAlloc(ok){
   const taken = new Map();
   return ok.map(x => {
-    const p = x.p, nm = normTxt(p.name), st = normTxt(p.set), rr = normTxt(p.rarity);
-    const cs = db.cards.filter(c => placeable(c) && c.game === p.game && (c.cm === x.id || (normTxt(c.name) === nm && normTxt(c.set) === st && (!rr || !c.rarity || normTxt(c.rarity) === rr))))
+    const p = x.p, nm = normTxt(p.name), st = normTxt(p.set), rr = normTxt(p.rarity), noC = n => str(n).replace(/\s*\(©\s*\d{4}\s*\)\s*$/, '');   // l'anno del copyright non c'è nei nomi di Cardmarket
+    const cs = db.cards.filter(c => placeable(c) && c.game === p.game && (c.cm === x.id || (normTxt(noC(c.name)) === nm && normTxt(c.set) === st && (!rr || !c.rarity || normTxt(c.rarity) === rr))))
       .sort((a, b) => ((b.cond === x.cond) + (b.lang === x.lang)) - ((a.cond === x.cond) + (a.lang === x.lang)) || cmpStr(a.buyDate, b.buyDate));
     let need = x.qty; const alloc = [];
     for(const c of cs){ const free = c.qty - (taken.get(c.id) || 0); if(free <= 0 || !need) continue; const q = Math.min(free, need); alloc.push({c, q}); taken.set(c.id, (taken.get(c.id) || 0) + q); need -= q; }
@@ -5376,17 +5379,17 @@ function wishParse(text){
 /* ============ ESPANSIONI: quante ne hai, quali mancano ============ */
 const printKey = (name, code) => normTxt(name) + '|' + normTxt(String(code || '').split('/')[0]).replace(/^0+(?=\d)/, '');
 let SETTOT = null;   // stampe di ogni espansione lette dal catalogo: {'ygo|Espansione': {n, at, p:'nome|numero' una per riga}}
-/* quali stampe del catalogo hai: per nome e numero, o solo per nome se la tua carta non ha il numero giusto */
+/* quali stampe del catalogo hai: per nome e numero, o solo per nome se la tua carta non ha il numero giusto; in ogni caso anche senza le note di versione in fondo al nome */
 function matchPrints(keys, cards){
   const set = new Set(keys), byN = new Map(), got = new Map(); keys.forEach(k => { const n = k.slice(0, k.lastIndexOf('|')); if(!byN.has(n)) byN.set(n, k); });
-  cards.forEach(c => { let k = printKey(c.name, c.code); if(!set.has(k)) k = byN.get(normTxt(c.name)); if(k) got.set(k, (got.get(k) || 0) + c.qty); });
+  cards.forEach(c => { const b = bareName(c.name), k = [printKey(c.name, c.code), printKey(b, c.code)].find(k => set.has(k)) || byN.get(normTxt(c.name)) || byN.get(normTxt(b)); if(k) got.set(k, (got.get(k) || 0) + c.qty); });
   return got;
 }
 async function setTotals(){ if(!SETTOT) SETTOT = (await idbRun(['kv'], 'readonly', t => t.objectStore('kv').get('sets'))) || {}; return SETTOT; }
 function setTotSave(){ idbRun(['kv'], 'readwrite', t => { t.objectStore('kv').put(SETTOT, 'sets'); }); }
 function ownedSets(){
   const m = new Map();
-  db.cards.forEach(c => { if(!placeable(c) || !c.set || !CT_GAME[c.game]) return; const k = c.game + '|' + c.set; let s = m.get(k); if(!s){ s = {k, game:c.game, set:c.set, prints:new Set(), cards:[], copies:0, last:0}; m.set(k, s); } s.prints.add(printKey(c.name, c.code)); s.cards.push(c); s.copies += c.qty; s.last = Math.max(s.last, c.added); });
+  db.cards.forEach(c => { if(!placeable(c) || !c.set || !CT_GAME[c.game]) return; const k = c.game + '|' + c.set; let s = m.get(k); if(!s){ s = {k, game:c.game, set:c.set, prints:new Set(), cards:[], copies:0, last:0}; m.set(k, s); } s.prints.add(printKey(bareName(c.name), c.code)); s.cards.push(c); s.copies += c.qty; s.last = Math.max(s.last, c.added); });
   return [...m.values()].map(s => ({...s, n:s.prints.size}));
 }
 const SET_SORT = {n:['Più carte', (a, b) => b.n - a.n], pct:['Più complete', (a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.n - a.n], name:['Nome A‑Z', (a, b) => cmpStr(a.set, b.set)], last:['Aggiornate di recente', (a, b) => b.last - a.last]};
@@ -5450,7 +5453,7 @@ function setGroups(S){
   const cat = new Set(S.rows.map(r => +r.ct_blueprint));
   own.forEach(c => { if(placeable(c) && c.ct && cat.has(c.ct)) byCt.set(c.ct, (byCt.get(c.ct) || 0) + c.qty); });
   matchPrints([...new Set(S.rows.map(r => printKey(r.name, r.number)))], own.filter(c => placeable(c) && !(c.ct && cat.has(c.ct)))).forEach((q, k) => byK.set(k, q));
-  const wish = new Set(own.filter(c => c.status === 'wish').map(c => printKey(c.name, c.code))), m = new Map();
+  const wish = new Set(own.filter(c => c.status === 'wish').flatMap(c => [printKey(c.name, c.code), printKey(bareName(c.name), c.code)])), m = new Map();
   S.rows.forEach(r => { const k = printKey(r.name, r.number); let x = m.get(k); if(!x){ x = {k, name:str(r.name), code:str(r.number), img:'', vers:[], own:0, wish:wish.has(k)}; m.set(k, x); } const n = r.jp ? own.reduce((t, c) => t + (placeable(c) && normTxt(c.name) === normTxt(r.name) && normTxt(c.rarity) === normTxt(r.rarity) ? c.qty : 0), 0) : byCt.get(+r.ct_blueprint) || 0; x.vers.push({r, n}); if(!r.jp) x.own += n; if(!x.img || n) x.img = safeUrl(r.image_url) || x.img; });
   m.forEach(x => { x.own += byK.get(x.k) || 0; });
   return [...m.values()].sort((a, b) => coll.compare(a.code, b.code) || cmpStr(a.name, b.name));
@@ -5469,7 +5472,7 @@ function setDraw(w){
 /* tocco su una carta dell'espansione: scegli la versione e se la cerchi o ce l'hai già */
 async function setCard(w, i){
   const S = w._set, x = S.xs[i]; if(!x) return;
-  const mine = db.cards.filter(c => c.game === S.game && c.set === S.set && placeable(c) && printKey(c.name, c.code) === x.k);
+  const mine = db.cards.filter(c => c.game === S.game && c.set === S.set && placeable(c) && (printKey(c.name, c.code) === x.k || printKey(bareName(c.name), c.code) === x.k));
   const vn = v => str(v.r.rarity) || str(v.r.version) || 'Versione unica';
   const box = openModal(`<div class="mh"><h2>${esc(x.name)}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack"><div class="small mut">${esc([S.set, x.code].filter(Boolean).join(' · '))}</div>
     <div class="list">${x.vers.map((v, j) => `<label class="srow vrow"><input type="radio" name="sv" value="${j}" ${j ? '' : 'checked'}><div style="min-width:0"><div class="nm">${esc(vn(v))}</div><div class="st">${v.n ? `ne hai ${v.n}` : 'non ce l\'hai'}${str(v.r.version) && str(v.r.version) !== vn(v) ? ' · ' + esc(str(v.r.version)) : ''}</div></div>${art({name:x.name, game:S.game, img:safeUrl(v.r.image_url)})}</label>`).join('')}</div>
