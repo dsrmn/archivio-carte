@@ -68,7 +68,7 @@ with sync_playwright() as p:
         check(pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), f'{tag}: no overflow')
         pg.screenshot(path=f'/tmp/album_{tag}.png')
         # shop link still works
-        pg.close(); pg = ctx.new_page(); pg.goto(APP + '#/vetrina/' + STOK); pg.wait_for_selector('text=Negozio')
+        pg.close(); pg = ctx.new_page(); pg.goto(APP + '#/vetrina/' + STOK); pg.wait_for_selector('#gcart'); pg.wait_for_selector('#view >> text=Dark Magician')
         check(pg.query_selector('#gcart') is not None and 'Dark Magician' in pg.inner_text('#view'), f'{tag}: shop link unchanged')
         ctx.close()
     # owner
