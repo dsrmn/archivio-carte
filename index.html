@@ -1260,7 +1260,8 @@ async function ctsBuysLoad(){
 async function ctsCat(ids){
   const need = [...new Set(ids)].filter(b => b && !CTS.cat.has(b)); if(!need.length) return; need.forEach(b => CTS.cat.set(b, null));
   try{
-    for(let n = 0; n < need.length; n += 150){ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${need.slice(n, n + 150).join(',')})`); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => CTS.cat.set(+x.ct_blueprint, catRow(x))); }
+    for(let n = 0; n < need.length; n += 150){ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${need.slice(n, n + 150).join(',')})`); if(!r.ok || !Array.isArray(r.data)) throw new Error('catalogo');   // errore del server: si riprova alla prossima apertura, non “senza immagine” per tutta la sessione
+      r.data.forEach(x => CTS.cat.set(+x.ct_blueprint, catRow(x))); }
     ctsPaint();
   }catch(e){ need.forEach(b => { if(!CTS.cat.get(b)) CTS.cat.delete(b); }); }
 }
@@ -3087,6 +3088,8 @@ function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t
 function handDone(o){ if(isHand(o.platform) && (o.status === 'da_spedire' || o.status === 'spedito')) o.status = 'consegnato'; }
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0].toUpperCase()}</span>` : ''; }
 function openOrders(){ return db.orders.filter(o => o.status === 'da_pagare' || o.status === 'da_spedire').sort((a, b) => b.date.localeCompare(a.date)); }
+/* ordini proposti nel modulo di vendita: quello a cui si sta aggiungendo la carta c'è sempre, anche se spedito, consegnato, IRL o oltre i primi 30 */
+function ordChoices(po){ const l = openOrders().slice(0, 30); if(po && !l.includes(po)) l.unshift(po); return l; }
 function newOrderFor(platform, date, buyer, status){ const o = normOrder({platform, date, buyer, status: status || (isHand(platform) ? 'consegnato' : 'da_spedire')}); db.orders.push(o); return o; }
 function viewOrders(){
   const R = ui.reg; const f = R.ost || '';
@@ -3127,7 +3130,7 @@ function orderSave(id){
   const st = $('#o_status').value;
   Object.assign(o, {platform: $('#o_plat').value, date: $('#o_date').value, buyer: str($('#o_buyer').value, 120), status: normOStat(st) || o.status, tracking: str($('#o_trk').value, 120), shipDate: vDate($('#o_shd').value), notes: str($('#o_notes').value, 1000)});
   handDone(o); if((o.status === 'spedito' || o.status === 'consegnato') && !o.shipDate && !isHand(o.platform)) o.shipDate = today();
-  orderSales(o).forEach(x => { x.platform = o.platform; });
+  orderSales(o).forEach(x => { x.platform = o.platform; if(isHand(o.platform)){ x.shipIn = 0; x.shipOut = 0; } });   // di persona non c'è spedizione, come quando si modifica una vendita
   save(); closeModal(); render(); toast('Ordine salvato', 'ok');
 }
 function shipForm(id){
@@ -3758,12 +3761,12 @@ function sellPickList(w){
 
 /* ============ VENDITA DI PIÙ CARTE INSIEME (un solo ordine, prezzo di gruppo) ============ */
 /* il conto resta in memoria se chiudi la finestra: lo ritrovi finché non registri la vendita o lo svuoti */
-const MC = {rows:[], total:'', split:'mar', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''};
+const MC = {rows:[], total:'', split:'mar', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', dateSet:false, status:''};
 const mcCard = id => { const c = db.cards.find(x => x.id === id); return c && placeable(c) ? c : null; };
 const inTxt = v => v == null ? '' : String(v).replace('.', ',');
 function mcClean(){ MC.rows = MC.rows.filter(r => { const c = mcCard(r.id); if(c) r.q = Math.max(1, Math.min(c.qty, r.q)); return c; }); }
 function mcCount(){ return MC.rows.reduce((t, r) => t + (mcCard(r.id) ? r.q : 0), 0); }
-function mcReset(){ Object.assign(MC, {rows:[], total:'', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''}); }
+function mcReset(){ Object.assign(MC, {rows:[], total:'', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', dateSet:false, status:''}); }
 function mcAdd(id, q=1){
   const c = mcCard(id); if(!c) return false;
   const r = MC.rows.find(x => x.id === id);
@@ -3796,7 +3799,7 @@ function mcCalc(){
 }
 function mcBuyers(){ const m = new Map(); db.orders.forEach(o => { const k = kfold(o.buyer); if(!k) return; const a = m.get(k) || {name:o.buyer, n:0, rev:0}; a.n++; a.rev += orderSum(o).rev; m.set(k, a); }); return m; }
 function mcOpen(){
-  mcClean(); if(!MC.date) MC.date = today(); if(!MC.plat) MC.plat = curPlat();
+  mcClean(); if(!MC.dateSet || !MC.date) MC.date = today();   // la data scelta a mano resta; quella proposta segue il giorno di oggi if(!MC.plat) MC.plat = curPlat();
   const w = openModal(`<div class="mh"><h2>${ic('cart')} Vendi più carte insieme</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
   <div class="mb"><div class="mcgrid"><div>
       <input type="search" id="mc_q" placeholder="Cerca e tocca le carte da aggiungere…" autocomplete="off">
@@ -3824,7 +3827,7 @@ function mcOpen(){
     if(t.dataset.mcu){ const r = MC.rows.find(x => x.id === t.dataset.mcu); if(r) r.unit = v; }
     else if(t.id === 'mc_total') MC.total = v; else if(t.id === 'mc_buyer') MC.buyer = v; else if(t.id === 'mc_shipIn') MC.shipIn = v;
     else if(t.id === 'mc_shipOut') MC.shipOut = v.trim() === '' ? null : v; else if(t.id === 'mc_fee') MC.fee = v.trim() === '' ? null : v;
-    else if(t.id === 'mc_date') MC.date = v; else if(t.id === 'mc_split') MC.split = v; else if(t.id === 'mc_status') MC.status = v;
+    else if(t.id === 'mc_date'){ MC.date = v; MC.dateSet = true; } else if(t.id === 'mc_split') MC.split = v; else if(t.id === 'mc_status') MC.status = v;
     else if(t.id === 'mc_plat'){ MC.plat = v; MC.fee = null; MC.shipOut = null; } else return;
     mcSums(t.id);
   });
@@ -3969,7 +3972,7 @@ function sellForm(cardId, saleId, preOrder, date){
       <div class="f m3"><label>Commissioni (€)</label><div class="row" style="flex-wrap:nowrap">${inp('x_fee', d.fee)}<button type="button" class="btn sm icon" data-act="feeAuto" title="Ricalcola dalle impostazioni" aria-label="Ricalcola">↻</button></div></div>
       <div class="f m3 x_ship"><label>Spedizione dal cliente (€)</label>${inp('x_shipIn', d.shipIn)}</div>
       <div class="f m3 x_ship"><label>Spedizione pagata da te (€)</label>${inp('x_shipOut', d.shipOut)}</div>
-      ${sale ? '' : `<div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
+      ${sale ? '' : `<div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${ordChoices(po).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
       <div class="f m3" id="x_stbox"><label>A che punto è</label><select id="x_status">${OSTAT_ORDER.filter(k => k !== 'reso' && k !== 'perso').map(k => `<option value="${k}" ${k === (isHand(plat) ? 'consegnato' : 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
       <div class="f m3" id="x_buybox"><label id="x_buylbl">Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
       <div class="f m3"><label>Quanto l'avevi pagata (€)</label>${lot ? `<input type="text" id="x_cost" value="" disabled placeholder="nel prezzo del lotto">` : inp('x_cost', d.cost, 'placeholder="non lo so"')}</div>
@@ -4301,8 +4304,10 @@ function changedCount(a, b){ let n = 0; COLLS.forEach(k => { const x = byId(a[k]
 async function mergeRemote(base, remote, v, raw){
   const mine = JSON.stringify({...cloudPayload(), undo:db.undo});
   const B = normDb(JSON.parse(base.s)), L = normDb(JSON.parse(mine)), here = changedCount(B, L), there = changedCount(B, remote);
-  if(!here && same(B.settings.sale, L.settings.sale)){ adoptRemote(remote, v, raw); return; }   // qui non c'era niente di nuovo
-  if(!there && same(B.settings.sale, remote.settings.sale)){ sync.version = v; baseSet(v, raw); syncSaveMeta(); await syncPush(); return; }   // il cloud ha solo quello che avevo già inviato
+  // impostazioni che contano: piattaforme e commissioni, spedizioni CardTrader confermate o scartate (cambiano anche senza toccare le carte)
+  const sKey = s => JSON.stringify([s.sale, s.ctIn || [], s.ctPart || {}, s.ctSkip || []]);
+  if(!here && sKey(B.settings) === sKey(L.settings)){ adoptRemote(remote, v, raw); return; }   // qui non c'era niente di nuovo
+  if(!there && sKey(B.settings) === sKey(remote.settings)){ sync.version = v; baseSet(v, raw); syncSaveMeta(); await syncPush(); return; }   // il cloud ha solo quello che avevo già inviato
   const m = mergeDb(B, L, remote);
   snapTake('Prima di unire: questo dispositivo', mine).then(() => snapTake('Prima di unire: cloud', raw));
   fixEditionMix(m.db); applyDb(m.db); if(!db.settings.sale) db.settings.sale = defaultSaleSettings();

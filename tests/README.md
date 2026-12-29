@@ -19,6 +19,8 @@
 
 - `test_cm_script.py` – script dei prezzi Cardmarket (`scripts/cardmarket_prezzi.py`) senza internet: se un gioco non si scarica resta il file del giro precedente e il workflow diventa rosso; se non si scarica niente non si pubblica niente
 - `test_plurali.py` – singolare e plurale nei messaggi (niente “1 copie”, “1 giorni”, “le sue 1 carte”)
+- `test_ordini.py` – carta aggiunta a un ordine già spedito, consegnato o IRL (resta in quell'ordine), ordine passato a IRL (vendite senza spedizione), data della vendita di più carte che segue il giorno di oggi, spedizioni CardTrader confermate o scartate che non si perdono nella sincronizzazione
+- `ct_analisi_test.ts` – funzione Supabase `ct-analisi` (usata da `vecchio.html`): se CardTrader o PokémonTCG non rispondono, le proposte già trovate restano (con Deno)
 - `test_multi.py` – vendita di più carte insieme (prezzo di gruppo diviso al centesimo), prezzi in blocco con annulla, tasto Indietro
 
 `fixtures/` contiene i file di prova (estratto del catalogo Cardmarket, un ordine Cardmarket e uno CardTrader, un tracker Excel); `xlsx.full.min.js` è la libreria Excel (SheetJS, licenza Apache 2.0) usata dai test al posto di quella scaricata da internet.

@@ -123,11 +123,13 @@ Deno.serve(async (req) => {
         for (const c of mine) rows.push({ card_id: c.id, user_id: user.id, status: "espansione_non_trovata", candidates: 0, analyzed_at: new Date().toISOString() });
         continue;
       }
-      const bps: Bp[] = [];
+      const bps: Bp[] = [], errBefore = errors.length;
       for (const e of exps.slice(0, 4)) {
         try { const r = await ct(`/blueprints/export?expansion_id=${e.id}`, token); bps.push(...(Array.isArray(r) ? r : r.array ?? []).map((b: Bp) => ({ ...b, _exp: e.name }))); }
         catch (err) { errors.push(`${game} · ${expansion}: ${String((err as Error)?.message || err)}`); }
       }
+      // CardTrader non ha risposto: niente proposte per questa espansione, così restano quelle già salvate (si riprova al prossimo giro)
+      if (!bps.length && errors.length > errBefore) continue;
       if (!bps.length){ for (const c of mine) rows.push({ card_id: c.id, user_id: user.id, status: "non_trovata", candidates: 0, ct_expansion: exps[0].name, analyzed_at: new Date().toISOString() }); continue; }
       if (!info.sample && bps.length) info.sample = bps.slice(0, 2);
       for (const c of mine) {
@@ -161,9 +163,10 @@ Deno.serve(async (req) => {
         const { hit } = await ptcgFind(c);
         if (hit) Object.assign(row, { status: "trovata", source: "pokemontcg", candidates: 1, ct_blueprint: null, ct_expansion: hit.set.name, ct_name: hit.name, ct_version: null,
           image_url: hit.images?.large || hit.images?.small || null, rarity: hit.rarity || null, number: hit.set.printedTotal ? `${hit.number}/${hit.set.printedTotal}` : hit.number });
-      } catch (err) { errors.push(`Pokémon · ${c.name}: ${String((err as Error)?.message || err)}`); }
+      } catch (err) { errors.push(`Pokémon · ${c.name}: ${String((err as Error)?.message || err)}`); row.skip = true; }   // PokémonTCG giù: non si sovrascrive una proposta già trovata
       await new Promise((s) => setTimeout(s, 120));
     }
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].skip) rows.splice(i, 1);
     for (const row of rows) if (!row.source) row.source = "cardtrader";
     for (let i = 0; i < rows.length; i += 500) { const { error } = await db.from("card_proposals").upsert(rows.slice(i, i + 500)); if (error) throw error; }
     info.unmatched = unmatched; info.errors = errors; info.saved = rows.length;
