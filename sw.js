@@ -1,6 +1,6 @@
 // Service worker: permette di aprire l'app anche senza connessione.
 // Prova prima la rete (così ricevi gli aggiornamenti) e ripiega sulla copia salvata.
-const CACHE = "dsr-archive-v82";
+const CACHE = "dsr-archive-v83";
 // Immagini delle carte: salvate a parte, restano anche dopo gli aggiornamenti dell'app.
 const IMG_CACHE = "dsr-img-v1", IMG_MAX = 4000;
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
@@ -43,6 +43,8 @@ self.addEventListener("fetch", e => {
     fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
-    }).catch(() => caches.match(req).then(r => r || caches.match("index.html")))
+    // senza rete: la copia salvata; la pagina dell'app solo quando si apre una pagina
+    // (a un font o a un altro file mancante non va risposto con l'HTML dell'app)
+    }).catch(() => caches.match(req).then(r => r || (req.mode === "navigate" ? caches.match("index.html") : Response.error())))
   );
 });

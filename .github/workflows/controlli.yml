@@ -11,6 +11,7 @@ on:
       - "supabase/functions/**"
       - "manifest.webmanifest"
       - "icon.svg"
+      - "fonts/**"
       - "tests/**"
       - ".github/workflows/controlli.yml"
   workflow_dispatch:
