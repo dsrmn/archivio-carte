@@ -70,7 +70,7 @@ def run(viewport, tag):
         d = ls(page)
         check(d and len(d['cards']) == 17 and len(d['sales']) == 4 and len(d['storages']) == 3, f'{tag}: sample loaded')
         txt = page.inner_text('#view')
-        check(('Buon' in txt or 'Ciao' in txt), f'{tag}: home rendered')
+        check(page.evaluate('homeDate()') in txt, f'{tag}: la Home comincia dalla data di oggi')
         check('tasca con più carte diverse' in txt, f'{tag}: conflict alert shown')
         check('inserit' in txt and 'due volte' in txt, f'{tag}: duplicate alert shown')
         page.screenshot(path=f'{SHOTS}/{tag}_1_home.png', full_page=True)
