@@ -27,6 +27,6 @@
 
 In locale: `pip install playwright && python -m playwright install chromium && python tests/run_tests.py`
 
-`ct_immagini_test.ts` è il test della funzione Supabase `ct-immagini` (CardTrader e accesso finti): si lancia a mano con `npx --yes deno run --allow-env --allow-read --import-map tests/deno/import_map.json tests/ct_immagini_test.ts` (`deno/supabase_mock.ts` sostituisce supabase-js). Ora è anche nei controlli automatici: Deno si scarica comunque per i test di `vetrina-richiesta` e `ct-archivio`, e un test non eseguito si rompe senza che nessuno se ne accorga.
+`ct_immagini_test.ts` è il test della funzione Supabase `ct-immagini` (CardTrader e accesso finti), anche con una risposta di CardTrader senza elenco (errore chiaro, e la lista vuota non resta in memoria per ore): si lancia a mano con `npx --yes deno run --allow-env --allow-read --import-map tests/deno/import_map.json tests/ct_immagini_test.ts` (`deno/supabase_mock.ts` sostituisce supabase-js). Ora è anche nei controlli automatici: Deno si scarica comunque per i test di `vetrina-richiesta` e `ct-archivio`, e un test non eseguito si rompe senza che nessuno se ne accorga.
 
 `ct_spese_test.ts` prova i conti della funzione Supabase `ct-spese` (spesa giorno per giorno, carte comprate, spedizioni) ed è nei controlli automatici.

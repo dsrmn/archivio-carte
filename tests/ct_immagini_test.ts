@@ -1,10 +1,11 @@
 // Test della funzione Supabase ct-immagini, con CardTrader e supabase-js finti.
 // Si lancia con: npx --yes deno run --allow-env --allow-read --import-map tests/deno/import_map.json tests/ct_immagini_test.ts
-const calls: string[] = []; let flaky = 0;
+const calls: string[] = []; let flaky = 0, odd = 0;
 globalThis.fetch = (async (u: string) => { calls.push(u); const p = new URL(u).pathname + new URL(u).search;
   const J = (x: unknown) => new Response(JSON.stringify(x));
   if (p.endsWith("/games")) return J({ array: [{ id: 1, name: "Magic", display_name: "Magic" }, { id: 4, name: "Yu-Gi-Oh!", display_name: "Yu-Gi-Oh!" }, { id: 15, name: "One Piece", display_name: "One Piece Card Game" }, { id: 5, name: "Pokemon", display_name: "Pokémon" }] });
-  if (p.endsWith("/expansions")) return J([{ id: 10, game_id: 4, name: "Crimson Crisis", code: "CRMS" }, { id: 11, game_id: 4, name: "Light of Destruction", code: "LODT" }, { id: 20, game_id: 15, name: "Romance Dawn", code: "OP01" }, { id: 30, game_id: 4, name: "Broken Set", code: "BRK" }, { id: 40, game_id: 5, name: "Surging Sparks", code: "SSP" }, { id: 50, game_id: 5, name: "Megalo Cannon", code: "M3" }, { id: 51, game_id: 5, name: "Mega Evolution", code: "MEG" }]);
+  if (p.endsWith("/expansions")) return J([{ id: 10, game_id: 4, name: "Crimson Crisis", code: "CRMS" }, { id: 11, game_id: 4, name: "Light of Destruction", code: "LODT" }, { id: 20, game_id: 15, name: "Romance Dawn", code: "OP01" }, { id: 30, game_id: 4, name: "Broken Set", code: "BRK" }, { id: 40, game_id: 5, name: "Surging Sparks", code: "SSP" }, { id: 50, game_id: 5, name: "Megalo Cannon", code: "M3" }, { id: 51, game_id: 5, name: "Mega Evolution", code: "MEG" }, { id: 60, game_id: 4, name: "Odd Response", code: "ODD" }]);
+  if (p.includes("expansion_id=60")) { odd++; return odd === 1 ? J({ error: "Internal", message: "try later" }) : J([{ id: 600, name: "Odd Card", expansion_id: 60, image_url: "https://x/600.jpg", fixed_properties: { yugioh_rarity: "Rare", collector_number: "ODD-EN001" } }]); }
   if (p.includes("expansion_id=10")) return J([{ id: 100, name: "Blackwing - Gale the Whirlwind", expansion_id: 10, image_url: "https://cardtrader.com/uploads/blueprints/image/100/preview_a.jpg", image: { url: "/uploads/blueprints/image/100/a.jpg", show: { url: "/uploads/blueprints/image/100/show_a.jpg" } }, fixed_properties: { yugioh_rarity: "Rare", collector_number: "CRMS-EN004" } },
     { id: 101, name: "Blackwing Armor Master", expansion_id: 10, image_url: "https://x/101.jpg", fixed_properties: { yugioh_rarity: "Ultra Rare", collector_number: "CRMS-EN041" } }, { id: 102, name: "Blackwing Armor Master", expansion_id: 10, image_url: "https://x/102.jpg", fixed_properties: { yugioh_rarity: "Ultimate Rare", collector_number: "CRMS-EN041" } }]);
   if (p.includes("expansion_id=30")) return new Response("boom", { status: 500 });
@@ -42,5 +43,9 @@ r = await call({ game: "Yu-Gi-Oh!", expansion: "Crimson Crisis" });
 chk("immagini: codici Cardmarket per collegare i prodotti", r.j.cards.some((c: any) => Array.isArray(c.m)), r.j.cards.slice(0, 2));
 r = await call({ game: "Yu-Gi-Oh!", list: true });
 chk("elenco sigle delle espansioni", r.status === 200 && r.j.expansions.some((e: any) => e.name === "Crimson Crisis" && e.code === "CRMS"), r);
+r = await call({ game: "Yu-Gi-Oh!", expansion: "Odd Response" });
+chk("risposta CardTrader senza elenco: errore chiaro, non \"nessuna carta\"", r.status === 500 && /nessun elenco/.test(r.j.error), r);
+r = await call({ game: "Yu-Gi-Oh!", expansion: "Odd Response" });
+chk("dopo la risposta strana la lista vuota non resta in memoria: al tentativo dopo arrivano le carte", r.status === 200 && r.j.cards.length === 1 && odd === 2, r);
 console.log(`${ok} ok, ${ko} falliti`);
 if (ko) Deno.exit(1);
