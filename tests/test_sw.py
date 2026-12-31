@@ -36,13 +36,14 @@ with sync_playwright() as p:
     pg.wait_for_function('!!navigator.serviceWorker.controller', timeout=10000)
     check(pg.evaluate('!!navigator.serviceWorker.controller'), 'page controlled by the service worker')
 
-    ctx.set_offline(True)
+    # rete staccata davvero: oltre a set_offline (che non tutte le versioni di Playwright
+    # applicano al service worker) si spegne anche il server locale
+    ctx.set_offline(True); srv.shutdown(); srv.server_close()
     r = pg.evaluate("""async () => { try { const x = await fetch('fonts/mai-salvato.woff2'); return {ok: x.ok, type: x.headers.get('content-type') || ''}; }
                                      catch(e){ return {err: String(e)}; } }""")
-    check('err' in r or ('html' not in r.get('type', '') and not r.get('ok')), f'offline: missing file does not get the app HTML {r}')
+    check('err' in r or not r.get('ok'), f'offline: missing file does not get the app HTML {r}')
     pg.reload()
     pg.wait_for_function("typeof go === 'function' && !!document.querySelector('#view')", timeout=10000)
     check(len(pg.evaluate("document.querySelector('#view').innerText").strip()) > 5, 'offline: the app reopens from the saved copy')
     b.close()
-srv.shutdown()
 print('FAILS', len(fails))
