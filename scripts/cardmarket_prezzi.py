@@ -46,7 +46,7 @@ def common_prefix_words(names):
 def expansion_names(nonsingles):
     by = collections.defaultdict(list)
     for p in nonsingles:
-        if p.get("idExpansion"):
+        if isinstance(p, dict) and p.get("idExpansion") and isinstance(p.get("name"), str) and p["name"].strip():
             by[p["idExpansion"]].append(p["name"])
     res = {}
     for eid, names in by.items():
@@ -102,13 +102,23 @@ def ygo_sets():
         print("YGOPRODeck non disponibile:", e)
         return {}
     out = {}
-    for c in d.get("data", []):
-        imgs = c.get("card_images") or []
-        YGO_IMG[fold(c["name"])] = imgs[0]["id"] if imgs else c.get("id")
-        m = out.setdefault(fold(c["name"]), {})
-        for st in c.get("card_sets") or []:
-            m.setdefault(fold(st.get("set_name")), []).append((st.get("set_rarity") or "", st.get("set_code") or ""))
-            if st.get("set_name"): YGO_SET_NAMES[fold(st["set_name"])] = st["set_name"]
+    try:
+        for c in (d.get("data") if isinstance(d, dict) else None) or []:
+            if not isinstance(c, dict) or not c.get("name"):   # voce senza nome: si salta solo lei
+                continue
+            imgs = [i for i in (c.get("card_images") or []) if isinstance(i, dict) and i.get("id")]
+            YGO_IMG[fold(c["name"])] = imgs[0]["id"] if imgs else c.get("id")
+            m = out.setdefault(fold(c["name"]), {})
+            for st in c.get("card_sets") or []:
+                if not isinstance(st, dict):
+                    continue
+                m.setdefault(fold(st.get("set_name")), []).append((st.get("set_rarity") or "", st.get("set_code") or ""))
+                if st.get("set_name"): YGO_SET_NAMES[fold(st["set_name"])] = st["set_name"]
+    except Exception as e:
+        # dati in un formato inatteso: niente rarità e immagini Yu-Gi-Oh! oggi, ma prezzi e catalogo si pubblicano lo stesso
+        print("YGOPRODeck in un formato inatteso, lo salto:", repr(e))
+        YGO_IMG.clear(); YGO_SET_NAMES.clear()
+        return {}
     print("YGOPRODeck:", len(out), "carte")
     return out
 
@@ -122,22 +132,31 @@ def pkm_sets():
     except Exception as e:
         print("Database Pokémon non disponibile:", e)
         return {}
-    names = [n for n in z.namelist() if n.endswith(".json")]
-    setfile = next((n for n in names if n.endswith("/sets/en.json")), None)
-    sets = {x["id"]: x for x in json.loads(z.read(setfile))} if setfile else {}
-    for x in sets.values(): PKM_SET_NAMES[fold(x["name"])] = x["name"]
-    out = {}
-    for n in names:
-        if "/cards/en/" not in n:
-            continue
-        sid = os.path.basename(n)[:-5]
-        st = sets.get(sid, {})
-        for c in json.loads(z.read(n)):
-            num = c.get("number", "")
-            code = f"{st.get('ptcgoCode') or sid.upper()} {num}".strip()
-            out.setdefault((fold(st.get("name", sid)), fold(c["name"])), []).append((num, c.get("rarity") or "", code, f"{sid}/{num}"))
-    for k in out:
-        out[k].sort(key=lambda x: (int(re.sub(r"\D", "", x[0]) or 0), x[0]))
+    try:
+        names = [n for n in z.namelist() if n.endswith(".json")]
+        setfile = next((n for n in names if n.endswith("/sets/en.json")), None)
+        sets = {x["id"]: x for x in json.loads(z.read(setfile)) if isinstance(x, dict) and x.get("id")} if setfile else {}
+        for x in sets.values():
+            if x.get("name"): PKM_SET_NAMES[fold(x["name"])] = x["name"]
+        out = {}
+        for n in names:
+            if "/cards/en/" not in n:
+                continue
+            sid = os.path.basename(n)[:-5]
+            st = sets.get(sid, {})
+            for c in json.loads(z.read(n)):
+                if not isinstance(c, dict) or not c.get("name"):   # carta senza nome: si salta solo lei
+                    continue
+                num = str(c.get("number") or "")
+                code = f"{st.get('ptcgoCode') or sid.upper()} {num}".strip()
+                out.setdefault((fold(st.get("name", sid)), fold(c["name"])), []).append((num, c.get("rarity") or "", code, f"{sid}/{num}"))
+        for k in out:
+            out[k].sort(key=lambda x: (int(re.sub(r"\D", "", x[0]) or 0), x[0]))
+    except Exception as e:
+        # come sopra: senza il database Pokémon mancano solo rarità e codici, il resto si pubblica
+        print("Database Pokémon in un formato inatteso, lo salto:", repr(e))
+        PKM_SET_NAMES.clear()
+        return {}
     print("Database Pokémon:", len(out), "gruppi carta/set")
     return out
 
@@ -236,52 +255,77 @@ def old_summary():
         return {}
 
 
+def game_file(gid, gname, singles, prices, ygo, pkm, summary):
+    """scrive cm_<gid>.json e il riepilogo di un gioco già scaricato"""
+    try:
+        nons = get(f"{BASE}/productList/products_nonsingles_{gid}.json").get("products", [])
+    except Exception as e:
+        print(f"[{gname}] nessun file prodotti sigillati ({e})")
+        nons = []
+    exp = expansion_names(nons)
+    pg = {x["idProduct"]: x for x in prices.get("priceGuides", []) if isinstance(x, dict) and "idProduct" in x}
+    rows, skipped = [], 0
+    for p in singles.get("products", []):
+        if not isinstance(p, dict) or p.get("idProduct") is None or not isinstance(p.get("name"), str):
+            skipped += 1   # un prodotto senza numero o nome non blocca tutto il gioco
+            continue
+        g = pg.get(p["idProduct"], {})
+        rows.append([p["idProduct"], p["name"], p.get("idExpansion"), r2(g.get("trend")), r2(g.get("avg30")),
+                     r2(g.get("low")), r2(g.get("avg7")), r2(g.get("trend-foil"))])
+    if skipped:
+        print(f"  prodotti saltati perché senza numero o nome: {skipped}")
+    if not rows:
+        raise ValueError("nessun prodotto nel catalogo")
+    n_named = name_missing(gid, rows, exp, ygo, pkm)
+    print(f"  espansioni senza prodotti sigillati a cui è stato dato un nome dalle carte: {n_named}")
+    n_rar = add_rarities(gid, rows, exp, ygo, pkm)
+    doc = {"game": gname, "idGame": gid, "createdAt": prices.get("createdAt") or singles.get("createdAt"),
+           "exp": exp, "cols": ["id", "name", "exp", "trend", "avg30", "low", "avg7", "trendFoil", "rar", "code", "img"], "p": rows}
+    path = os.path.join(OUT, f"cm_{gid}.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:   # prima in un file a parte: un errore a metà non rovina quello di ieri
+        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+    n_exp = len({r[2] for r in rows})
+    summary[gname] = {"prodotti": len(rows), "con_prezzo": sum(1 for r in rows if r[3] is not None), "con_rarita": n_rar,
+                      "espansioni": n_exp, "espansioni_con_nome": len(exp), "MB": round(os.path.getsize(path) / 1e6, 2)}
+    print(f"[{gname}] {summary[gname]}")
+    print("  esempi espansioni:", list(exp.items())[:8])
+    print("  esempi prodotti:", rows[:3])
+    print("  esempi con rarità:", [r for r in rows if r[8]][:5])
+
+
 def main():
     """Codice di uscita: 0 tutto scaricato; 3 qualche gioco non scaricato (tenuto il file del giro precedente,
     se c'era); 1 nessun gioco scaricato (non va pubblicato niente)."""
     os.makedirs(OUT, exist_ok=True)
     summary, old, failed = {}, old_summary(), []
     ygo, pkm = ygo_sets(), pkm_sets()
+
+    def keep_previous(gid, gname, why):
+        print(f"[{gname}] ERRORE {why}")
+        failed.append(gname)
+        try:
+            os.remove(os.path.join(OUT, f"cm_{gid}.json.tmp"))   # un file scritto a metà non va pubblicato
+        except OSError:
+            pass
+        # niente file nuovo: si tiene quello del giro precedente, così l'app non perde il catalogo di questo gioco
+        if os.path.exists(os.path.join(OUT, f"cm_{gid}.json")):
+            prev = old.get(gname) if isinstance(old.get(gname), dict) else {}
+            summary[gname] = {**prev, "tenuto_file_precedente": True}
+            print(f"[{gname}] tenuto il file del giro precedente")
+
     for gid, gname in GAMES.items():
         try:
             singles = get(f"{BASE}/productList/products_singles_{gid}.json")
             prices = get(f"{BASE}/priceGuide/price_guide_{gid}.json")
         except Exception as e:
-            print(f"[{gname}] ERRORE download: {e}")
-            failed.append(gname)
-            # niente file nuovo: si tiene quello del giro precedente, così l'app non perde il catalogo di questo gioco
-            if os.path.exists(os.path.join(OUT, f"cm_{gid}.json")):
-                prev = old.get(gname) if isinstance(old.get(gname), dict) else {}
-                summary[gname] = {**prev, "tenuto_file_precedente": True}
-                print(f"[{gname}] tenuto il file del giro precedente")
+            keep_previous(gid, gname, f"download: {e}")
             continue
         try:
-            nons = get(f"{BASE}/productList/products_nonsingles_{gid}.json").get("products", [])
+            game_file(gid, gname, singles, prices, ygo, pkm, summary)
         except Exception as e:
-            print(f"[{gname}] nessun file prodotti sigillati ({e})")
-            nons = []
-        exp = expansion_names(nons)
-        pg = {x["idProduct"]: x for x in prices.get("priceGuides", [])}
-        rows = []
-        for p in singles.get("products", []):
-            g = pg.get(p["idProduct"], {})
-            rows.append([p["idProduct"], p["name"], p.get("idExpansion"), r2(g.get("trend")), r2(g.get("avg30")),
-                         r2(g.get("low")), r2(g.get("avg7")), r2(g.get("trend-foil"))])
-        n_named = name_missing(gid, rows, exp, ygo, pkm)
-        print(f"  espansioni senza prodotti sigillati a cui è stato dato un nome dalle carte: {n_named}")
-        n_rar = add_rarities(gid, rows, exp, ygo, pkm)
-        doc = {"game": gname, "idGame": gid, "createdAt": prices.get("createdAt") or singles.get("createdAt"),
-               "exp": exp, "cols": ["id", "name", "exp", "trend", "avg30", "low", "avg7", "trendFoil", "rar", "code", "img"], "p": rows}
-        path = os.path.join(OUT, f"cm_{gid}.json")
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
-        n_exp = len({r[2] for r in rows})
-        summary[gname] = {"prodotti": len(rows), "con_prezzo": sum(1 for r in rows if r[3] is not None), "con_rarita": n_rar,
-                          "espansioni": n_exp, "espansioni_con_nome": len(exp), "MB": round(os.path.getsize(path) / 1e6, 2)}
-        print(f"[{gname}] {summary[gname]}")
-        print("  esempi espansioni:", list(exp.items())[:8])
-        print("  esempi prodotti:", rows[:3])
-        print("  esempi con rarità:", [r for r in rows if r[8]][:5])
+            # file di Cardmarket in un formato inatteso: come un download non riuscito (il file di ieri resta)
+            keep_previous(gid, gname, f"nei dati scaricati: {e!r}")
     if len(failed) == len(GAMES):
         sys.exit("Nessun gioco scaricato: non pubblico niente (restano i file di ieri)")
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as f:
