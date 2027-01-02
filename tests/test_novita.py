@@ -78,7 +78,7 @@ def run(vp, tag):
     # Annulla
     ev("showCard('k9')"); pg.click('.mf details.menu > summary'); pg.click('.mf [data-act=del]'); pg.click('[data-r="1"]'); pg.wait_for_function("!db.cards.some(c=>c.id==='k9')"); pg.click('#toast .tact'); ok(ev("db.cards.some(c=>c.id==='k9')"), 'Annulla dopo aver eliminato una carta')
     # annunci
-    ev("adOpen(['k1'])"); t = pg.input_value('#ad_title'); body = pg.input_value('#ad_body'); ok(t.startswith('Dark Magician Ultra Rare Legend of Blue Eyes') and len(t) <= 100 and 'Lingua: Italiano' in body and 'Near Mint' in body and '#yugioh' in body, 'annuncio di una carta')
+    ev("adOpen(['k1'])"); t = pg.input_value('#ad_title'); body = pg.input_value('#ad_body'); ok(t.startswith('Dark Magician Ultra Rare Legend of Blue Eyes') and len(t) <= 100 and 'Lingua : Italiano 🇮🇹' in body and 'Rarità : Ultra Rara' in body and 'Near Mint' in body and '#yugioh' in body, 'annuncio di una carta')
     pg.fill('#ad_price', '4,50'); pg.check('#ad_mark'); pg.fill('#ad_end', 'Spedisco il lunedì.'); ok('Spedisco il lunedì.' in pg.input_value('#ad_body'), 'frase finale nel testo')
     pg.click('.mf [data-act=adCopy]'); pg.wait_for_function("db.cards.find(c=>c.id==='k1').plat==='Vinted'"); ok(ev("(c=>c.status==='sale' && c.sell===4.5)(db.cards.find(c=>c.id==='k1'))") and ev("navigator.clipboard.readText()") == pg.input_value('#ad_body'), 'testo copiato e carta segnata in vendita su Vinted')
     if SHOTS != '/tmp': pg.screenshot(path=f'{SHOTS}/nov_{tag}_ad.png')

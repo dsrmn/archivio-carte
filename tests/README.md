@@ -23,6 +23,8 @@
 - `ct_analisi_test.ts` – funzione Supabase `ct-analisi` (usata da `vecchio.html`): se CardTrader o PokémonTCG non rispondono, le proposte già trovate restano (con Deno)
 - `test_multi.py` – vendita di più carte insieme (prezzo di gruppo diviso al centesimo), prezzi in blocco con annulla, tasto Indietro
 
+- `test_verifica.py` – pagina Verifica (carte a zero o in poche copie, elenco YGOPRODeck simulato) e scheda Annuncio Vinted
+
 `fixtures/` contiene i file di prova (estratto del catalogo Cardmarket, un ordine Cardmarket e uno CardTrader, un tracker Excel); `xlsx.full.min.js` è la libreria Excel (SheetJS, licenza Apache 2.0) usata dai test al posto di quella scaricata da internet.
 
 In locale: `pip install playwright && python -m playwright install chromium && python tests/run_tests.py`
