@@ -1406,6 +1406,7 @@ function viewHome(){
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   if(nShip) al('ship', 'warn', 'truck', plural(nShip, 'ordine da spedire', 'ordini da spedire'), 'Segnali come spediti quando li porti in posta.', b('goOrders', 'Apri'), true);
   if(nPay) al('pay', 'warn', 'euro', plural(nPay, 'ordine da pagare', 'ordini da pagare'), 'In attesa che l\'acquirente paghi.', b('goOrders', 'Apri', 'data-st="da_pagare"'), true);
+  if(SO.rows.length) al('so', 'warn', 'euro', plural(SO.rows.length, 'vendita da confermare', 'vendite da confermare'), 'Arrivate dai siti: entrano in archivio solo con il tuo ok.', b('goSosta', 'Apri'), true);
   if(V.newCount) al('req', 'warn', 'bag', `${plural(V.newCount, 'nuova richiesta', 'nuove richieste')} dalla vetrina`, 'Qualcuno è interessato alle tue carte.', b('goVetrina', 'Apri'), true);
   { const n = checkLoad().length; if(n) al('check', 'warn', 'merge', plural(n, 'voce da ricontrollare', 'voci da ricontrollare'), 'Cambiate su due dispositivi nello stesso momento.', b('checkView', 'Vedi'), true); }
   if(conf) al('conf', 'bad', 'warn', plural(conf, 'tasca con più carte diverse', 'tasche con più carte diverse'), 'Un riordino risolve i conflitti.', b('goSpot', 'Vedi', 'data-v="org" data-to="orgConf"'));
@@ -3056,9 +3057,10 @@ function viewSales(){
   }
   const nShip = db.orders.filter(o => o.status === 'da_spedire').length, nPay = db.orders.filter(o => o.status === 'da_pagare').length;
   const top = `<div class="homeh"><h1>Vendite</h1></div><div class="qact">${qbtn('sellPickOpen', 'euro', 'Vendi', 'pri')}${qbtn('mcOpen', 'cart', `Più carte${mcCount() ? ` (${mcCount()})` : ''}`)}${qbtn('lotNew', 'box', 'Nuovo lotto')}${qbtn('expNew', 'receipt', 'Spesa')}${qbtn('saleSettings', 'gear', 'Tariffe')}</div>
-  <div class="subnav" role="tablist">${[['reg','Registri'],['ord',`Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}`],['lots','Lotti'],['buy','Acquirenti'],['vet',`Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}`],['stat','Statistiche'],['stale','Giacenze']].map(([k, l]) => `<button role="tab" aria-selected="${R.page === k}" class="${R.page === k ? 'on' : ''}" data-act="regPage" data-p="${k}">${l}</button>`).join('')}</div>`;
+  <div class="subnav" role="tablist">${[['reg','Registri'],...(sbSession ? [['so',`Da confermare${SO.rows.length ? ` · <b style="color:var(--ac2)">${SO.rows.length}</b>` : ''}`]] : []),['ord',`Ordini${nShip ? ` · <b style="color:var(--warn)">${nShip} da spedire</b>` : ''}${nPay ? ` · <b style="color:var(--ac2)">${nPay} da pagare</b>` : ''}`],['lots','Lotti'],['buy','Acquirenti'],['vet',`Vetrina${V.newCount ? ` · <b style="color:var(--ac2)">${V.newCount} nuove</b>` : ''}`],['stat','Statistiche'],['stale','Giacenze']].map(([k, l]) => `<button role="tab" aria-selected="${R.page === k}" class="${R.page === k ? 'on' : ''}" data-act="regPage" data-p="${k}">${l}</button>`).join('')}</div>`;
   if(R.page === 'buy') return top + viewBuyers();
   if(R.page === 'lots') return top + viewLots();
+  if(R.page === 'so') return top + soView();
   if(R.page === 'ord') return top + viewOrders();
   if(R.page === 'vet') return top + viewVetrina();
   if(R.page === 'stat') return top + viewStats();
@@ -3110,8 +3112,7 @@ function viewOrders(){
     return `<div class="srow" data-act="ordOpen" data-id="${esc(o.id)}" style="grid-template-columns:34px minmax(0,1fr) auto"><div class="osi ${o.status}">${ic(o.status === 'da_spedire' ? 'box' : o.status === 'spedito' ? 'truck' : o.status === 'da_pagare' ? 'euro' : o.status === 'reso' || o.status === 'perso' ? 'undo' : 'ok')}</div>
       <div style="min-width:0"><div class="nm">${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} ${ostatBadge(o.status)}</div><div class="st">${fmtD(o.date)} · ${plural(S.copies, 'carta', 'carte')}${o.tracking ? ' · tracking ' + esc(o.tracking) : ''}${S.xs[0] ? ' · ' + esc(S.xs.map(x => x.snap.name).slice(0, 3).join(', ')) + (S.xs.length > 3 ? '…' : '') : ''}</div></div>
       <div class="amt"><div>${money(S.rev)}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${o.status === 'da_pagare' ? `<button class="btn sm" data-act="ordPay" data-id="${esc(o.id)}">${ic('euro')} Pagato</button>` : ''}${o.status === 'da_spedire' ? `<button class="btn sm pri" data-act="ordShip" data-id="${esc(o.id)}">${ic('box')} Spedito</button>` : ''}${o.status === 'spedito' ? `<button class="btn sm" data-act="ordDeliver" data-id="${esc(o.id)}">✓ Consegnato</button>` : ''}</div></div></div>`; }).join('');
-  const ctBar = sbSession && ctsOn() ? `<div class="row" style="margin-bottom:10px"><button class="btn" data-act="ctRun" data-a="vendite">${ic('sync')} Importa le vendite da CardTrader</button></div>` : '';
-  return `${ctBar}<div class="ptab">${[['', 'Tutti', vis.length], ...OSTAT_ORDER.map(k => [k, OSTAT[k][0], counts[k]])].filter(([k, , n]) => !k || n || k === 'da_spedire').map(([k, l, n]) => `<button class="gchip ${f === k ? 'on' : ''}" data-act="ordFilter" data-s="${k}">${l} (${n})</button>`).join('')}</div>
+  return `<div class="ptab">${[['', 'Tutti', vis.length], ...OSTAT_ORDER.map(k => [k, OSTAT[k][0], counts[k]])].filter(([k, , n]) => !k || n || k === 'da_spedire').map(([k, l, n]) => `<button class="gchip ${f === k ? 'on' : ''}" data-act="ordFilter" data-s="${k}">${l} (${n})</button>`).join('')}</div>
     <div class="list">${rows || '<div class="empty">Nessun ordine' + (f ? ' in questo stato' : '') + '. Gli ordini si creano quando registri una vendita.</div>'}</div>
     ${list.length > R.limit ? `<div class="more"><button class="btn" data-act="regMore">Mostra altri (${list.length - R.limit})</button></div>` : ''}
     ${nHand ? `<div class="small dim" style="margin-top:10px">${plural(nHand, 'vendita di persona non compare', 'vendite di persona non compaiono')} qui: non c'è niente da spedire. Le trovi nei Registri.</div>` : ''}`;
@@ -3432,14 +3433,171 @@ async function ctCall(action, extra={}){
   return r.data;
 }
 async function ctRun(action, apply){
-  const w = openModal(`<div class="mh"><h2>CardTrader</h2></div><div class="mb mut">${action === 'collega' ? 'Leggo le tue inserzioni su CardTrader…' : 'Controllo gli ordini su CardTrader…'}</div>`, {lock:true});
+  const w = openModal(`<div class="mh"><h2>CardTrader</h2></div><div class="mb mut">Leggo le tue inserzioni su CardTrader…</div>`, {lock:true});
   let res; try{ res = await ctCall(action, {dry: !apply}); }catch(e){ closeModal(w); toast('CardTrader: ' + e.message, 'bad', 7000); return; }
   closeModal(w);
   if(apply){ await syncPull(false); toast(res.summary || 'Fatto', 'ok', 6000); return; }
   const list = (res.items || []).slice(0, 200).map(x => `<tr><td>${esc(x.name || '')}</td><td>${esc(x.detail || '')}</td><td>${esc(x.result || '')}</td></tr>`).join('');
-  openModal(`<div class="mh"><h2>${action === 'collega' ? 'Collega le inserzioni CardTrader' : 'Vendite CardTrader'}</h2><button class="x" data-act="close">×</button></div>
+  openModal(`<div class="mh"><h2>Collega le inserzioni CardTrader</h2><button class="x" data-act="close">×</button></div>
   <div class="mb stack"><div>${esc(res.summary || '')}</div>${list ? `<div class="tbl"><table style="min-width:520px"><tr><th>Carta</th><th>Dettagli</th><th>Esito</th></tr>${list}</table></div>` : ''}<div class="small dim">Questa è un'anteprima: niente è stato cambiato.</div></div>
   <div class="mf"><button class="btn pri" data-act="ctApply" data-a="${action}" ${res.changes ? '' : 'disabled'}>${res.changes ? 'Applica (' + res.changes + ')' : 'Niente da applicare'}</button></div>`, {wide:true, lock:true});
+}
+
+/* ============ VENDITE IN SOSTA ============
+   Le vendite che arrivano da fuori (CardTrader, email di Vinted e Cardmarket) stanno nella tabella vendite_sosta:
+   diventano vendite dell'archivio solo quando le confermi, una per una. Le righe già abbinate si possono cambiare. */
+const SO = {uid:'', rows:[], loaded:false, err:'', busy:false, tried:0, gone:[]};
+const SO_EVERY = 30 * 6e4;
+function soReset(){ Object.assign(SO, {uid:'', rows:[], loaded:false, err:'', busy:false, tried:0, gone:[]}); }
+const soPaint = () => { if(!modals.length && (ui.view === 'sales' || ui.view === 'home')) render(); };
+async function soSet(id, stato){
+  const r = await sbRest('vendite_sosta?id=eq.' + encodeURIComponent(id), {method:'PATCH', body:JSON.stringify({stato, gestita_at: stato === 'attesa' ? null : new Date().toISOString()})});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+}
+async function soLoad(){
+  if(!sbSession) return;
+  const u = ctsUid(); if(SO.uid !== u){ soReset(); SO.uid = u; }
+  try{
+    const r = await sbRest('vendite_sosta?select=id,sito,ext,data,dati&stato=eq.attesa&order=data.desc&limit=500');
+    if(SO.uid !== u) return;
+    if(!r.ok || !Array.isArray(r.data)) throw new Error('HTTP ' + r.status);
+    // già nell'archivio (la conferma era arrivata, il segno no): le tolgo dalla sosta senza registrarle di nuovo
+    const done = new Set(db.orders.map(o => o.ext).filter(Boolean)), isDone = x => done.has(x.ext);
+    r.data.filter(isDone).forEach(x => soSet(x.id, 'confermata').catch(() => {}));
+    SO.rows = r.data.filter(x => !isDone(x)); SO.err = '';
+  }catch(e){ SO.err = (e && e.message) || 'errore'; }
+  SO.loaded = true; soPaint();
+}
+/* legge gli ordini da CardTrader e li mette in sosta; da sola al massimo ogni mezz'ora */
+async function soPull(manual){
+  if(!sbSession || SO.busy) return;
+  if(!manual && (!ctsOn() || Date.now() - SO.tried < SO_EVERY)) return;
+  SO.busy = true; SO.tried = Date.now(); if(manual) soPaint();
+  try{
+    const res = await ctCall('vendite', {dry:false});
+    SO.gone = Array.isArray(res.annullati) ? res.annullati.map(String) : [];
+    if(res.changes) await syncPull(false);
+    if(manual) toast(res.added ? `${plural(res.added, 'vendita nuova', 'vendite nuove')} da confermare` : 'Nessuna vendita nuova su CardTrader', 'ok', 4000);
+  }catch(e){ if(manual) toast('CardTrader: ' + e.message, 'bad', 7000); }
+  SO.busy = false; await soLoad();
+}
+const soTot = d => r2((d.voci || []).reduce((t, v) => t + (+v.prezzo || 0) * (+v.qta || 1), 0));
+const soCond = c => c === 'MT' ? 'NM' : c || 'NM', soLang = l => String(l || 'EN').toUpperCase().startsWith('EN') ? 'EN' : String(l).toUpperCase();
+/* la carta venduta è proprio questa? stampa uguale e, per quello che il sito dice, stessa condizione, lingua ed edizione */
+function soSame(c, v, game){
+  const print = v.ct ? c.ct === +v.ct : v.cm ? c.cm === +v.cm : !!(v.nome && v.espansione && v.cond) && normTxt(c.name) === normTxt(v.nome) && normTxt(c.set) === normTxt(v.espansione) && (!v.rarita || normTxt(c.rarity) === normTxt(v.rarita));
+  return print && !v.speciale && !!v.cond && (!game || c.game === game) && soCond(c.cond) === soCond(v.cond) && (!v.lingua || soLang(c.lang) === soLang(v.lingua)) && (v.prima == null || !!v.prima === (c.edition === '1st'));
+}
+/* righe della finestra: una per ogni carta scelta; v = voce del sito, id = carta dell'archivio, twin = vendita già scritta a mano */
+function soLines(x){
+  const left = new Map(), usedS = new Set(), out = [], free = c => left.get(c.id) ?? c.qty;
+  const handOrd = s => !s.order || !(orderById(s.order) || {}).ext;
+  (x.dati.voci || []).forEach((v, vi) => {
+    const qta = int(v.qta, 1, 9999, 1), unit = num4(v.prezzo) ?? 0, linked = c => !!v.ctp && c.ctp === +v.ctp;
+    const ids = new Set(db.cards.filter(c => linked(c) || soSame(c, v)).map(c => c.id));
+    const tw = db.sales.find(s => !usedS.has(s.id) && ids.has(s.cardId) && handOrd(s) && s.platform.toLowerCase() === x.sito.toLowerCase() && s.qty === qta && Math.abs(s.unit - unit) < .005 && Math.abs(dms(s.date) - dms(x.data)) <= 3 * DAY + 36e5);
+    if(tw){ usedS.add(tw.id); out.push({vi, twin:tw.id, id:null, q:qta, unit}); return; }
+    const onSite = c => c.plat && c.plat.toLowerCase() === x.sito.toLowerCase() ? 0 : 1;
+    const pool = db.cards.filter(c => placeable(c) && free(c) > 0 && (linked(c) || (!c.ctp && soSame(c, v)))).sort((a, b) => linked(b) - linked(a) || onSite(a) - onSite(b) || cmpStr(a.buyDate, b.buyDate) || a.added - b.added);
+    let need = qta;
+    for(const c of pool){ if(!need) break; const q = Math.min(need, free(c)); left.set(c.id, free(c) - q); need -= q; out.push({vi, id:c.id, q, unit}); }
+    if(need) out.push({vi, id:null, q:need, unit});
+  });
+  return out;
+}
+function soView(){
+  if(!sbSession) return '<div class="empty">Accedi al tuo account per vedere le vendite da confermare. <div style="margin-top:10px"><button class="btn" data-act="sbLoginOpen">Accedi</button></div></div>';
+  if(!SO.loaded){ soLoad(); return '<div class="empty">Caricamento…</div>'; }
+  const gone = SO.gone.map(e => db.orders.find(o => o.ext === e && o.status !== 'reso')).filter(Boolean);
+  const rows = SO.rows.map(x => { const d = x.dati || {}, vs = d.voci || [], L = soLines(x), miss = L.filter(l => !l.id && !l.twin).length, c = L.map(l => l.id && db.cards.find(y => y.id === l.id)).find(Boolean);
+    return `<div class="srow" style="--g:${c ? GAMES[c.game].color : 'var(--line2)'}" data-act="soOpen" data-id="${esc(x.id)}">${art(c || {name: vs[0] ? vs[0].nome : x.sito, game:'other'})}<div style="min-width:0"><div class="nm">${esc(vs.map(v => (v.qta > 1 ? v.qta + '× ' : '') + v.nome).slice(0, 3).join(', ') || 'Vendita')}${vs.length > 3 ? '…' : ''}</div><div class="st">${esc(x.sito)}${d.acquirente ? ' · ' + esc(d.acquirente) : ''} · ${fmtD(x.data)}</div><div class="st">${miss ? `<span style="color:var(--warn)">${plural(miss, 'carta da scegliere', 'carte da scegliere')}</span>` : '<span class="pos">carte trovate</span>'}</div></div><div class="amt"><div>${money(soTot(d))}</div><button class="btn sm pri" data-act="soOpen" data-id="${esc(x.id)}" style="margin-top:4px">Controlla</button></div></div>`; }).join('');
+  return `<div class="row" style="margin-bottom:10px"><div style="flex:1;min-width:200px"><h2 style="margin:0">Vendite da confermare</h2><div class="small mut">Arrivano dai siti e restano qui finché non le confermi: prima di allora l'archivio non cambia.</div></div>${ctsOn() ? `<button class="btn" data-act="soPull" ${SO.busy ? 'disabled' : ''}>${ic('sync')} ${SO.busy ? 'Controllo…' : 'Controlla CardTrader'}</button>` : ''}</div>
+  ${SO.err ? `<div class="alert warn" style="margin-bottom:12px">${ic('warn')} <div class="spacer">Non riesco a leggere le vendite in sosta (${esc(SO.err)}).</div><button class="btn sm" data-act="soReload">Riprova</button></div>` : ''}
+  ${gone.map(o => `<div class="alert warn" style="margin-bottom:12px">${ic('warn')} <div class="spacer"><b>Ordine annullato su CardTrader</b><div class="small mut">${fmtD(o.date)}${o.buyer ? ' · ' + esc(o.buyer) : ''}: l'avevi già confermato. Aprilo per segnarlo come reso o eliminarlo.</div></div><button class="btn sm" data-act="ordOpen" data-id="${esc(o.id)}">Apri</button></div>`).join('')}
+  <div class="list">${rows || (SO.err ? '' : '<div class="empty">Nessuna vendita da confermare.</div>')}</div>`;
+}
+function soOpen(id){
+  const x = SO.rows.find(y => y.id === id); if(!x) return;
+  const d = x.dati || {}, cm = isCm(x.sito);
+  const w = openModal(`<div class="mh"><h2>Conferma vendita ${esc(x.sito)}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
+  <div class="mb stack"><div class="small mut">${[d.codice ? 'Ordine ' + esc(d.codice) : '', d.titolo ? esc(d.titolo) : ''].filter(Boolean).join(' · ')}</div>
+    <div id="so_l"></div>
+    <div><button class="btn sm" data-act="soAdd">＋ Aggiungi una carta</button></div>
+    <form class="form" onsubmit="return false">
+      <div class="f m3"><label>Data</label><input type="date" id="so_date" value="${esc(vDate(x.data) || today())}"></div>
+      <div class="f m3"><label>Acquirente</label><input type="text" id="so_buyer" maxlength="120" value="${esc(d.acquirente || '')}"></div>
+      <div class="f m3"><label>Commissione (€)</label><input type="text" inputmode="decimal" id="so_fee" value="${inTxt(num(d.commissione) || 0)}"></div>
+      ${cm ? '' : `<div class="f m3"><label>Spedizione incassata (€)</label><input type="text" inputmode="decimal" id="so_ship" value="${inTxt(num(d.spedizione) || 0)}"></div>`}
+    </form><div class="small mut" id="so_sum"></div></div>
+  <div class="mf"><button class="btn danger" data-act="soDrop">Scarta</button><span class="spacer"></span><button class="btn pri" data-act="soOk" id="so_ok">Conferma vendita</button></div>`, {wide:true, lock:true});
+  w._so = {x, lines: soLines(x)};
+  w.addEventListener('input', e => { const i = e.target.dataset.sol; if(i == null) return; const l = w._so.lines[+i]; l[e.target.dataset.k] = e.target.value; soSum(w); });
+  soDraw(w);
+}
+const soCard = l => l.id ? db.cards.find(c => c.id === l.id && placeable(c)) || null : null;
+function soDraw(w){
+  const {x, lines} = w._so, vs = x.dati.voci || [];
+  $('#so_l', w).innerHTML = lines.map((l, i) => {
+    const v = vs[l.vi], c = soCard(l), tw = l.twin && db.sales.find(s => s.id === l.twin);
+    const from = v ? `<div class="small mut">Dal sito: <b>${esc(v.nome)}</b> · ${esc([v.espansione, v.rarita, v.cond, v.lingua, v.prima ? '1ª edizione' : '', v.speciale ? 'firmata o alterata' : ''].filter(Boolean).join(' · '))}</div>` : '';
+    const head = tw ? `<div class="pos small">Già registrata a mano il ${fmtD(tw.date)}: la collego a quest'ordine, senza togliere altre copie.</div>`
+      : c ? `<div class="srow" style="--g:${GAMES[c.game].color};cursor:default">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div><div class="st">${c.cond} · ${langTag(c.lang)}${c.edition ? ' · ' + EDITIONS[c.edition] : ''} · ne hai ${c.qty}</div></div></div>`
+      : l.skip ? '<div class="small mut">Non la tolgo dall\'archivio: resta scritta solo nelle note dell\'ordine.</div>'
+      : `<div class="small" style="color:var(--warn)">${v && db.cards.some(y => placeable(y) && v.ct && y.ct === +v.ct) ? 'In archivio c\'è solo con condizione, lingua o edizione diverse: scegli tu.' : 'Non so quale carta del tuo archivio è: scegli tu.'}</div>`;
+    return `<div class="panel stack" style="margin-bottom:10px">${from}${head}<div class="row">
+      ${tw ? `<button class="btn sm" data-act="soNoTwin" data-i="${i}">Non è questa</button>` : `<button class="btn sm ${c || l.skip ? '' : 'pri'}" data-act="soPick" data-i="${i}">${c ? 'Cambia carta' : 'Scegli la carta'}</button>${!c && !l.skip && v ? `<button class="btn sm" data-act="soSkip" data-i="${i}">Non è in archivio</button>` : ''}${v ? '' : `<button class="btn sm" data-act="soDel" data-i="${i}">Togli</button>`}`}
+      <span class="spacer"></span>${tw || l.skip ? `<span>${l.q} × ${money(num4(l.unit))}</span>` : `<label class="small mut">Copie <input type="text" inputmode="numeric" data-sol="${i}" data-k="q" value="${esc(l.q)}" style="width:52px"></label><label class="small mut">€ cad. <input type="text" inputmode="decimal" data-sol="${i}" data-k="unit" value="${esc(inTxt(l.unit))}" style="width:76px"></label>`}</div></div>`; }).join('');
+  soSum(w);
+}
+/* null se tutto è a posto, altrimenti cosa manca */
+function soCheck(lines){
+  const n = new Map();
+  for(const l of lines){
+    if(l.twin || l.skip) continue;
+    const c = soCard(l); if(!c) return 'Scegli la carta per ogni riga.';
+    const q = /^\d+$/.test(String(l.q).trim()) ? +l.q : 0; if(q < 1) return `Scrivi quante copie di ${c.name}.`;
+    if(num4(l.unit) == null) return `Scrivi il prezzo di ${c.name}.`;
+    n.set(c.id, (n.get(c.id) || 0) + q); if(n.get(c.id) > c.qty) return `Di ${c.name} ne hai solo ${c.qty}.`;
+  }
+  return lines.some(l => !l.skip) ? null : 'Nessuna carta da registrare: se non ti serve, scarta la vendita.';
+}
+function soSum(w){
+  const {x, lines} = w._so, err = soCheck(lines), tot = r2(lines.reduce((t, l) => t + (num4(l.unit) || 0) * (+l.q || 0), 0)), site = soTot(x.dati);
+  $('#so_sum', w).innerHTML = err ? `<span style="color:var(--warn)">${esc(err)}</span>` : `Totale carte ${money(tot)}${Math.abs(tot - site) > .009 ? ` <span style="color:var(--warn)">(il sito dice ${money(site)})</span>` : ''}`;
+  $('#so_ok', w).disabled = !!err;
+}
+async function soOk(w){
+  const {x, lines} = w._so, d = x.dati || {}, err = soCheck(lines); if(err){ toast(err, 'warn', 4000); return; }
+  const shipEl = $('#so_ship', w), fee = num($('#so_fee', w).value || '0'), ship = shipEl ? num(shipEl.value || '0') : 0;
+  if(fee == null || ship == null){ toast('Commissione e spedizione devono essere numeri, es. 1,50', 'bad'); return; }
+  if(db.orders.some(o => o.ext === x.ext)){ closeModal(w); toast('Questa vendita è già nell\'archivio.', 'warn'); soLoad(); return; }
+  const date = vDate($('#so_date', w).value) || x.data, buyer = str($('#so_buyer', w).value, 120), vs = d.voci || [], skipped = lines.filter(l => l.skip && vs[l.vi]).map(l => `${vs[l.vi].nome} ×${l.q}`);
+  // una vendita scritta a mano poteva avere già il suo ordine: uso quello
+  const twins = lines.map(l => l.twin && db.sales.find(s => s.id === l.twin)).filter(Boolean);
+  let order = twins.map(s => orderById(s.order)).find(Boolean);
+  if(!order) order = newOrderFor(x.sito, date, buyer, normOStat(d.stato) || 'da_spedire');
+  order.ext = x.ext; order.buyer = order.buyer || buyer; if(normOStat(d.stato)) order.status = d.stato; order.tracking = order.tracking || str(d.tracking, 120); order.shipDate = order.shipDate || vDate(d.spedito);
+  order.notes = str([order.notes, d.codice ? `Ordine ${x.sito} ${d.codice}` : '', d.zero ? 'CT Zero' : '', skipped.length ? 'Non in archivio: ' + skipped.join(', ') : ''].filter(Boolean).join(' · '), 1000);
+  let first = true, n = 0;
+  twins.forEach(s => { s.order = order.id; if(first && !s.fee && !s.shipIn){ s.fee = fee; s.shipIn = ship; } first = false; n += s.qty; });
+  for(const l of lines){
+    const c = l.twin || l.skip ? null : soCard(l); if(!c) continue;
+    const q = +l.q;
+    db.sales.push(normSale({cardId:c.id, date, qty:q, unit:num4(l.unit), platform:x.sito, fee: first ? fee : 0, shipIn: first ? ship : 0, shipOut:0, cost: c.lot ? null : c.buy, lot:c.lot, order:order.id, snap:snapOf(c)}));
+    first = false; n += q;
+    if(q >= c.qty){ c.status = 'sold'; c.loc = {s:null, p:null, sl:null}; c.ctp = null; } else c.qty -= q;
+    c.updated = Date.now();
+  }
+  save(); const un = UNDO.n; SO.rows = SO.rows.filter(y => y.id !== x.id); closeModal(w); render();
+  const sent = soSet(x.id, 'confermata').catch(() => {});   // se non arriva, la prossima lettura la riconosce dall'ordine
+  toast(`Vendita registrata: ${plural(n, 'carta', 'carte')}`, 'ok', 7000, {label:'Annulla', fn: async () => { if(!undoLast(un)) return; await sent; try{ await soSet(x.id, 'attesa'); }catch(e){ toast('Vendita tolta dall\'archivio, ma non riesco a rimetterla in sosta.', 'warn', 6000); } soLoad(); }});
+}
+async function soDrop(w){
+  const {x} = w._so;
+  if(!(await confirmBox('Scartare questa vendita? L\'archivio non cambia e non te la ripropongo.', 'Scarta', true))) return;
+  try{ await soSet(x.id, 'scartata'); }catch(e){ toast('Non riesco a scartarla: ' + e.message, 'bad', 5000); return; }
+  SO.rows = SO.rows.filter(y => y.id !== x.id); closeModal(w); render();
+  toast('Vendita scartata', 'ok', 7000, {label:'Annulla', fn: async () => { try{ await soSet(x.id, 'attesa'); }catch(e){ toast('Non riesco a rimetterla in sosta: ' + e.message, 'bad', 5000); } soLoad(); }});
 }
 
 /* ============ STATISTICHE E GIACENZE ============ */
@@ -3752,14 +3910,14 @@ function cardHits(list, text, limit){
   for(const c of list){ if(ws.length){ const h = nz([c.name, c.set, c.code, c.rarity].join(' ')); if(!ws.every(x => h.includes(x))) continue; } if(out.length < limit) out.push(c); else more++; }
   return {xs:out, more};
 }
-function sellPicker(orderId, date){
+function sellPicker(orderId, date, onPick){
   // prima quelle vendute da poco di cui hai ancora copie, poi tutte dalla A alla Z
   const rank = new Map(); db.sales.slice().sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created).slice(0, 80).forEach(x => { const k = grpKey(x.snap); if(!rank.has(k)) rank.set(k, rank.size); });
   const all = db.cards.filter(placeable).sort(SORTS.name_asc.fn), rec = [], seen = new Set();
   all.filter(c => rank.has(grpKey(c))).sort((a, b) => rank.get(grpKey(a)) - rank.get(grpKey(b))).forEach(c => { const k = grpKey(c); if(rec.length < 5 && !seen.has(k)){ seen.add(k); rec.push(c); } });
   const w = openModal(`<div class="mh"><h2>Quale carta hai venduto?</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
-  <div class="mb">${all.length ? `<input type="search" id="unq" placeholder="Nome, espansione o numero" autocomplete="off" style="margin-bottom:8px">${orderId ? '' : `<button class="linkrow" data-act="mcOpen">${ic('cart')} <span>Più carte alla stessa persona? <b>Fai un conto unico</b></span></button>`}<div class="list" id="unlist" style="max-height:60vh;overflow:auto"></div>` : '<div class="mut">Non hai ancora carte da vendere.</div>'}</div>`, {wide:true});
-  w._pickOrder = orderId || ''; w._pickDate = date || ''; w._rec = rec; w._cands = all;
+  <div class="mb">${all.length ? `<input type="search" id="unq" placeholder="Nome, espansione o numero" autocomplete="off" style="margin-bottom:8px">${orderId || onPick ? '' : `<button class="linkrow" data-act="mcOpen">${ic('cart')} <span>Più carte alla stessa persona? <b>Fai un conto unico</b></span></button>`}<div class="list" id="unlist" style="max-height:60vh;overflow:auto"></div>` : '<div class="mut">Non hai ancora carte da vendere.</div>'}</div>`, {wide:true});
+  w._pickOrder = orderId || ''; w._onPick = onPick || null; w._pickDate = date || ''; w._rec = rec; w._cands = all;
   sellPickList(w);
   focusLater(() => { const q = $('#unq'); if(q) q.focus(); });
 }
@@ -4461,7 +4619,7 @@ async function syncPull(initial){
 function clearLocalData(){
   snapWipe(sync.owner); baseClear(); UNDO.raw = null; checkSave([]);
   db = emptyDb(); applySettings(); sync.version = 0; sync.dirty = false; sync.owner = ''; sync.ownerEmail = ''; sync.sentTok = ''; sync.hasOld = false; syncSaveMeta(); saveLocal();
-  ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0;
+  ui.plan = null; ui.sel.clear(); ui.store.id = null; V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; soReset();
   if(!modals.length) render();
 }
 function backupDownload(who){ download(`dsr-archive-backup-${who ? who.replace(/[^\w.-]+/g, '_') + '-' : ''}${today()}.json`, backupJson(), 'application/json'); }
@@ -4472,7 +4630,7 @@ async function logoutFlow(){
   if(!v) return false;
   if(v === 'wipe' && sync.dirty) backupDownload(sync.ownerEmail);
   sbLogout(); clearTimeout(sync.timer); sync.uid = ''; if(v === 'wipe') clearLocalData(); else syncSaveMeta();   // versione e modifiche da salvare restano segnate per il prossimo accesso
-  setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; render(); toast('Uscito', 'ok');
+  setSync('off'); V.loaded = false; V.link = null; V.reqs = null; V.newCount = 0; soReset(); render(); toast('Uscito', 'ok');
   return true;
 }
 async function checkOld(){ try{ const r = await sbRest('cards?select=id&limit=1'); sync.hasOld = !!(r.ok && Array.isArray(r.data) && r.data.length); }catch(e){ sync.hasOld = false; } return sync.hasOld; }
@@ -4536,7 +4694,7 @@ window.addEventListener('storage', e => {
 document.addEventListener('visibilitychange', () => {
   if(!sbSession || !sync.uid) return;
   if(document.visibilityState !== 'visible'){ if(sync.dirty && !sync.busy) syncPush(); return; }   // stai uscendo: salva subito, senza aspettare
-  if(sync.dirty) syncPush(); else if(!modals.length) syncPull(false);
+  if(sync.dirty) syncPush(); else if(!modals.length) syncPull(false).then(() => soPull(false));
 });
 
 function sbLoginForm(mode, swap){
@@ -4584,7 +4742,7 @@ async function sbLoginGo(){
     if(up){ const res = await sbSignup(email, pw);
       if(res === 'confirm'){ msg.style.color = 'var(--ok)'; msg.innerHTML = `Account creato. Ti ho mandato una mail a <b>${esc(email)}</b>: apri il link di conferma, poi torna qui e accedi.`; const b = $('#sb_go'); if(b){ b.dataset.m = 'in'; w._mode = 'in'; } return; }
     } else await sbLogin(email, pw);
-    closeModal(); toast(up ? 'Account creato: benvenuto!' : 'Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart().then(() => vLoad());
+    closeModal(); toast(up ? 'Account creato: benvenuto!' : 'Accesso effettuato: sincronizzo l\'archivio', 'ok'); render(); const f = $('#f_game'); if(f) formSync(); syncStart().then(() => { vLoad(); soLoad().then(() => soPull(false)); });
   }
   catch(e){ if($('#sb_msg')){ msg.style.color = 'var(--bad)'; msg.textContent = authMsg(e); } }
   finally{ const b = $('#sb_go'); if(b){ b.disabled = false; b.textContent = w && w._mode === 'up' ? 'Crea account' : 'Accedi'; } }
@@ -5109,9 +5267,9 @@ function viewData(){
       <div><button class="btn" data-act="findImgs" ${ui.imgJob ? 'disabled' : ''}>${ic('image')} Trova immagini mancanti</button> <button class="btn" data-act="jpImg">Immagini giapponesi</button></div>
       <div class="small dim">Per le carte senza espansione o con più stampe possibili non indovino: le scegli tu con “Cerca”.</div></div>
     <div class="panel stack"><h2>CardTrader</h2>
-      <div class="small mut">Legge le vendite fatte su CardTrader e trova le carte nel tuo archivio (stessa stampa, condizione, lingua ed edizione), con ordine, commissioni e spedizione. Collegare le inserzioni non è obbligatorio: serve per scegliere la copia giusta quando ne hai più voci uguali. Prima di cambiare qualcosa ti mostro l'anteprima.</div>
-      <div class="small">${db.cards.filter(c => c.ctp).length} carte collegate a un'inserzione · controllo automatico ogni 15 minuti: <b>spento</b> (si accende su richiesta)</div>
-      <div class="row"><button class="btn" data-act="ctRun" data-a="collega" ${sbSession ? '' : 'disabled'}>${ic('link')} Collega le inserzioni</button><button class="btn" data-act="ctRun" data-a="vendite" ${sbSession ? '' : 'disabled'}>${ic('sync')} Controlla le vendite ora</button></div></div>
+      <div class="small mut">Le vendite fatte su CardTrader arrivano da sole in <b>Vendite → Da confermare</b> e restano lì finché non le confermi. Collegare le inserzioni non è obbligatorio: serve per scegliere la copia giusta quando ne hai più voci uguali. Prima di collegare ti mostro l'anteprima.</div>
+      <div class="small">${db.cards.filter(c => c.ctp).length} carte collegate a un'inserzione</div>
+      <div class="row"><button class="btn" data-act="ctRun" data-a="collega" ${sbSession ? '' : 'disabled'}>${ic('link')} Collega le inserzioni</button><button class="btn" data-act="goSosta">${ic('euro')} Vendite da confermare</button></div></div>
     <div class="panel stack"><h2>Dal vecchio DSR Archive</h2>
       <div class="small mut">Scarica un backup completo del vecchio archivio (Supabase: carte, copie, ordini, lotti, spese) e lo converte in questo. Serve l'accesso con lo stesso account. Prima di caricare ti mostro il controllo dei conti.</div>
       <div class="row"><button class="btn pri" data-act="oldFetch">${ic('down')} Scarica backup e importa</button></div>
@@ -5827,6 +5985,17 @@ document.addEventListener('click', async e => {
     case 'vReload': V.loaded = false; render(); break;
     case 'vReq': { const r = await sbRest('vetrina_requests?id=eq.' + encodeURIComponent(id), {method:'PATCH', body:JSON.stringify({status: el.dataset.s, handled_at: el.dataset.s === 'gestita' ? new Date().toISOString() : null})}); if(r.ok){ const x = (V.reqs || []).find(y => y.id === id); if(x) x.status = el.dataset.s; V.newCount = (V.reqs || []).filter(y => y.status === 'nuova').length; render(); } else toast('Errore (HTTP ' + r.status + ')', 'bad'); break; }
     case 'vReqDel': if(await confirmBox('Eliminare questa richiesta?', 'Elimina', true)){ const r = await sbRest('vetrina_requests?id=eq.' + encodeURIComponent(id), {method:'DELETE'}); if(r.ok){ V.reqs = (V.reqs || []).filter(y => y.id !== id); V.newCount = V.reqs.filter(y => y.status === 'nuova').length; render(); } else toast('Errore (HTTP ' + r.status + ')', 'bad'); } break;
+    case 'goSosta': ui.reg.page = 'so'; go('sales'); break;
+    case 'soPull': soPull(true); break;
+    case 'soReload': SO.loaded = false; render(); break;
+    case 'soOpen': soOpen(id); break;
+    case 'soAdd': { const w = topModal(); sellPicker('', '', cid => { const c = db.cards.find(y => y.id === cid); w._so.lines.push({vi:-1, id:cid, q:1, unit: c && c.sell != null ? c.sell : ''}); soDraw(w); }); break; }
+    case 'soPick': { const w = topModal(), l = w._so.lines[+el.dataset.i]; sellPicker('', '', cid => { l.id = cid; l.skip = false; soDraw(w); }); break; }
+    case 'soSkip': topModal()._so.lines[+el.dataset.i].skip = true; soDraw(topModal()); break;
+    case 'soNoTwin': { const l = topModal()._so.lines[+el.dataset.i]; l.twin = null; soDraw(topModal()); break; }
+    case 'soDel': topModal()._so.lines.splice(+el.dataset.i, 1); soDraw(topModal()); break;
+    case 'soOk': soOk(topModal()); break;
+    case 'soDrop': soDrop(topModal()); break;
     case 'ctRun': ctRun(el.dataset.a, false); break;
     case 'ctApply': closeModal(); ctRun(el.dataset.a, true); break;
     case 'gWant': { const r = (G.rows || []).find(x => x.card_id === id); if(r){ G.want.set(id, 1); cartSave(); guestRender(); } break; }
@@ -5882,7 +6051,7 @@ document.addEventListener('click', async e => {
     case 'bpGo': bpGo(); break;
     case 'bpUndo': bpUndo(); break;
     case 'sellPickOpen': closeAll(); sellPicker(); break;
-    case 'sellPick': { const po = topModal() && topModal()._pickOrder, pd = topModal() && topModal()._pickDate; closeModal(); sellForm(id, null, po || '', pd || ''); if(po && topModal()) topModal()._sell.backToOrder = true; break; }
+    case 'sellPick': { const op = topModal() && topModal()._onPick; if(op){ closeModal(); op(id); break; } const po = topModal() && topModal()._pickOrder, pd = topModal() && topModal()._pickDate; closeModal(); sellForm(id, null, po || '', pd || ''); if(po && topModal()) topModal()._sell.backToOrder = true; break; }
     case 'sell': closeModal(); sellForm(id); break;
     case 'saleEdit': if(modals.length) closeModal(); sellForm(null, id); break;
     case 'sellSave': sellSave(); break;
@@ -6059,7 +6228,7 @@ setTimeout(() => snapDaily(), 2500);
 render();
 navStart();
 renderSyncBadge();
-syncStart().then(() => vLoad());
+syncStart().then(() => { vLoad(); soLoad().then(() => soPull(false)); });
 window.addEventListener('hashchange', () => { if(GUEST_RE.test(location.hash)) location.reload(); });
 }
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});

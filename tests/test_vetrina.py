@@ -104,13 +104,6 @@ with sync_playwright() as p:
     check(state['ct'][-1] == {'action': 'collega', 'dry': True} and 'da collegare' in o.inner_text('.mwrap'), 'ct: preview first (dry run)')
     o.click('[data-act=ctApply]'); o.wait_for_function("document.querySelectorAll('.mwrap').length===0")
     check(state['ct'][-1] == {'action': 'collega', 'dry': False}, 'ct: apply after preview')
-    o.click('[data-act=ctRun][data-a=vendite]'); o.wait_for_selector('[data-act=ctApply]')
-    check(o.is_disabled('[data-act=ctApply]'), 'ct: nothing to apply')
-    o.evaluate("closeAll(); ui.reg.page='ord'; go('sales')"); o.wait_for_timeout(100)
-    n = len(state['ct']); shown = o.evaluate("ctsOn()"); check(o.locator('#view [data-act=ctRun][data-a=vendite]').count() == (1 if shown else 0), f'orders page: CardTrader import button only for the owner (shown={shown})')
-    if shown:
-        o.click('#view [data-act=ctRun][data-a=vendite]'); o.wait_for_selector('[data-act=ctApply]')
-        check(len(state['ct']) == n + 1 and state['ct'][-1] == {'action': 'vendite', 'dry': True}, 'orders page: preview first')
     o.screenshot(path=os.path.join(os.environ.get('SHOTS_DIR', '/tmp'), 'vetrina_owner.png'), full_page=True)
     b.close()
 print('errors', errs); print('FAILS', len(fails), fails)
