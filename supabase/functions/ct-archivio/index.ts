@@ -1,11 +1,11 @@
 // ct-archivio: CardTrader ↔ nuovo DSR Archive (documento JSON nella tabella "archivio").
 //  {action: "collega"}  collega le inserzioni CardTrader alle carte con la stessa stampa, condizione e lingua
-//  {action: "vendite"}  registra gli ordini CardTrader pagati (ordine, vendite, commissioni, spedizione) e ne aggiorna lo stato
+//  {action: "vendite"}  mette in sosta (tabella vendite_sosta) gli ordini CardTrader pagati: diventano vendite solo quando la persona li conferma nell'app. Aggiorna la spedizione di quelli già confermati
 //  {dry: true}          anteprima: non scrive niente
 // Accesso: login dell'utente (Authorization) oppure header x-run-key (chiave "ct" in sync_keys, per l'avvio programmato).
 // Segreto: CARDTRADER_TOKEN. Scrive con controllo di versione: se l'app ha salvato nel frattempo, rilegge e riprova.
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { applyOrders, linkProducts } from "./logic.ts";
+import { linkProducts, toPending, updateOrders } from "./logic.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-run-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -52,18 +52,28 @@ Deno.serve(async (req) => {
       for (let page = 1; page <= 20; page++) { const list: any[] = await ct(`/orders?order_as=seller&from=${from}&limit=100&page=${page}&sort=date.desc`); source.push(...list); if (list.length < 100) break; }
     }
 
+    let added = 0;
     for (let attempt = 0; attempt < 4; attempt++) {
       const { data: row, error } = await db.from("archivio").select("version,data").eq("user_id", userId).maybeSingle();
       if (error) throw error;
       if (!row) return json({ error: "Il nuovo archivio nel cloud non esiste ancora: accedi una volta dall'app." }, 404);
       const data = structuredClone(row.data ?? {});
-      const rep = action === "collega" ? linkProducts(data, source, !dry) : applyOrders(data, source, since, !dry);
-      if (dry || !rep.changes) return json({ ok: true, dry, ...rep });
+      if (action === "vendite" && !attempt) {
+        const { rows, cancelled } = toPending(data, source, since);
+        if (dry) added = rows.length;
+        else {
+          // ext già presente (in attesa, confermata o scartata): resta com'è
+          if (rows.length) { const { data: ins, error: e } = await db.from("vendite_sosta").upsert(rows.map((r) => ({ ...r, user_id: userId, sito: "CardTrader" })), { onConflict: "user_id,ext", ignoreDuplicates: true }).select("id"); if (e) throw e; added = ins?.length ?? 0; }
+          if (cancelled.length) { const { error: e } = await db.from("vendite_sosta").update({ stato: "annullata", gestita_at: new Date().toISOString() }).eq("user_id", userId).eq("sito", "CardTrader").eq("stato", "attesa").in("ext", cancelled); if (e) throw e; }
+        }
+      }
+      const rep = action === "collega" ? linkProducts(data, source, !dry) : updateOrders(data, source, since, !dry);
+      if (dry || !rep.changes) return json({ ok: true, dry, added, ...rep });
       const { data: upd, error: ue } = await db.from("archivio").update({ data, version: Number(row.version) + 1, updated_at: new Date().toISOString() }).eq("user_id", userId).eq("version", row.version).select("version");
       if (ue) throw ue;
       if (upd && upd.length) {
         await db.from("ct_runs").insert({ user_id: userId, info: { kind: "archivio-" + action, changes: rep.changes, summary: rep.summary } });
-        return json({ ok: true, dry: false, version: upd[0].version, ...rep });
+        return json({ ok: true, dry: false, version: upd[0].version, added, ...rep });
       }
       await sleep(400 * (attempt + 1));   // l'app ha salvato nel frattempo: rileggi e riprova
     }
