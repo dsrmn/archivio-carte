@@ -65,6 +65,15 @@ function restoreSale(data: Any, sale: Any) {
   else data.cards.push({ ...sale.snap, id: uid(), qty: sale.qty, buy: sale.cost ?? null, lot: sale.lot || "", status: "coll", loc: { s: null, p: null, sl: null }, added: Date.now(), updated: Date.now() });
 }
 
+/** la carta venduta è proprio questa? stessa stampa (blueprint) e stessa condizione, lingua ed edizione, per quello che CardTrader dice */
+function samePrint(c: Any, it: Any): boolean {
+  if (!it.blueprint_id || Number(c.ct) !== Number(it.blueprint_id)) return false;
+  const ph: Any = it.properties ?? it.properties_hash ?? {};
+  const cond = COND[fold(prop(ph, /condition/i))], lg = prop(ph, /language/i), fe = prop(ph, /first_edition/i);
+  if (!cond || truthy(prop(ph, /^signed$/i)) || truthy(prop(ph, /^altered$/i))) return false;   // senza condizione, o firmata/alterata: non indovino
+  return (c.cond === "MT" ? "NM" : c.cond || "NM") === cond && (lg === undefined || baseLang(c.lang || "EN") === baseLang(ctLang(lg))) && (fe === undefined || truthy(fe) === (c.edition === "1st"));
+}
+
 /** registra nell'archivio gli ordini CardTrader (come venditore) pagati dopo `since` */
 export function applyOrders(data: Any, orders: Any[], since: number, apply: boolean): Report {
   if (!Array.isArray(data.cards)) data.cards = [];
@@ -84,6 +93,7 @@ export function applyOrders(data: Any, orders: Any[], since: number, apply: bool
   const dayDiff = (a: string, b: string) => Math.abs(new Date(a + "T00:00:00Z").getTime() - new Date(b + "T00:00:00Z").getTime()) / 864e5;
   const isManualTwin = (x: Any, q: number, unit: number, date: string) =>
     /^cardtrader$/i.test(String(x.platform ?? "")) && Number(x.qty) === q && Math.abs(Number(x.unit) - unit) < 0.005 && dayDiff(String(x.date), date) <= 3;
+  const dryLeft = new Map<string, number>();   // in anteprima le copie non si tolgono davvero: le conto qui, da un ordine all'altro
   for (const o of mine) {
     const ext = String(o.id), prev = byExt.get(ext), code = o.code ?? ext;
     if (!prev && skip.has(ext)) { items.push({ name: `Ordine ${code}`, detail: "eliminato nell'archivio", result: "ignorato (non lo registro di nuovo)" }); continue; }
@@ -111,12 +121,12 @@ export function applyOrders(data: Any, orders: Any[], since: number, apply: bool
     const id = uid(), date = romeDate(o.paid_at);
     const notes = [`Ordine CardTrader ${code}`, o.via_cardtrader_zero ? "CT Zero" : ""].filter(Boolean);
     const missing: string[] = []; const sales: Any[] = []; let first = true;
-    const left = new Map<string, number>();
+    const left = apply ? new Map<string, number>() : dryLeft;
     for (const it of o.order_items ?? []) {
       if (it.deleted_at) continue;
       const n = Number(it.quantity || 1) * Number(it.bundle_size || 1), unit = money(it.seller_price);
       // già registrata a mano nell'app (stessa carta collegata, stessa quantità e prezzo, data vicina)? la collego all'ordine, senza toglierla di nuovo dall'archivio
-      const linkedIds = new Set((data.cards as Any[]).filter((x) => Number(x.ctp) === Number(it.product_id)).map((x) => x.id));
+      const linkedIds = new Set((data.cards as Any[]).filter((x) => Number(x.ctp) === Number(it.product_id) || samePrint(x, it)).map((x) => x.id));
       const manual = linkedIds.size ? (data.sales as Any[]).find((x) => !manualUsed.has(x.id) && handOrder(x) && linkedIds.has(x.cardId) && isManualTwin(x, n, unit, date)) : undefined;
       if (manual) {
         manualUsed.add(manual.id);
@@ -124,14 +134,28 @@ export function applyOrders(data: Any, orders: Any[], since: number, apply: bool
         items.push({ name: manual.snap?.name ?? it.name ?? String(it.product_id), detail: `${n}× ${unit.toFixed(2).replace(".", ",")} € · ordine ${code}`, result: "già registrata a mano: la collego all'ordine" });
         first = false; continue;
       }
-      const c = (data.cards as Any[]).find((x) => Number(x.ctp) === Number(it.product_id) && placeable(x) && (left.get(x.id) ?? Number(x.qty)) > 0);
-      if (!c) { missing.push(`${it.name ?? it.product_id} ×${n}`); items.push({ name: it.name ?? String(it.product_id), detail: `${n}× ${unit.toFixed(2).replace(".", ",")} €`, result: "inserzione non collegata a una carta" }); continue; }
-      const have = left.get(c.id) ?? Number(c.qty), q = Math.min(n, have);
-      left.set(c.id, have - q);
-      if (q < n) missing.push(`${it.name ?? it.product_id}: ${n - q} in più di quelle in archivio`);
-      sales.push({ c, q, unit, first });
-      items.push({ name: c.name, detail: `${q}× ${unit.toFixed(2).replace(".", ",")} € · ordine ${code}`, result: "vendita da registrare" });
-      first = false;
+      // prima la carta collegata all'inserzione, poi le altre copie identiche (stessa stampa, condizione, lingua, edizione): prima quelle in vendita su CardTrader, poi le più vecchie
+      const free = (x: Any) => left.get(x.id) ?? Number(x.qty);
+      const isLinked = (x: Any) => Number(x.ctp) === Number(it.product_id);
+      const onCt = (x: Any) => /^cardtrader$/i.test(String(x.plat ?? "")) ? 0 : 1;
+      const pool = (data.cards as Any[]).filter((x) => placeable(x) && free(x) > 0 && (isLinked(x) || (!x.ctp && samePrint(x, it))))
+        .sort((a, b) => Number(isLinked(b)) - Number(isLinked(a)) || onCt(a) - onCt(b) || String(a.buyDate || "9999").localeCompare(String(b.buyDate || "9999")) || (a.added || 0) - (b.added || 0));
+      if (!pool.length) {
+        const other = it.blueprint_id && (data.cards as Any[]).some((x) => Number(x.ct) === Number(it.blueprint_id) && placeable(x));
+        missing.push(`${it.name ?? it.product_id} ×${n}`);
+        items.push({ name: it.name ?? String(it.product_id), detail: [`${n}× ${unit.toFixed(2).replace(".", ",")} €`, it.expansion, `ordine ${code}`].filter(Boolean).join(" · "), result: other ? "in archivio solo con condizione, lingua o edizione diverse" : "carta non trovata in archivio" });
+        continue;
+      }
+      let need = n;
+      for (const c of pool) {
+        if (!need) break;
+        const have = free(c), q = Math.min(need, have);
+        left.set(c.id, have - q); need -= q;
+        sales.push({ c, q, unit, first });
+        items.push({ name: c.name, detail: [`${q}× ${unit.toFixed(2).replace(".", ",")} €`, c.set, c.rarity, c.lang, c.cond, `ordine ${code}`].filter(Boolean).join(" · "), result: "vendita da registrare" });
+        first = false;
+      }
+      if (need) missing.push(`${it.name ?? it.product_id}: ${need} in più di quelle in archivio`);
     }
     if (missing.length) notes.push(`Non trovate in archivio: ${missing.join(", ")}`);
     changes++;
@@ -164,5 +188,5 @@ export function applyOrders(data: Any, orders: Any[], since: number, apply: bool
     }
   }
   const nNew = items.filter((x) => x.result === "vendita da registrare").length;
-  return { changes, items, summary: `${mine.length} ordini CardTrader letti: ${changes} cambiamenti (${nNew} carte vendute da registrare${items.some((x) => x.result.startsWith("inserzione non")) ? ", alcune inserzioni non sono collegate a una carta" : ""}).` };
+  return { changes, items, summary: `${mine.length} ordini CardTrader letti: ${changes} cambiamenti (${nNew} carte vendute da registrare${items.some((x) => /^(carta non trovata|in archivio solo)/.test(x.result)) ? ", alcune non le ho trovate in archivio" : ""}).` };
 }

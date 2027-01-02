@@ -20,5 +20,5 @@ Archivio di carte collezionabili (Yu-Gi-Oh!, Pokémon, One Piece) in stile Cardm
 ## Supabase
 - `catalog` + funzione `catalogo-sync` (ogni ora) – catalogo CardTrader con un'immagine per stampa.
 - `guest_stock2` / `guest_info` + funzione `vetrina-richiesta` – vetrina pubblica (`#/vetrina/<token>`), richieste in `vetrina_requests`, avviso Telegram.
-- funzione `ct-archivio` – collega le inserzioni CardTrader alle carte e registra le vendite CardTrader nel documento `archivio` (avvio dall'app; l'avvio automatico è spento).
+- funzione `ct-archivio` – collega le inserzioni CardTrader alle carte e registra le vendite CardTrader nel documento `archivio`, anche senza inserzione collegata se stampa, condizione, lingua ed edizione coincidono (avvio dall'app; l'avvio automatico è spento).
 - Le altre funzioni (`ct-vendite`, `ct-collega`, `ct-importa`, `ct-analisi`, `ct-immagini`, `img-cerca`, `ct-debug`) servono solo a `vecchio.html`.
