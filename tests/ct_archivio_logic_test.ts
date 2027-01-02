@@ -90,5 +90,33 @@ check(d2.sales[0].qty === 1 && /2 in più/.test(d2.orders[0].notes), "oversold q
   applyOrders(d6, [o9], since, true);
   check(d6.sales.length === 2, "manual sale with a different price is a different sale");
 }
+// --- vendite senza inserzione collegata: riconosciute dalla stampa
+{
+  const item = (o: any = {}) => ({ product_id: 5001, blueprint_id: 100, quantity: 1, seller_price: { cents: 1200 }, name: "Ash Blossom", expansion: "MACR", properties: { condition: "Near Mint", yugioh_language: "en", first_edition: true }, ...o });
+  const ord = (items: any[], o: any = {}) => ({ id: 50, code: "N1", state: "paid", paid_at: "2026-12-20T10:00:00Z", order_items: items, ...o });
+  const run = (items: any[], data: any = base()) => ({ data, rep: applyOrders(data, [ord(items)], since, true) });
+  let x = run([item()]);
+  check(x.data.sales.length === 1 && x.data.sales[0].cardId === "a" && x.data.cards[0].qty === 2, "unlinked listing: same print/condition/language/edition -> card a");
+  check(applyOrders(x.data, [ord([item()])], since, true).changes === 0 && x.data.sales.length === 1, "unlinked: re-run creates nothing");
+  x = run([item({ properties: { condition: "Slightly Played", yugioh_language: "en", first_edition: false } })]);
+  check(x.data.sales[0].cardId === "b" && x.data.cards[1].status === "sold", "unlinked: EX copy chosen, not the NM one");
+  for (const [p, m] of [[{ condition: "Near Mint", yugioh_language: "fr", first_edition: true }, "other language"], [{ condition: "Near Mint", yugioh_language: "en", first_edition: false }, "other edition"], [{ condition: "Near Mint", yugioh_language: "en", first_edition: true, signed: true }, "signed"], [{}, "no condition"]] as any[]) {
+    x = run([item({ properties: p })]);
+    check(x.data.sales.length === 0 && x.rep.items[0].result.startsWith("in archivio solo") && /Non trovate/.test(x.data.orders[0].notes), `unlinked, ${m}: not guessed`);
+  }
+  x = run([item({ blueprint_id: 999 })]); check(x.data.sales.length === 0 && x.rep.items[0].result === "carta non trovata in archivio", "unlinked: print not in archive");
+  // copie della stessa stampa divise in due voci: prima la più vecchia
+  const d7 = base(); d7.cards.push({ id: "e", name: "Ash Blossom", game: "ygo", ct: 100, qty: 2, status: "coll", cond: "NM", lang: "EN", edition: "1st", buy: 7, buyDate: "2026-09-01", added: 4 } as any);
+  const pre7 = applyOrders(d7, [ord([item({ quantity: 4 })]), ord([item({ quantity: 2 })], { id: 51, code: "N2", paid_at: "2026-12-21T10:00:00Z" })], since, false);
+  check(d7.sales.length === 0 && pre7.items.filter((i) => i.result === "vendita da registrare").reduce((t, i) => t + parseInt(i.detail), 0) === 5, "preview counts each copy once across orders");
+  x = run([item({ quantity: 4 })], d7);
+  check(x.data.sales.map((s: any) => s.cardId + s.qty + s.cost).join() === "e27,a210", "quantity split on two entries, oldest first, each with its cost");
+  // vendita CardTrader scritta a mano, carta mai collegata: non si raddoppia
+  const d8 = base(); d8.cards[0].qty = 2;
+  (d8.sales as any[]).push({ id: "m", cardId: "a", date: "2026-12-20", qty: 1, unit: 12, platform: "CardTrader", fee: 0, shipIn: 0, shipOut: 0, cost: 10, lot: "", order: "", snap: { name: "Ash Blossom" } });
+  x = run([item()], d8); check(x.data.sales.length === 1 && x.data.cards[0].qty === 2 && x.data.sales[0].order === x.data.orders[0].id, "unlinked: manual sale adopted, not duplicated");
+  // una copia collegata a un'altra inserzione non viene toccata
+  const d9 = base(); linkProducts(d9, products, true); x = run([item()], d9); check(x.data.sales.length === 0 && x.data.cards[0].qty === 3, "copy linked to another listing left alone");
+}
 console.log(fails ? `FAILS ${fails}` : "FAILS 0");
 if (fails) (globalThis as any).process?.exit?.(1);
