@@ -1,5 +1,5 @@
 """Pagina “Verifica” (carte Yu-Gi-Oh! a zero o in poche copie, sommando ogni rarità) e scheda “Annuncio Vinted” (selezione, quante copie mettere)."""
-import json, os, re
+import json, os, re, urllib.parse
 from playwright.sync_api import sync_playwright
 APP = os.environ.get('APP_URL') or 'file://' + os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'index.html'))
 SHOTS = os.environ.get('SHOTS_DIR', '/tmp')
@@ -13,6 +13,8 @@ with sync_playwright() as p:
         srv={'n':0,'ok':False}; c=b.new_context(viewport=vp,is_mobile=tag=='tel',has_touch=tag=='tel',service_workers='block',permissions=['clipboard-read','clipboard-write'],timezone_id='Europe/Rome')
         c.route(re.compile(r'^https?://'),lambda r:r.abort())
         def api(r):
+            u=urllib.parse.unquote(r.request.url)
+            if 'misc=' not in u: return r.fulfill(status=200,content_type='application/json',headers={'Access-Control-Allow-Origin':'*'},body=json.dumps({'data':[{'id':7,'name':'Drago Armato Oscuro','name_en':'Dark Armed Dragon'}] if 'language=it' in u else [{'id':7,'name':'Dark Armed Dragon'}]}))
             srv['n']+=1; r.fulfill(status=200,content_type='application/json',headers={'Access-Control-Allow-Origin':'*'},body=json.dumps({'data':LISTA})) if srv['ok'] else r.abort()
         c.route('https://db.ygoprodeck.com/**',api)
         g=c.new_page(); g.set_default_timeout(8000); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(APP); ev=g.evaluate
@@ -41,9 +43,14 @@ with sync_playwright() as p:
         for i in ('d','e'): ev(f"document.querySelector('#results [data-id={i}]').click()")
         g.click('.selbar [data-act=adSel]'); ok('Lotto 5 carte' in g.input_value('#ad_title'),'annuncio dalle carte scelte')
         g.click('#ad_qs summary'); g.fill('[data-adq=e]','1'); ok('Lotto 3 carte' in g.input_value('#ad_title') and '• 2× Raigeki' in g.input_value('#ad_body') and '• Raigeki' in g.input_value('#ad_body'),'solo una parte delle copie')
-        g.fill('[data-adq=d]','0'); ok('Raigeki LOB EN' in g.input_value('#ad_title') and 'Copie disponibili' not in g.input_value('#ad_body'),'zero copie: carta tolta'); g.screenshot(path=f'{SHOTS}/annuncio2_{tag}.png')
+        g.fill('[data-adq=d]','0'); ok('Raigeki LOB EN' in g.input_value('#ad_title') and 'più copie' not in g.input_value('#ad_body'),'zero copie: carta tolta'); g.screenshot(path=f'{SHOTS}/annuncio2_{tag}.png')
         g.check('#ad_mark'); g.fill('#ad_price','3'); g.click('.mf [data-act=adCopy]'); g.wait_for_function("db.cards.some(c=>c.plat==='Vinted')")
-        ok(ev("db.cards.filter(c=>c.name==='Raigeki').map(c=>[c.qty,c.status,c.sell]).sort()")==[[1,'sale',3],[2,'coll',None],[2,'coll',None]],'in vendita solo la copia scelta, le altre restano in collezione'); ok(g.input_value('#ad_body').startswith('Raigeki'),'il testo resta quello')
+        ok(ev("db.cards.filter(c=>c.name==='Raigeki').map(c=>[c.qty,c.status,c.sell]).sort()")==[[1,'sale',3],[2,'coll',None],[2,'coll',None]],'in vendita solo la copia scelta, le altre restano in collezione'); ok(g.input_value('#ad_body').startswith('Nome : Raigeki'),'il testo resta quello')
+        # testo come lo vuole dsr: nome italiano, lingua con la bandiera, rarità in italiano, frase finale
+        ev("closeAll();db.cards.push(normCard({id:'dad',game:'ygo',name:'Dark Armed Dragon (©2020)',lang:'EN-US',rarity:'Ultra Rare',qty:3,sell:9}));adOpen(['dad'])"); g.wait_for_function("$('#ad_body').value.includes('Oscuro')"); t=g.input_value('#ad_body')
+        ok(t.startswith('Nome : Drago Armato Oscuro\nLingua : American 🇺🇸\nRarità : Ultra Rara\n') and '\n\nVendibili anche più copie\n\nSe hai necessità di altre carte per Edison, Redu, Hat o Tengu format scrivimi in dm :)' in t,f'annuncio nel formato chiesto {t!r}')
+        ok(g.input_value('#ad_title').startswith('Drago Armato Oscuro / Dark Armed Dragon'),'titolo con i due nomi'); g.uncheck('#ad_it'); ok('Nome : Dark Armed Dragon\n' in g.input_value('#ad_body') and ev("PREF.adIt")==False,'nome inglese a scelta'); g.check('#ad_it')
+        ev("closeAll();adOpen(['dad','d'])"); ok('• 3× Drago Armato Oscuro · Ultra Rara · EN-US 🇺🇸 · NM' in g.input_value('#ad_body'),'bandiera anche negli annunci di più carte')
         ev("closeAll()"); g.click('[data-act=selMode]'); ok(g.locator('#adHint').count()==0 and g.locator('.selbar').count()==0,'Fine chiude la selezione'); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)

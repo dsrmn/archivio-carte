@@ -1072,7 +1072,7 @@ function spot(id){
 /* avvisi della Home: quelli che non ti interessano si possono nascondere (su questo dispositivo, per 60 giorni) */
 const HIDE_KEY = 'dsrArchive.hide';
 /* cosa ricorda questo dispositivo: parti aperte e ultima piattaforma usata */
-const PREF = (() => { let o = {}; try{ o = JSON.parse(localStorage.getItem('dsrArchive.pref') || '{}') || {}; }catch(e){} return {more: o.more && typeof o.more === 'object' ? o.more : {}, plat: typeof o.plat === 'string' ? o.plat : '', edLow: +o.edLow || 3, chkLow: +o.chkLow || 3, chkEd: o.chkEd === true}; })();
+const PREF = (() => { let o = {}; try{ o = JSON.parse(localStorage.getItem('dsrArchive.pref') || '{}') || {}; }catch(e){} return {more: o.more && typeof o.more === 'object' ? o.more : {}, plat: typeof o.plat === 'string' ? o.plat : '', edLow: +o.edLow || 3, chkLow: +o.chkLow || 3, chkEd: o.chkEd === true, adIt: o.adIt !== false}; })();
 function prefSave(){ try{ localStorage.setItem('dsrArchive.pref', JSON.stringify(PREF)); }catch(e){} }
 const more = (k, title, sum, html, open) => `<details class="dmore" data-more="${k}" ${open || PREF.more[k] ? 'open' : ''}><summary><b>${title}</b><span class="msum" data-msum="${k}">${sum || ''}</span></summary><div class="mbody">${html}</div></details>`;
 const showField = q => { const e = $(q), d = e && e.closest('details'); if(d) d.open = true; };
@@ -5311,11 +5311,22 @@ function viewCheck(){
 
 /* ============ ANNUNCI (Vinted e messaggi) ============
    Testi pronti da copiare: l'annuncio si pubblica a mano, l'app non accede a Vinted. */
-const LANG_IT = {IT:'Italiano', EN:'Inglese', 'EN-US':'Inglese americano', 'EN-EU':'Inglese europeo', DE:'Tedesco', FR:'Francese', ES:'Spagnolo', PT:'Portoghese', JP:'Giapponese', KR:'Coreano', CN:'Cinese'};
+const LANG_IT = {IT:'Italiano', EN:'Inglese', 'EN-US':'American', 'EN-EU':'Inglese europeo', DE:'Tedesco', FR:'Francese', ES:'Spagnolo', PT:'Portoghese', JP:'Giapponese', KR:'Coreano', CN:'Cinese'};
 const COND_IT = {MT:'Mint, perfetta', NM:'Near Mint, come nuova', EX:'Excellent, segni minimi', GD:'Good, qualche segno d\'uso', LP:'Light Played, segni d\'uso leggeri', PL:'Played, giocata', PO:'Poor, molto rovinata'};
 const AD_TAGS = {ygo:'#yugioh #yugiohitalia #cartedacollezione #tcg', pkm:'#pokemon #cartepokemon #cartedacollezione #tcg', op:'#onepiece #onepiececardgame #cartedacollezione #tcg', other:'#cartedacollezione #tcg'};
-const AD_END = 'Spedisco con bustina protettiva e imballo rigido. Se ti interessano più carte scrivimi, facciamo un unico pacco.';
-const adSet = () => ({end: AD_END, ...(db.settings.ad || {})});
+const AD_END = 'Se hai necessità di altre carte per Edison, Redu, Hat o Tengu format scrivimi in dm :)', AD_END_ALT = 'Spedisco con bustina protettiva e imballo rigido. Se ti interessano più carte scrivimi, facciamo un unico pacco.';
+const RAR_IT = {'Common':'Comune', 'Rare':'Rara', 'Super Rare':'Super Rara', 'Ultra Rare':'Ultra Rara', 'Secret Rare':'Segreta Rara'};   // le altre restano in inglese, come le chiama chi compra
+/* nomi italiani delle carte Yu-Gi-Oh! (YGOPRODeck), chiesti solo per le carte dell'annuncio; senza rete resta il nome inglese */
+const ITN = new Map(), adName = (A, c) => c.game === 'ygo' ? (A.it && ITN.get(edKey(c.name))) || bareName(c.name) : c.name;
+async function itNames(names){
+  const need = [...new Set(names.map(bareName))].filter(n => !ITN.has(edKey(n))), U = 'https://db.ygoprodeck.com/api/v7/cardinfo.php?'; let got = false;
+  for(let i = 0; i < need.length; i += 20) try{
+    const r = await fetchJson(U + 'name=' + encodeURIComponent(need.slice(i, i + 20).join('|'))), ids = r.ok && r.data && Array.isArray(r.data.data) ? r.data.data.map(x => x.id).filter(x => +x) : []; if(!ids.length) continue;
+    const t = await fetchJson(U + 'language=it&id=' + ids.join(',')); if(t.ok && t.data && Array.isArray(t.data.data)) t.data.data.forEach(x => { if(x.name && x.name_en){ ITN.set(edKey(x.name_en), str(x.name, 200)); got = true; } });
+  }catch(e){ break; }
+  return got;
+}
+const adSet = ygo => ({end: ygo ? AD_END : AD_END_ALT, ...(db.settings.ad || {})});
 async function copyText(txt, okMsg){
   try{ await navigator.clipboard.writeText(txt); toast(okMsg || 'Copiato', 'ok'); return true; }
   catch(e){
@@ -5328,13 +5339,12 @@ function adText(A){
   const Q = A.q || {}, xs = A.ids.map(id => db.cards.find(c => c.id === id)).filter(c => c && placeable(c)).map(c => Q[c.id] < c.qty ? {...c, qty:Q[c.id]} : c).filter(c => c.qty > 0), n = xs.reduce((t, c) => t + c.qty, 0), one = xs.length === 1, c = xs[0];
   if(!c) return {title:'', body:'', price:null, xs, n:0};
   const games = [...new Set(xs.map(x => x.game))], gname = games.length === 1 ? GAMES[games[0]].name : 'da collezione';
-  const line = x => [x.name, x.set, x.code, x.rarity, x.lang, x.cond, x.edition === '1st' ? '1ª Edizione' : '', x.foil ? 'Foil' : ''].filter(Boolean).join(' · ');
+  const rar = x => x.game === 'ygo' && RAR_IT[x.rarity] || x.rarity, line = x => [adName(A, x), x.set, x.code, rar(x), `${x.lang} ${FLAG_EMO[x.lang] || ''}`.trim(), x.cond, x.edition === '1st' ? '1ª Edizione' : '', x.foil ? 'Foil' : ''].filter(Boolean).join(' · ');
   let title, body;
   if(one){
-    title = [c.name, c.rarity, c.set, c.code].filter(Boolean).join(' '); const tail = ` ${c.lang.slice(0, 2)} ${c.cond} – ${gname}`;
+    title = [adName(A, c) !== bareName(c.name) ? `${adName(A, c)} / ${bareName(c.name)}` : c.name, c.rarity, c.set, c.code].filter(Boolean).join(' '); const tail = ` ${c.lang.slice(0, 2)} ${c.cond} – ${gname}`;
     title = title.slice(0, 100 - tail.length).trim() + tail;
-    body = [c.name, '', `Gioco: ${GAMES[c.game].name}`, c.set && `Espansione: ${c.set}${c.code ? ` (${c.code})` : ''}`, c.rarity && `Rarità: ${c.rarity}`, `Lingua: ${LANG_IT[c.lang]}`, `Condizione: ${COND_IT[c.cond]}`, c.edition && `Edizione: ${EDITIONS[c.edition]}`, c.foil && 'Versione foil', c.qty > 1 && `Copie disponibili: ${c.qty}`].filter(x => x !== false && x !== '' && x != null || x === '');
-    body = body.filter((x, i) => x || i === 1).join('\n');
+    body = [`Nome : ${adName(A, c)}`, c.game !== 'ygo' && `Gioco : ${GAMES[c.game].name}`, `Lingua : ${LANG_IT[c.lang]} ${FLAG_EMO[c.lang] || ''}`.trim(), c.rarity && `Rarità : ${rar(c)}`, c.set && `Espansione : ${c.set}${c.code ? ` (${c.code})` : ''}`, `Condizione : ${COND_IT[c.cond]}`, c.edition && `Edizione : ${EDITIONS[c.edition]}`, c.foil && 'Versione foil'].filter(Boolean).join('\n') + (c.qty > 1 ? '\n\nVendibili anche più copie' : '');
   } else {
     const names = [...new Set(xs.slice().sort((a, b) => (b.sell || 0) - (a.sell || 0) || rarRank(b) - rarRank(a)).map(x => x.name))];
     title = `Lotto ${n} carte ${gname}: `; for(const nm of names){ if((title + nm).length > 96) break; title += nm + ', '; } title = title.replace(/[,:]\s*$/, '');
@@ -5346,7 +5356,7 @@ function adText(A){
   return {title, body, price:sum, xs, n, unpriced:xs.length - priced.length};
 }
 function adOpen(ids, label){
-  const A = {ids, kind:'vinted', prices:true, end:adSet().end, q:{}}, t0 = adText(A);
+  const A = {ids, kind:'vinted', prices:true, end:'', q:{}, it:PREF.adIt !== false}, t0 = adText(A), ygo = t0.xs.some(c => c.game === 'ygo'); A.end = adSet(ygo).end;
   if(!t0.xs.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); return; }
   const one = t0.xs.length === 1, multi = t0.xs.filter(c => c.qty > 1);
   const w = openModal(`<div class="mh"><h2>${ic('horn')} Annuncio${label ? ' · ' + esc(label) : ''}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
@@ -5355,14 +5365,17 @@ function adOpen(ids, label){
     <div id="ad_tb"><label class="lbl">Titolo <span class="dim" id="ad_tn"></span></label><div class="row nowrap"><input type="text" id="ad_title" maxlength="100"><button class="btn" data-act="adCopy" data-w="title">Copia</button></div></div>
     <div><label class="lbl">Testo</label><textarea id="ad_body" style="min-height:230px"></textarea></div>
     ${one ? '' : '<label class="check" style="padding-top:0"><input type="checkbox" id="ad_pr" checked> Scrivi il prezzo di ogni carta</label>'}
+    ${ygo ? `<label class="check" style="padding-top:0"><input type="checkbox" id="ad_it" ${A.it ? 'checked' : ''}> Nomi delle carte in italiano</label>` : ''}
     <div id="ad_endb"><label class="lbl">Frase finale (la ricordo per i prossimi annunci)</label><textarea id="ad_end" style="min-height:60px">${esc(A.end)}</textarea></div>
     <div class="row nowrap" id="ad_pb"><div style="flex:1"><label class="lbl">Prezzo (€)</label><input type="text" inputmode="decimal" id="ad_price"></div><div class="small mut" id="ad_ph" style="flex:2;align-self:end;padding-bottom:9px"></div></div>
     <label class="check" id="ad_mb" style="padding-top:0"><input type="checkbox" id="ad_mark"> Segna ${one ? 'la carta' : 'le carte'} come in vendita su Vinted</label>
     <div class="small dim" id="ad_tip">Su Vinted usa foto fatte da te: le immagini del catalogo servono solo dentro l'archivio.</div>
   </div><div class="mf">${navigator.share ? '<button class="btn" data-act="adShare">Condividi</button>' : ''}<button class="btn pri" data-act="adCopy" data-w="body">Copia il testo</button></div>`, {wide:true});
   w._ad = A; adDraw(w, true);
+  const names = async () => { const b = $('#ad_body', w).value, t = $('#ad_title', w).value; if(await itNames(t0.xs.filter(c => c.game === 'ygo').map(c => c.name)) && modals.includes(w) && A.it && $('#ad_body', w).value === b && $('#ad_title', w).value === t) adDraw(w); };   // se nel frattempo hai scritto tu, non tocco il testo
+  if(ygo && A.it) names();
   w.addEventListener('input', e => { if(e.target.dataset.adq){ const i = e.target, v = int(i.value, +i.min, +i.max, +i.max); A.q[i.dataset.adq] = v; adDraw(w, true); $('#ad_qs .msum', w).textContent = plural(adText(A).n, 'copia in tutto', 'copie in tutto'); } if(e.target.id === 'ad_end'){ A.end = e.target.value; db.settings.ad = {end:str(A.end, 600)}; saveLocal(); markDirty(); adDraw(w); } if(e.target.id === 'ad_title') $('#ad_tn', w).textContent = e.target.value.length + '/100'; });
-  w.addEventListener('change', e => { if(e.target.id === 'ad_pr'){ A.prices = e.target.checked; adDraw(w); } });
+  w.addEventListener('change', e => { if(e.target.id === 'ad_pr'){ A.prices = e.target.checked; adDraw(w); } if(e.target.id === 'ad_it'){ A.it = PREF.adIt = e.target.checked; prefSave(); adDraw(w); if(A.it) names(); } });
 }
 function adDraw(w, first){
   const A = w._ad, t = adText(A), v = A.kind === 'vinted';
@@ -5655,7 +5668,7 @@ document.addEventListener('click', async e => {
     case 'jpApply': jpApply(topModal()); break;
     /* annunci */
     case 'adCard': if(modals.length) closeModal(); adOpen([id]); break;
-    case 'adStart': closeAll(); ui.archPage = 'cards'; ui.adMode = true; if(ui.view !== 'arch') go('arch'); ui.selMode = true; ui.sel.clear(); rerenderArch(); window.scrollTo(0, 0); break;
+    case 'adStart': closeAll(); ui.archPage = 'cards'; ui.adMode = true; if(ui.view !== 'arch') go('arch'); ui.selMode = true; ui.sel.clear(); render(); window.scrollTo(0, 0); break;
     case 'adSel': adOpen(db.cards.filter(c => ui.sel.has(c.id)).map(c => c.id)); break;
     case 'adLot': { const l = lotById(id); if(l) adOpen(db.cards.filter(c => c.lot === l.id && placeable(c)).map(c => c.id), l.desc); break; }
     case 'adKind': { const w = topModal(); w._ad.kind = el.dataset.k; $$('#ad_kind button', w).forEach(b => b.classList.toggle('on', b === el)); adDraw(w); break; }
