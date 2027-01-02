@@ -40,10 +40,15 @@ with sync_playwright() as p:
         # Annuncio Vinted
         ev("ui.group=false"); g.click('[data-act=adStart]'); ok(g.locator('#adHint').count()==1 and g.is_disabled('.selbar [data-act=adSel]') and g.locator('.selbar button').count()==1,'scheda annuncio: selezione subito attiva')
         g.screenshot(path=f'{SHOTS}/annuncio_{tag}.png'); ok(ev("document.documentElement.scrollWidth<=innerWidth"),'scheda annuncio non sborda')
-        for i in ('d','e'): ev(f"document.querySelector('#results [data-id={i}]').click()")
+        tocca=lambda i: ev(f"document.querySelector('#results [data-id={i}]').click()"); val=lambda i: g.input_value(f'[data-adq={i}]')
+        tocca('d'); ok(val('d')=='2' and 'Ne hai 2' in T('.modal'),'toccando una carta chiede quante copie'); g.fill('[data-adq=d]','7'); ok('In archivio ne hai 2' in T('.modal .over'),'più copie di quelle che ho: avvisa e basta'); g.screenshot(path=f'{SHOTS}/quantita_{tag}.png'); g.click('[data-act=adPickOk]')
+        ok(ev("document.querySelector('#results [data-id=d] .ck').textContent")=='×7' and '1 selezionata · 7 copie' in T('.selbar'),'quantità sulla carta e nel totale'); tocca('d'); ok(val('d')=='7','ritoccandola si cambia'); g.click('[data-d="-1"]'); ok(val('d')=='6','meno uno'); g.click('[data-off]'); ok(ev("ui.sel.size")==0 and g.is_disabled('.selbar [data-act=adSel]'),'Togli')
+        tocca('d'); g.click('.modal .x'); ok(ev("ui.sel.size")==0,'chiudendo senza confermare non aggiunge')
+        for i in ('d','e'): tocca(i); g.click('[data-act=adPickOk]')
         g.click('.selbar [data-act=adSel]'); ok('Lotto 5 carte' in g.input_value('#ad_title'),'annuncio dalle carte scelte')
         g.click('#ad_qs summary'); g.fill('[data-adq=e]','1'); ok('Lotto 3 carte' in g.input_value('#ad_title') and '• 2× Raigeki' in g.input_value('#ad_body') and '• Raigeki' in g.input_value('#ad_body'),'solo una parte delle copie')
         g.fill('[data-adq=d]','0'); ok('Raigeki LOB EN' in g.input_value('#ad_title') and 'più copie' not in g.input_value('#ad_body'),'zero copie: carta tolta'); g.screenshot(path=f'{SHOTS}/annuncio2_{tag}.png')
+        g.fill('[data-adq=e]','9'); ok('Vendibili anche più copie' in g.input_value('#ad_body') and ev("(()=>{const w=topModal(),n=db.cards.length;return [adText(w._ad).n,n]})()")[0]==9,'quantità a piacere anche nell\'annuncio'); g.fill('[data-adq=e]','1')
         g.check('#ad_mark'); g.fill('#ad_price','3'); g.click('.mf [data-act=adCopy]'); g.wait_for_function("db.cards.some(c=>c.plat==='Vinted')")
         ok(ev("db.cards.filter(c=>c.name==='Raigeki').map(c=>[c.qty,c.status,c.sell]).sort()")==[[1,'sale',3],[2,'coll',None],[2,'coll',None]],'in vendita solo la copia scelta, le altre restano in collezione'); ok(g.input_value('#ad_body').startswith('Nome : Raigeki'),'il testo resta quello')
         # testo come lo vuole dsr: nome italiano, lingua con la bandiera, rarità in italiano, frase finale
@@ -51,6 +56,10 @@ with sync_playwright() as p:
         ok(t.startswith('Nome : Drago Armato Oscuro\nLingua : American 🇺🇸\nRarità : Ultra Rara\n') and '\n\nVendibili anche più copie\n\nSe hai necessità di altre carte per Edison, Redu, Hat o Tengu format scrivimi in dm :)' in t,f'annuncio nel formato chiesto {t!r}')
         ok(g.input_value('#ad_title').startswith('Drago Armato Oscuro / Dark Armed Dragon'),'titolo con i due nomi'); g.uncheck('#ad_it'); ok('Nome : Dark Armed Dragon\n' in g.input_value('#ad_body') and ev("PREF.adIt")==False,'nome inglese a scelta'); g.check('#ad_it')
         ev("closeAll();adOpen(['dad','d'])"); ok('• 3× Drago Armato Oscuro · Ultra Rara · EN-US 🇺🇸 · NM' in g.input_value('#ad_body'),'bandiera anche negli annunci di più carte')
+        # segnando in vendita più copie di quelle in archivio, l'archivio resta com'è
+        ev("closeAll();db.cards.push(normCard({id:'ov',game:'ygo',name:'Sangan',qty:2}));adOpen(['ov'],'',{ov:5})"); g.check('#ad_mark'); g.click('.mf [data-act=adCopy]'); g.wait_for_function("db.cards.find(c=>c.id==='ov').plat==='Vinted'"); ok(ev("db.cards.filter(c=>c.name==='Sangan').map(c=>c.qty)")==[2],'in vendita mai più copie di quelle che ho')
+        # caselle raggruppate: una quantità per versione
+        ev("closeAll();db.cards.push(normCard({id:'g1',game:'ygo',name:'Gruppo',set:'S',rarity:'Rare',qty:2,lang:'IT',added:9e12}),normCard({id:'g2',game:'ygo',name:'Gruppo',set:'S',rarity:'Rare',qty:1,lang:'EN',added:9e12}));ui.group=true;ui.sel.clear();ui.adQ={};rerenderArch()"); g.locator('#results [data-act=grp]',has_text='Gruppo').click(); ok(g.locator('.modal [data-adq]').count()==2,'gruppo: una riga per versione'); g.fill('[data-adq=g2]','0'); g.click('[data-act=adPickOk]'); ok(ev("[...ui.sel]")==['g1'] and '×2' in g.locator('#results .sel .ck').inner_text(),'gruppo scelto in parte')
         ev("closeAll()"); g.click('[data-act=selMode]'); ok(g.locator('#adHint').count()==0 and g.locator('.selbar').count()==0,'Fine chiude la selezione'); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)

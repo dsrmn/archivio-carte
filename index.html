@@ -130,7 +130,7 @@ textarea{resize:vertical;min-height:70px}
 .tile .lc{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .lc.none{color:var(--warn)}
 .tile.sel>.art::after{content:"";position:absolute;inset:0;z-index:3;border:4px solid var(--ac);border-radius:inherit}
-.tile .ck{position:absolute;top:8px;left:8px;z-index:3;width:26px;height:26px;border-radius:3px;border:2px solid #fff;background:rgba(0,0,0,.55);display:grid;place-items:center;font-weight:700;color:var(--ink)}
+.tile .ck{position:absolute;top:8px;left:8px;z-index:3;min-width:26px;height:26px;padding:0 3px;border-radius:3px;border:2px solid #fff;background:rgba(0,0,0,.55);display:grid;place-items:center;font-weight:700;color:var(--ink)}
 .tile.sel .ck{background:var(--ac);border-color:var(--ac)}
 .art{position:relative;aspect-ratio:63/88;background:var(--bg);overflow:hidden}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
@@ -504,6 +504,7 @@ details.dmore>summary b{flex:none;font-weight:600}.msum{color:var(--mut);font-si
 .ctstot{text-align:center}.ctstot b{display:block;font:600 42px/1.1 "Barlow Condensed","Barlow",sans-serif;font-variant-numeric:tabular-nums}.ctstot span{display:block;margin-top:4px;font-size:13.5px;color:var(--mut)}
 .ctsbars{display:flex;align-items:flex-end;gap:2px;height:84px;border-bottom:1px solid var(--line2)}.ctsbars i{flex:1;min-width:0;border-radius:0;background:var(--ac2)}.ctsbars i.on{background:var(--ac)}
 .ctsx{display:flex;justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--dim)}
+.adq{padding:8px 0;gap:8px}.adq>span{flex:1;min-width:0}.adq em{display:block;font-style:normal;font-size:12.5px;color:var(--mut)}.adq em.over{color:var(--warn)}.adq input{width:64px;flex:none;text-align:center}.adq .btn{flex:none;min-width:44px;font-size:20px;line-height:1}
 #ctsWhen{flex:1;min-width:0}#ctsBtn{flex:0 0 auto}
 .ctsl>*{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 2px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}.ctsl>*:first-child{border-top:0}.ctsl b{display:block;font-weight:600}.ctsl em{display:block;font-style:normal;font-size:12.5px;color:var(--mut)}.ctsl strong{font:600 17px/1.2 "Barlow Condensed","Barlow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.ctsl button{cursor:pointer}.ctsl button.on b{color:var(--ac)}
 .lhead{display:flex;justify-content:space-between;gap:10px;align-items:baseline;color:var(--mut);font-size:13px;padding:12px 2px 2px}.lhead b{color:var(--tx);font-size:14.5px}.list>.lhead:first-child{padding-top:2px}
@@ -645,7 +646,7 @@ const ui = {
   view:'home',
   f:{q:'', game:'', status:'', set:'', rarity:'', lang:'', cond:'', foil:'', ed:'', loc:'', plat:'', lot:'', miss:''},
   sort:'added_desc', mode:'grid', limit:60, group:true, grpKeys:new Map(),
-  selMode:false, sel:new Set(), filtersOpen:false,
+  selMode:false, sel:new Set(), adMode:false, adQ:{}, filtersOpen:false,
   store:{id:null, page:1, boxPage:1}, highlight:null,
   org:{game:'', coll:true, sale:true, unplaced:true, others:false, targets:null, keys:['game','set','code'], newPage:false},
   plan:null, done:new Set(), imgJob:false,
@@ -1491,7 +1492,7 @@ function viewArch(){
   const rars = Array.from(new Set(pool.map(c => c.rarity).filter(Boolean))).sort(cmpStr);
   if(f.rarity && !rars.includes(f.rarity)) rars.unshift(f.rarity);
   const nf = activeFilters();
-  return `${archTabs()}${ui.adMode && ui.selMode ? `<div class="alert" id="adHint" style="margin:0 0 12px">${ic('horn')} <div class="spacer">Tocca le carte da mettere nell'annuncio, poi “Crea annuncio” in basso. Puoi cercarle e filtrarle come sempre.</div></div>` : ''}<div class="arch">
+  return `${archTabs()}${ui.adMode && ui.selMode ? `<div class="alert" id="adHint" style="margin:0 0 12px">${ic('horn')} <div class="spacer">Tocca una carta e scegli quante copie metterne, poi “Crea annuncio” in basso. Puoi cercarle e filtrarle come sempre.</div></div>` : ''}<div class="arch">
   <aside class="panel filters ${ui.filtersOpen ? 'open' : ''}" id="filters">
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Filtri</h2><span class="spacer"></span>${nf ? '<button class="btn sm ghost" data-act="clearF">Azzera</button>' : ''}<button class="btn sm fbtn pri" data-act="toggleF">Fatto</button></div>
     <label>Gioco</label>
@@ -1526,7 +1527,7 @@ function tile(c){
   const g = GAMES[c.game]; const sel = ui.sel.has(c.id);
   const lab = locLabel(c);
   return `<div class="tile ${sel ? 'sel' : ''}" style="--g:${g.color}" data-act="card" data-id="${esc(c.id)}">
-    ${ui.selMode && ui.view === 'arch' ? `<div class="ck">${sel ? '✓' : ''}</div>` : ''}
+    ${ui.selMode && ui.view === 'arch' ? `<div class="ck">${sel ? ckTxt([c.id]) : ''}</div>` : ''}
     ${art(c, `<span class="gtag">${g.short}</span>${c.qty > 1 ? `<span class="qty">×${c.qty}</span>` : ''}`)}
     <div class="bd"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div>${chips(c)}
     ${c.sell != null && c.status !== 'sold' ? `<div class="pr"><b class="tag">${c.status === 'wish' ? 'max ' : ''}${money(c.sell)}</b>${c.plat && c.status === 'sale' ? ` <span>${esc(c.plat)}</span>` : ''}</div>` : ''}${lab && (validLoc(c) || (db.storages.length && noPlaceTag())) ? `<div class="lc ${validLoc(c) ? '' : 'none'}">${esc(lab)}</div>` : ''}</div></div>`;
@@ -1565,14 +1566,17 @@ function moreResults(){
   if(n >= RES.items.length) more.remove(); else { $('button', more).textContent = `Mostra altre (${RES.items.length - n})`; moreWatch(more); }
 }
 /* spunte aggiornate sul posto: ridisegnare tutto l'elenco faceva saltare la pagina */
+/* nella scheda Annuncio Vinted ogni carta scelta ha la sua quantità, mostrata al posto della spunta */
+const ckTxt = ids => ui.adMode ? '×' + ids.reduce((t, i) => t + (ui.adQ[i] || 0), 0) : '✓';
+const selTxt = () => plural(ui.sel.size, 'selezionata', 'selezionate') + (ui.adMode && ui.sel.size ? ` · ${plural([...ui.sel].reduce((t, i) => t + (ui.adQ[i] || 0), 0), 'copia', 'copie')}` : '');
 function selPaint(one){
   (one ? [one] : $$('#results .rbox > [data-act]')).forEach(e => {
-    const ids = e.dataset.act === 'grp' ? (ui.grpKeys && ui.grpKeys.get(e.dataset.k)) || [] : [e.dataset.id], on = ids.length > 0 && ids.every(x => ui.sel.has(x)), ck = $('.ck', e), nm = $('.tn', e) || (e.classList.contains('lrow') ? $('.nm', e) : null);
-    e.classList.toggle('sel', on); if(ck) ck.textContent = on ? '✓' : '';
+    const ids = e.dataset.act === 'grp' ? (ui.grpKeys && ui.grpKeys.get(e.dataset.k)) || [] : [e.dataset.id], on = ids.length > 0 && (ui.adMode ? ids.some(x => ui.sel.has(x)) : ids.every(x => ui.sel.has(x))), ck = $('.ck', e), nm = $('.tn', e) || (e.classList.contains('lrow') ? $('.nm', e) : null);
+    e.classList.toggle('sel', on); if(ck) ck.textContent = on ? ckTxt(ids) : '';
     if(nm && nm.firstChild && /^[☑☐] /.test(nm.firstChild.data || '')) nm.firstChild.data = (on ? '☑ ' : '☐ ') + nm.firstChild.data.slice(2);
   });
   const bar = $('.selbar'), n = ui.sel.size; if(!bar) return;
-  $('b', bar).textContent = plural(n, 'selezionata', 'selezionate'); $$('button', bar).forEach(b => { if(b.dataset.act !== 'selAll') b.disabled = !n; });
+  $('b', bar).textContent = selTxt(); $$('button', bar).forEach(b => { if(b.dataset.act !== 'selAll') b.disabled = !n; });
 }
 let moreIO = null;
 function moreWatch(el){ if(moreIO) moreIO.disconnect(); if(!el || typeof IntersectionObserver === 'undefined') return; moreIO = new IntersectionObserver(es => { if(es.some(x => x.isIntersecting)) moreResults(); }, {rootMargin:'900px'}); moreIO.observe(el); }
@@ -1598,7 +1602,7 @@ function renderResults(){
   if(RES.items.length > RES.shown) h += `<div class="more"><button class="btn" data-act="moreRes">Mostra altre (${RES.items.length - RES.shown})</button></div>`;
   if(ui.selMode && ui.adMode){
     const n = ui.sel.size;
-    h += `<div class="selbar"><b>${plural(n, 'selezionata', 'selezionate')}</b><span class="spacer"></span><button class="btn sm pri" data-act="adSel" ${n ? '' : 'disabled'}>${ic('horn')} Crea annuncio</button></div>`;
+    h += `<div class="selbar"><b>${selTxt()}</b><span class="spacer"></span><button class="btn sm pri" data-act="adSel" ${n ? '' : 'disabled'}>${ic('horn')} Crea annuncio</button></div>`;
   } else if(ui.selMode){
     const n = ui.sel.size;
     h += `<div class="selbar"><b>${plural(n, 'selezionata', 'selezionate')}</b><button class="btn sm" data-act="selAll">Seleziona tutte (${list.length})</button><span class="spacer"></span>
@@ -1651,9 +1655,9 @@ function grpChips(i){
 function grpLoc(i){ return i.locs.size ? `${ic('pin')} ${i.locs.size === 1 ? '1 posto' : i.locs.size + ' posti'}${i.unplaced ? ` · <span class="none">${i.unplaced} senza posto</span>` : ''}` : (i.unplaced && noPlaceTag() ? 'Senza posto' : ''); }
 function gtile(g){
   const c = g.items[0], gm = GAMES[c.game], i = grpInfo(g.items);
-  const sel = ui.selMode && g.items.every(x => ui.sel.has(x.id));
+  const sel = ui.selMode && (ui.adMode ? g.items.some(x => ui.sel.has(x.id)) : g.items.every(x => ui.sel.has(x.id)));
   return `<div class="tile ${sel ? 'sel' : ''}" style="--g:${gm.color}" data-act="grp" data-k="${esc(g.key)}">
-    ${ui.selMode ? `<div class="ck">${sel ? '✓' : ''}</div>` : ''}
+    ${ui.selMode ? `<div class="ck">${sel ? ckTxt(g.items.map(x => x.id)) : ''}</div>` : ''}
     ${art(i.rep0, `<span class="gtag">${gm.short}</span><span class="qty">×${i.qty}</span>`)}
     <div class="bd"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div>${grpChips(i)}
     <div class="small" style="color:var(--ac)">${g.items.length} versioni${i.priceTxt ? ' · ' + i.priceTxt : ''}</div>
@@ -1661,7 +1665,7 @@ function gtile(g){
 }
 function grow(g){
   const c = g.items[0], i = grpInfo(g.items);
-  return `<div class="lrow ${ui.selMode && g.items.every(x => ui.sel.has(x.id)) ? 'sel' : ''}" style="--g:${GAMES[c.game].color}" data-act="grp" data-k="${esc(g.key)}">
+  return `<div class="lrow ${ui.selMode && (ui.adMode ? g.items.some(x => ui.sel.has(x.id)) : g.items.every(x => ui.sel.has(x.id))) ? 'sel' : ''}" style="--g:${GAMES[c.game].color}" data-act="grp" data-k="${esc(g.key)}">
     ${art(i.rep0)}<div style="min-width:0"><div class="nm">${esc(c.name)} <span class="small" style="color:var(--ac)">· ${g.items.length} versioni</span></div><div class="st">${setLine(c)}</div></div>
     <div class="hide-m" style="min-width:0">${grpChips(i)}<div class="lc">${grpLoc(i)}</div></div><div class="hide-m mut small">${i.priceTxt}</div><div><b>×${i.qty}</b></div></div>`;
 }
@@ -5336,7 +5340,7 @@ async function copyText(txt, okMsg){
   }
 }
 function adText(A){
-  const Q = A.q || {}, xs = A.ids.map(id => db.cards.find(c => c.id === id)).filter(c => c && placeable(c)).map(c => Q[c.id] < c.qty ? {...c, qty:Q[c.id]} : c).filter(c => c.qty > 0), n = xs.reduce((t, c) => t + c.qty, 0), one = xs.length === 1, c = xs[0];
+  const Q = A.q || {}, xs = A.ids.map(id => db.cards.find(c => c.id === id)).filter(c => c && placeable(c)).map(c => Q[c.id] != null ? {...c, qty:Q[c.id]} : c).filter(c => c.qty > 0), n = xs.reduce((t, c) => t + c.qty, 0), one = xs.length === 1, c = xs[0];
   if(!c) return {title:'', body:'', price:null, xs, n:0};
   const games = [...new Set(xs.map(x => x.game))], gname = games.length === 1 ? GAMES[games[0]].name : 'da collezione';
   const rar = x => x.game === 'ygo' && RAR_IT[x.rarity] || x.rarity, line = x => [adName(A, x), x.set, x.code, rar(x), `${x.lang} ${FLAG_EMO[x.lang] || ''}`.trim(), x.cond, x.edition === '1st' ? '1ª Edizione' : '', x.foil ? 'Foil' : ''].filter(Boolean).join(' · ');
@@ -5355,13 +5359,29 @@ function adText(A){
   body += '\n\n' + A.end.trim() + '\n\n' + games.map(g => AD_TAGS[g]).join(' ').split(' ').filter((t, i, a) => a.indexOf(t) === i).join(' ');
   return {title, body, price:sum, xs, n, unpriced:xs.length - priced.length};
 }
-function adOpen(ids, label){
-  const A = {ids, kind:'vinted', prices:true, end:'', q:{}, it:PREF.adIt !== false}, t0 = adText(A), ygo = t0.xs.some(c => c.game === 'ygo'); A.end = adSet(ygo).end;
+/* quante copie di una carta mettere nell'annuncio: un numero a piacere, anche più alto delle copie in archivio (con un avviso) */
+const AD_MAX = 999;
+const adOver = (c, n) => n > c.qty ? `In archivio ne hai ${c.qty}` : `Ne hai ${c.qty}`;
+const adQRow = (c, v, min) => `<div class="row nowrap adq"><span>${esc(c.name)}<em>${[c.set, c.rarity, c.lang, c.cond].filter(Boolean).map(esc).join(' · ')}</em><em class="adh ${v > c.qty ? 'over' : ''}">${adOver(c, v)}</em></span><button type="button" class="btn" data-act="adStep" data-d="-1" aria-label="Una in meno">−</button><input type="number" inputmode="numeric" min="${min}" max="${AD_MAX}" value="${v}" data-adq="${esc(c.id)}" aria-label="Quante copie di ${esc(c.name)}"><button type="button" class="btn" data-act="adStep" data-d="1" aria-label="Una in più">+</button></div>`;
+function adQHint(i, v){ const c = db.cards.find(x => x.id === i.dataset.adq), h = $('.adh', i.closest('.adq')); if(c && h){ h.textContent = adOver(c, v); h.classList.toggle('over', v > c.qty); } }
+function adPick(ids){
+  const xs = ids.map(i => db.cards.find(c => c.id === i)).filter(c => c && placeable(c)); if(!xs.length){ toast('Scegli una carta che possiedi ancora.', 'warn'); return; }
+  const on = xs.some(c => ui.sel.has(c.id)), w = openModal(`<div class="mh"><h2>Quante copie nell'annuncio?</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb">${xs.map(c => adQRow(c, on ? (ui.sel.has(c.id) ? ui.adQ[c.id] : 0) : c.qty, 0)).join('')}</div>
+    <div class="mf">${on ? '<button class="btn danger" data-act="adPickOk" data-off="1">Togli</button><span class="spacer"></span>' : ''}<button class="btn pri" data-act="adPickOk">${on ? 'Aggiorna' : 'Aggiungi all\'annuncio'}</button></div>`);
+  w._adPick = true; w.addEventListener('input', e => { if(e.target.dataset.adq) adQHint(e.target, int(e.target.value, 0, AD_MAX, 0)); });
+}
+function adPickSet(force){
+  const w = topModal(); if(!w || !w._adPick) return;
+  $$('[data-adq]', w).forEach(i => { const k = i.dataset.adq, n = force ?? int(i.value, 0, AD_MAX, 0); if(n){ ui.sel.add(k); ui.adQ[k] = n; } else { ui.sel.delete(k); delete ui.adQ[k]; } });
+  closeModal(); selPaint();
+}
+function adOpen(ids, label, q={}){
+  const A = {ids, kind:'vinted', prices:true, end:'', q, it:PREF.adIt !== false}, t0 = adText(A), ygo = t0.xs.some(c => c.game === 'ygo'); A.end = adSet(ygo).end;
   if(!t0.xs.length){ toast('Scegli almeno una carta che possiedi ancora.', 'warn'); return; }
-  const one = t0.xs.length === 1, multi = t0.xs.filter(c => c.qty > 1);
+  const one = t0.xs.length === 1, own = t0.xs.map(x => db.cards.find(c => c.id === x.id));
   const w = openModal(`<div class="mh"><h2>${ic('horn')} Annuncio${label ? ' · ' + esc(label) : ''}</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
   <div class="mb stack"><div class="seg" id="ad_kind"><button class="on" data-act="adKind" data-k="vinted">Vinted</button><button data-act="adKind" data-k="msg">Messaggio (WhatsApp, Discord…)</button></div>
-    ${multi.length ? `<details class="dmore" id="ad_qs"><summary><b>Quante copie mettere nell'annuncio</b><span class="msum">${multi.length === 1 ? 'ne hai ' + multi[0].qty : 'ora tutte'}</span></summary><div class="mbody">${multi.map(c => `<label class="row nowrap" style="margin:6px 0"><span style="flex:1;min-width:0">${esc(c.name)} <span class="small mut">${[c.set, c.rarity, c.lang, c.cond].filter(Boolean).map(esc).join(' · ')}</span></span><input type="number" inputmode="numeric" min="${one ? 1 : 0}" max="${c.qty}" value="${c.qty}" data-adq="${esc(c.id)}" style="width:76px"><span class="small mut">su ${c.qty}</span></label>`).join('')}</div></details>` : ''}
+    <details class="dmore" id="ad_qs"><summary><b>Quante copie mettere nell'annuncio</b><span class="msum">${plural(t0.n, 'copia', 'copie')}</span></summary><div class="mbody">${own.map((c, i) => adQRow(c, t0.xs[i].qty, one ? 1 : 0)).join('')}</div></details>
     <div id="ad_tb"><label class="lbl">Titolo <span class="dim" id="ad_tn"></span></label><div class="row nowrap"><input type="text" id="ad_title" maxlength="100"><button class="btn" data-act="adCopy" data-w="title">Copia</button></div></div>
     <div><label class="lbl">Testo</label><textarea id="ad_body" style="min-height:230px"></textarea></div>
     ${one ? '' : '<label class="check" style="padding-top:0"><input type="checkbox" id="ad_pr" checked> Scrivi il prezzo di ogni carta</label>'}
@@ -5374,7 +5394,7 @@ function adOpen(ids, label){
   w._ad = A; adDraw(w, true);
   const names = async () => { const b = $('#ad_body', w).value, t = $('#ad_title', w).value; if(await itNames(t0.xs.filter(c => c.game === 'ygo').map(c => c.name)) && modals.includes(w) && A.it && $('#ad_body', w).value === b && $('#ad_title', w).value === t) adDraw(w); };   // se nel frattempo hai scritto tu, non tocco il testo
   if(ygo && A.it) names();
-  w.addEventListener('input', e => { if(e.target.dataset.adq){ const i = e.target, v = int(i.value, +i.min, +i.max, +i.max); A.q[i.dataset.adq] = v; adDraw(w, true); $('#ad_qs .msum', w).textContent = plural(adText(A).n, 'copia in tutto', 'copie in tutto'); } if(e.target.id === 'ad_end'){ A.end = e.target.value; db.settings.ad = {end:str(A.end, 600)}; saveLocal(); markDirty(); adDraw(w); } if(e.target.id === 'ad_title') $('#ad_tn', w).textContent = e.target.value.length + '/100'; });
+  w.addEventListener('input', e => { if(e.target.dataset.adq){ const i = e.target, v = int(i.value, +i.min, AD_MAX, +i.min); A.q[i.dataset.adq] = v; adQHint(i, v); adDraw(w, true); $('#ad_qs .msum', w).textContent = plural(adText(A).n, 'copia', 'copie'); } if(e.target.id === 'ad_end'){ A.end = e.target.value; db.settings.ad = {end:str(A.end, 600)}; saveLocal(); markDirty(); adDraw(w); } if(e.target.id === 'ad_title') $('#ad_tn', w).textContent = e.target.value.length + '/100'; });
   w.addEventListener('change', e => { if(e.target.id === 'ad_pr'){ A.prices = e.target.checked; adDraw(w); } if(e.target.id === 'ad_it'){ A.it = PREF.adIt = e.target.checked; prefSave(); adDraw(w); if(A.it) names(); } });
 }
 function adDraw(w, first){
@@ -5668,8 +5688,10 @@ document.addEventListener('click', async e => {
     case 'jpApply': jpApply(topModal()); break;
     /* annunci */
     case 'adCard': if(modals.length) closeModal(); adOpen([id]); break;
-    case 'adStart': closeAll(); ui.archPage = 'cards'; ui.adMode = true; if(ui.view !== 'arch') go('arch'); ui.selMode = true; ui.sel.clear(); render(); window.scrollTo(0, 0); break;
-    case 'adSel': adOpen(db.cards.filter(c => ui.sel.has(c.id)).map(c => c.id)); break;
+    case 'adStart': closeAll(); ui.archPage = 'cards'; ui.adMode = true; ui.adQ = {}; if(ui.view !== 'arch') go('arch'); ui.selMode = true; ui.sel.clear(); render(); window.scrollTo(0, 0); break;
+    case 'adSel': adOpen(db.cards.filter(c => ui.sel.has(c.id)).map(c => c.id), '', ui.adMode ? {...ui.adQ} : {}); break;
+    case 'adStep': { const i = $('input', el.parentElement); i.value = Math.min(AD_MAX, Math.max(+i.min, int(i.value, 0, AD_MAX, 0) + +el.dataset.d)); i.dispatchEvent(new Event('input', {bubbles:true})); break; }
+    case 'adPickOk': adPickSet(el.dataset.off ? 0 : null); break;
     case 'adLot': { const l = lotById(id); if(l) adOpen(db.cards.filter(c => c.lot === l.id && placeable(c)).map(c => c.id), l.desc); break; }
     case 'adKind': { const w = topModal(); w._ad.kind = el.dataset.k; $$('#ad_kind button', w).forEach(b => b.classList.toggle('on', b === el)); adDraw(w); break; }
     case 'adCopy': { const w = topModal(), t = el.dataset.w === 'title'; if(await copyText($(t ? '#ad_title' : '#ad_body', w).value, t ? 'Titolo copiato' : 'Testo copiato') && !t) adMark(w); break; }
@@ -5700,7 +5722,8 @@ document.addEventListener('click', async e => {
     case 'setCard': setCard(topModal(), +el.dataset.i); break;
     case 'setCopy': { const S = topModal()._set; copyText(`${S.set} – mi mancano ${S.xs.length} carte:\n` + S.xs.map(x => `• ${[x.code, x.name].filter(Boolean).join(' ')}`).join('\n'), 'Lista copiata'); break; }
     case 'card':
-      if(ui.selMode && ui.view === 'arch' && !modals.length){ ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); selPaint(el); }
+      if(ui.selMode && ui.adMode && ui.view === 'arch' && !modals.length) adPick([id]);
+      else if(ui.selMode && ui.view === 'arch' && !modals.length){ ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); selPaint(el); }
       else { if(modals.length) closeModal(); showCard(id); }
       break;
     case 'edit': { const c = db.cards.find(x => x.id === id); if(c){ closeModal(); formCard(c); } break; }
@@ -5729,7 +5752,8 @@ document.addEventListener('click', async e => {
     case 'mode': ui.mode = el.dataset.val; ui.limit = 60; saveLocal(); rerenderArch(); break;
     case 'grpToggle': ui.group = !ui.group; ui.limit = 60; saveLocal(); rerenderArch(); break;
     case 'grp': { const ids = ui.grpKeys.get(el.dataset.k) || [];
-      if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); selPaint(el); }
+      if(ui.selMode && ui.adMode && ui.view === 'arch' && !modals.length) adPick(ids);
+      else if(ui.selMode && ui.view === 'arch' && !modals.length){ const all = ids.every(x => ui.sel.has(x)); ids.forEach(x => all ? ui.sel.delete(x) : ui.sel.add(x)); selPaint(el); }
       else { if(modals.length) closeModal(); grpView(el.dataset.k); }
       break; }
     case 'grpAdd': { const c = db.cards.find(x => x.id === id); if(!c) break; closeModal(); formCard(null, {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img, ct:c.ct, cm:c.cm}); break; }
