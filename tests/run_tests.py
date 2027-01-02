@@ -5,13 +5,14 @@ import os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITES = ['test_avvio.py', 'test_app.py', 'test_sales.py', 'test_lots.py', 'test_edge.py', 'test_sync.py', 'test_import_old.py', 'test_files.py', 'test_vetrina.py', 'test_stats.py', 'test_group.py', 'test_flags.py', 'test_mobile.py', 'test_history.py', 'test_merge.py', 'test_slots.py', 'test_album.py', 'test_pocket.py', 'test_drag.py', 'test_lotpage.py', 'test_hand.py', 'test_gather.py', 'test_edition.py', 'test_unplace.py', 'test_carddetail.py', 'test_lotbal.py', 'test_account.py', 'test_japan.py', 'test_lotproj.py', 'test_coerenza.py', 'test_multi.py', 'test_unione.py', 'test_novita.py', 'test_jpimg.py', 'test_selezione.py', 'test_sposta.py', 'test_valore.py', 'test_scatola.py', 'test_dafare.py', 'test_cardmarket.py', 'test_revisione.py', 'test_cm_script.py', 'test_plurali.py', 'test_irl.py', 'test_facile.py', 'test_spesa.py', 'test_acquisti.py', 'test_ordini.py', 'test_sw.py', 'test_verifica.py', 'test_sosta.py']
 bad = []
-# logica della funzione Supabase ct-archivio (TypeScript, con tsx)
+# logica delle funzioni Supabase (TypeScript, con tsx)
 import shutil
-if shutil.which('npx'):
-    t = subprocess.run(['npx', '--yes', 'tsx', os.path.join(HERE, 'ct_archivio_logic_test.ts')], capture_output=True, text=True, timeout=600)
+for ts in ['ct_archivio_logic_test.ts', 'email_vendite_test.ts'] if shutil.which('npx') else []:
+    t = subprocess.run(['npx', '--yes', 'tsx', os.path.join(HERE, ts)], capture_output=True, text=True, timeout=600)
     ok = t.returncode == 0 and 'FAILS 0' in t.stdout
-    print(f"{'OK  ' if ok else 'KO  '} ct_archivio_logic_test.ts")
-    if not ok: bad.append('ct_archivio_logic_test.ts'); print(t.stdout[-3000:] + t.stderr[-2000:])
+    print(f"{'OK  ' if ok else 'KO  '} {ts}")
+    if not ok: bad.append(ts); print(t.stdout[-3000:] + t.stderr[-2000:])
+if shutil.which('npx'):
     # funzione Supabase vetrina-richiesta (Deno, con Telegram e supabase-js finti)
     t = subprocess.run(['npx', '--yes', 'deno', 'run', '--allow-env', '--allow-read', '--import-map', os.path.join(HERE, 'deno', 'import_map.json'), os.path.join(HERE, 'vetrina_richiesta_test.ts')], capture_output=True, text=True, timeout=600)
     ok = t.returncode == 0 and ' 0 falliti' in t.stdout

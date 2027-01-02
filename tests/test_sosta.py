@@ -19,6 +19,7 @@ def run(p, b, tag, vp):
         if '/functions/v1/ct-archivio' in u:
             S['ct'].append(json.loads(r.request.post_data)); n = S['new']; S['rows'] += n; S['new'] = []
             return J(r, 200, {'ok':True,'added':len(n),'changes':0,'items':[],'annullati':S['gone'],'summary':''})
+        if '/functions/v1/email-vendite' in u: S['mail'] = json.loads(r.request.post_data); return J(r, 200, {'ok':True,'programma':'const X = "<b>";'})
         if '/rest/v1/vendite_sosta' in u:
             q = parse_qs(urlparse(u).query)
             if m == 'GET': return J(r, 200, [x for x in S['rows'] if x['stato'] == 'attesa'])
@@ -70,6 +71,22 @@ def run(p, b, tag, vp):
     g.click('[data-act=soDrop]'); g.click('[data-r="1"]'); g.wait_for_function("!modals.length"); check(st('5')=='scartata' and ev('db.sales.length')==n and 'Nessuna vendita da confermare' in g.inner_text('#view'), f'{tag}: discarded, archive untouched')
     # annullata dopo la conferma: solo avviso
     S['gone']=['4']; g.click('[data-act=soPull]'); g.wait_for_selector('text=Ordine annullato su CardTrader'); check(ev('db.sales.length')==n, f'{tag}: cancelled later, only reported')
+    # titolo Vinted
+    ev('''(()=>{ const C=o=>normCard({game:'ygo',name:'Pyramid Turtle',set:'Pharaonic Guardian',rarity:'Rare',lang:'EN',cond:'EX',qty:2,status:'coll',...o});
+      db.cards.push(C({id:'p1'}), C({id:'p2',edition:'1st'}), C({id:'p3',set:'Battles of Legend: Glorious Gallery',rarity:'Ultra Rare',cond:'NM',edition:'1st'}), C({id:'t',name:'Turtle'})); save(); })()''')
+    G = lambda s: ev("t=>soGuess(t).xs.map(c=>c.id).join()", s)
+    check(G('Pyramid Turtle Ultra Rare BLGG 1st Edition')=='p3' and G('Pyramid Turtle Rare 1st')=='p2' and G('Pyramid Turtle Rare Unlimited')=='p1', f'{tag}: card found from title')
+    check(G('Pyramid Turtle')=='' and G('Pyramid Turtle Secret Rare')=='' and G('Lotto carte')=='' and ev("soGuess('Pyramid Turtle').name")=='Pyramid Turtle', f'{tag}: unclear title not guessed')
+    S['new'] = [riga('6','Vinted',[{'nome':'Pyramid Turtle Ultra Rare BLGG 1st Edition','titolo':True,'qta':1,'prezzo':2}]), riga('7','Vinted',[{'nome':'Pyramid Turtle','titolo':True,'qta':1,'prezzo':1}])]
+    g.click('[data-act=soPull]'); g.wait_for_function("SO.rows.length===2"); check('trovata dal titolo' in g.inner_text('#view'), f'{tag}: list flags guessed card')
+    g.click('.srow[data-id="7"] button'); g.click('[data-act=soPick]'); check(g.input_value('#unq')=='Pyramid Turtle' and g.locator('#unlist [data-act=sellPick]').count()==3, f'{tag}: picker already filtered'); ev("closeAll()")
+    ev("db.cards.push(normCard({...db.cards.find(c=>c.id==='p3'),id:'p4',qty:2,buy:1,buyDate:'2026-03-01'})); save()")
+    g.click('.srow[data-id="6"] button'); check('controlla che sia questa' in g.inner_text('#so_l') and g.input_value('[data-k=q]')=='' and g.is_disabled('#so_ok') and 'quante copie' in g.inner_text('#so_sum'), f'{tag}: copies must be written, email does not say')
+    g.fill('[data-k=q]','5'); check(g.is_disabled('#so_ok'), f'{tag}: more than owned in all entries'); g.fill('[data-k=q]','3'); check('0,67' in g.inner_text('#so_sum') and '2,00' in g.inner_text('#so_sum'), f'{tag}: total shared among copies')
+    g.wait_for_timeout(400); g.screenshot(path=f'{SHOTS}/sosta_vinted_{tag}.png'); g.click('[data-act=soOk]'); g.wait_for_function("!modals.length")
+    X = ev("db.sales.filter(x=>x.snap.set.startsWith('Battles'))"); check(sorted(x['qty'] for x in X)==[1,2] and ev("orderSum(db.orders.find(o=>o.ext==='6')).rev")==3.5, f'{tag}: three copies from two entries, total stays 2 euro plus shipping')
+    check([ev("t=>soCopies(t)", t) for t in ('Turtle x3','3x Turtle','3 copie Turtle','Number 39 Utopia','Turtle')]==[3,3,3,'',''], f'{tag}: copies written in title')
+    ev("go('data')"); g.click('[data-act=soMail]'); g.wait_for_selector('#so_prog'); check(g.input_value('#so_prog')=='const X = "<b>";' and S['mail']=={'action':'programma','nuova':False}, f'{tag}: Gmail program shown'); g.wait_for_timeout(300); g.screenshot(path=f'{SHOTS}/gmail_{tag}.png'); ev("closeAll()")
     check(ev("document.documentElement.scrollWidth<=innerWidth"), f'{tag}: no sideways scroll'); c.close()
 with sync_playwright() as p:
     b = p.chromium.launch()
