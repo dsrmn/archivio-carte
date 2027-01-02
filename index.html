@@ -3488,17 +3488,42 @@ function soSame(c, v, game){
   const print = v.ct ? c.ct === +v.ct : v.cm ? c.cm === +v.cm : !!(v.nome && v.espansione && v.cond) && normTxt(c.name) === normTxt(v.nome) && normTxt(c.set) === normTxt(v.espansione) && (!v.rarita || normTxt(c.rarity) === normTxt(v.rarita));
   return print && !v.speciale && !!v.cond && (!game || c.game === game) && soCond(c.cond) === soCond(v.cond) && (!v.lingua || soLang(c.lang) === soLang(v.lingua)) && (v.prima == null || !!v.prima === (c.edition === '1st'));
 }
+/* dal titolo di un annuncio Vinted alla carta: nome scritto per intero, poi quello che il titolo dice di rarità, espansione (anche in sigla: BLGG), edizione, lingua e condizione.
+   Torna le voci dell'archivio solo se sono tutte la stessa carta; altrimenti nessuna, e il nome serve a filtrare la scelta a mano */
+const soWords = v => ' ' + kfold(v).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+const soSigla = set => String(set || '').replace(/[^A-Za-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && !/^(of|the|and|to|in|a)$/i.test(w)).map(w => w[0]).join('').toUpperCase();
+function soGuess(title){
+  const T = soWords(title), toks = new Set(String(title).split(/[^A-Za-z0-9]+/)), has = v => !!soWords(v).trim() && T.includes(soWords(v));
+  let xs = db.cards.filter(c => placeable(c) && has(c.name)); const len = Math.max(0, ...xs.map(c => soWords(c.name).length)); xs = xs.filter(c => soWords(c.name).length === len);
+  const name = xs[0] ? xs[0].name : '', rars = [...new Set(db.cards.map(c => c.rarity))].filter(has), rar = rars.sort((a, b) => b.length - a.length)[0];
+  const inSet = c => has(c.set) || (soSigla(c.set).length > 2 && toks.has(soSigla(c.set)));
+  if(rar) xs = xs.filter(c => normTxt(c.rarity) === normTxt(rar));
+  if(xs.some(inSet)) xs = xs.filter(inSet);
+  if(/\b1st\b|\b1ª|prima edizione/i.test(title)) xs = xs.filter(c => c.edition === '1st'); else if(/unlimited/i.test(title)) xs = xs.filter(c => c.edition !== '1st');
+  const lg = ['IT','EN','DE','FR','ES','PT','JP'].filter(l => toks.has(l)), cd = COND_KEYS.filter(k => k.length === 2 && toks.has(k));
+  if(lg.length === 1) xs = xs.filter(c => soLang(c.lang) === lg[0]);
+  if(cd.length === 1) xs = xs.filter(c => soCond(c.cond) === soCond(cd[0]));
+  const same = new Set(xs.map(soKin)).size === 1;
+  return {name, xs: same ? xs : []};
+}
+/* righe con il solo totale (Vinted non dice quante copie): il prezzo per copia è il totale diviso le copie, prese anche da più voci uguali */
+const soQ = l => /^[1-9]\d{0,3}$/.test(String(l.q).trim()) ? +l.q : 0;
+const soUnit = l => l.tot == null ? num4(l.unit) : num4(l.tot) == null || !soQ(l) ? null : Math.round(num4(l.tot) / soQ(l) * 1e4) / 1e4;
+const soKin = c => [grpKey(c), soLang(c.lang), soCond(c.cond), c.edition, c.foil ? 1 : 0].join('|');
+const soFrom = l => { const c = soCard(l); return !c ? [] : l.tot == null ? [c] : [c, ...db.cards.filter(y => y !== c && placeable(y) && !y.ctp && soKin(y) === soKin(c)).sort((a, b) => cmpStr(a.buyDate, b.buyDate))]; };
+const soCopies = t => { const m = String(t).match(/(?:^|[\s(])(?:x\s?(\d{1,2})|(\d{1,2})\s?(?:x|×|copie|pezzi))(?=$|[\s),.])/i); return m ? +(m[1] || m[2]) || '' : ''; };
 /* righe della finestra: una per ogni carta scelta; v = voce del sito, id = carta dell'archivio, twin = vendita già scritta a mano */
 function soLines(x){
   const left = new Map(), usedS = new Set(), out = [], free = c => left.get(c.id) ?? c.qty;
   const handOrd = s => !s.order || !(orderById(s.order) || {}).ext;
   (x.dati.voci || []).forEach((v, vi) => {
     const qta = int(v.qta, 1, 9999, 1), unit = num4(v.prezzo) ?? 0, linked = c => !!v.ctp && c.ctp === +v.ctp;
-    const ids = new Set(db.cards.filter(c => linked(c) || soSame(c, v)).map(c => c.id));
-    const tw = db.sales.find(s => !usedS.has(s.id) && ids.has(s.cardId) && handOrd(s) && s.platform.toLowerCase() === x.sito.toLowerCase() && s.qty === qta && Math.abs(s.unit - unit) < .005 && Math.abs(dms(s.date) - dms(x.data)) <= 3 * DAY + 36e5);
-    if(tw){ usedS.add(tw.id); out.push({vi, twin:tw.id, id:null, q:qta, unit}); return; }
+    const gs = v.titolo ? new Set(soGuess(v.nome).xs) : null, ids = new Set(db.cards.filter(c => linked(c) || soSame(c, v) || (gs && gs.has(c))).map(c => c.id));
+    const tw = db.sales.find(s => !usedS.has(s.id) && ids.has(s.cardId) && handOrd(s) && s.platform.toLowerCase() === x.sito.toLowerCase() && (v.titolo ? Math.abs(s.unit * s.qty - unit) < .01 : s.qty === qta && Math.abs(s.unit - unit) < .005) && Math.abs(dms(s.date) - dms(x.data)) <= 3 * DAY + 36e5);
+    if(tw){ usedS.add(tw.id); out.push({vi, twin:tw.id, id:null, q:tw.qty, unit:tw.unit}); return; }
     const onSite = c => c.plat && c.plat.toLowerCase() === x.sito.toLowerCase() ? 0 : 1;
-    const pool = db.cards.filter(c => placeable(c) && free(c) > 0 && (linked(c) || (!c.ctp && soSame(c, v)))).sort((a, b) => linked(b) - linked(a) || onSite(a) - onSite(b) || cmpStr(a.buyDate, b.buyDate) || a.added - b.added);
+    const pool = db.cards.filter(c => placeable(c) && free(c) > 0 && (linked(c) || (!c.ctp && (soSame(c, v) || (gs && gs.has(c)))))).sort((a, b) => linked(b) - linked(a) || onSite(a) - onSite(b) || cmpStr(a.buyDate, b.buyDate) || a.added - b.added);
+    if(v.titolo){ out.push({vi, id: pool.length ? pool[0].id : null, q:soCopies(v.nome), tot:unit, guess: !!pool.length}); return; }
     let need = qta;
     for(const c of pool){ if(!need) break; const q = Math.min(need, free(c)); left.set(c.id, free(c) - q); need -= q; out.push({vi, id:c.id, q, unit}); }
     if(need) out.push({vi, id:null, q:need, unit});
@@ -3509,8 +3534,8 @@ function soView(){
   if(!sbSession) return '<div class="empty">Accedi al tuo account per vedere le vendite da confermare. <div style="margin-top:10px"><button class="btn" data-act="sbLoginOpen">Accedi</button></div></div>';
   if(!SO.loaded){ soLoad(); return '<div class="empty">Caricamento…</div>'; }
   const gone = SO.gone.map(e => db.orders.find(o => o.ext === e && o.status !== 'reso')).filter(Boolean);
-  const rows = SO.rows.map(x => { const d = x.dati || {}, vs = d.voci || [], L = soLines(x), miss = L.filter(l => !l.id && !l.twin).length, c = L.map(l => l.id && db.cards.find(y => y.id === l.id)).find(Boolean);
-    return `<div class="srow" style="--g:${c ? GAMES[c.game].color : 'var(--line2)'}" data-act="soOpen" data-id="${esc(x.id)}">${art(c || {name: vs[0] ? vs[0].nome : x.sito, game:'other'})}<div style="min-width:0"><div class="nm">${esc(vs.map(v => (v.qta > 1 ? v.qta + '× ' : '') + v.nome).slice(0, 3).join(', ') || 'Vendita')}${vs.length > 3 ? '…' : ''}</div><div class="st">${esc(x.sito)}${d.acquirente ? ' · ' + esc(d.acquirente) : ''} · ${fmtD(x.data)}</div><div class="st">${miss ? `<span style="color:var(--warn)">${plural(miss, 'carta da scegliere', 'carte da scegliere')}</span>` : '<span class="pos">carte trovate</span>'}</div></div><div class="amt"><div>${money(soTot(d))}</div><button class="btn sm pri" data-act="soOpen" data-id="${esc(x.id)}" style="margin-top:4px">Controlla</button></div></div>`; }).join('');
+  const rows = SO.rows.map(x => { const d = x.dati || {}, vs = d.voci || [], L = soLines(x), miss = L.filter(l => !l.id && !l.twin).length, gs = L.some(l => l.guess), c = L.map(l => l.id && db.cards.find(y => y.id === l.id)).find(Boolean);
+    return `<div class="srow" style="--g:${c ? GAMES[c.game].color : 'var(--line2)'}" data-act="soOpen" data-id="${esc(x.id)}">${art(c || {name: vs[0] ? vs[0].nome : x.sito, game:'other'})}<div style="min-width:0"><div class="nm">${esc(vs.map(v => (v.qta > 1 ? v.qta + '× ' : '') + v.nome).slice(0, 3).join(', ') || 'Vendita')}${vs.length > 3 ? '…' : ''}</div><div class="st">${esc(x.sito)}${d.acquirente ? ' · ' + esc(d.acquirente) : ''} · ${fmtD(x.data)}</div><div class="st">${miss ? `<span style="color:var(--warn)">${plural(miss, 'carta da scegliere', 'carte da scegliere')}</span>` : gs ? '<span class="pos">trovata dal titolo, controllala</span>' : '<span class="pos">carte trovate</span>'}</div></div><div class="amt"><div>${money(soTot(d))}</div><button class="btn sm pri" data-act="soOpen" data-id="${esc(x.id)}" style="margin-top:4px">Controlla</button></div></div>`; }).join('');
   return `<div class="row" style="margin-bottom:10px"><div style="flex:1;min-width:200px"><h2 style="margin:0">Vendite da confermare</h2><div class="small mut">Arrivano dai siti e restano qui finché non le confermi: prima di allora l'archivio non cambia.</div></div>${ctsOn() ? `<button class="btn" data-act="soPull" ${SO.busy ? 'disabled' : ''}>${ic('sync')} ${SO.busy ? 'Controllo…' : 'Controlla CardTrader'}</button>` : ''}</div>
   ${SO.err ? `<div class="alert warn" style="margin-bottom:12px">${ic('warn')} <div class="spacer">Non riesco a leggere le vendite in sosta (${esc(SO.err)}).</div><button class="btn sm" data-act="soReload">Riprova</button></div>` : ''}
   ${gone.map(o => `<div class="alert warn" style="margin-bottom:12px">${ic('warn')} <div class="spacer"><b>Ordine annullato su CardTrader</b><div class="small mut">${fmtD(o.date)}${o.buyer ? ' · ' + esc(o.buyer) : ''}: l'avevi già confermato. Aprilo per segnarlo come reso o eliminarlo.</div></div><button class="btn sm" data-act="ordOpen" data-id="${esc(o.id)}">Apri</button></div>`).join('')}
@@ -3539,14 +3564,14 @@ function soDraw(w){
   const {x, lines} = w._so, vs = x.dati.voci || [];
   $('#so_l', w).innerHTML = lines.map((l, i) => {
     const v = vs[l.vi], c = soCard(l), tw = l.twin && db.sales.find(s => s.id === l.twin);
-    const from = v ? `<div class="small mut">Dal sito: <b>${esc(v.nome)}</b> · ${esc([v.espansione, v.rarita, v.cond, v.lingua, v.prima ? '1ª edizione' : '', v.speciale ? 'firmata o alterata' : ''].filter(Boolean).join(' · '))}</div>` : '';
+    const from = v ? `<div class="small mut">Dal sito: <b>${esc(v.nome)}</b>${[v.espansione, v.rarita, v.cond, v.lingua, v.prima ? '1ª edizione' : '', v.speciale ? 'firmata o alterata' : ''].filter(Boolean).map(t => ' · ' + esc(t)).join('')}</div>` : '';
     const head = tw ? `<div class="pos small">Già registrata a mano il ${fmtD(tw.date)}: la collego a quest'ordine, senza togliere altre copie.</div>`
-      : c ? `<div class="srow" style="--g:${GAMES[c.game].color};cursor:default">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div><div class="st">${c.cond} · ${langTag(c.lang)}${c.edition ? ' · ' + EDITIONS[c.edition] : ''} · ne hai ${c.qty}</div></div></div>`
+      : c ? `<div class="srow" style="--g:${GAMES[c.game].color};cursor:default">${art(c)}<div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="st">${setLine(c)}</div><div class="st">${c.cond} · ${langTag(c.lang)}${c.edition ? ' · ' + EDITIONS[c.edition] : ''} · ne hai ${soFrom(l).reduce((t, y) => t + y.qty, 0)}</div></div></div>${l.guess ? '<div class="small mut">L\'ho trovata dal titolo dell\'annuncio: controlla che sia questa.</div>' : ''}`
       : l.skip ? '<div class="small mut">Non la tolgo dall\'archivio: resta scritta solo nelle note dell\'ordine.</div>'
       : `<div class="small" style="color:var(--warn)">${v && db.cards.some(y => placeable(y) && v.ct && y.ct === +v.ct) ? 'In archivio c\'è solo con condizione, lingua o edizione diverse: scegli tu.' : 'Non so quale carta del tuo archivio è: scegli tu.'}</div>`;
     return `<div class="panel stack" style="margin-bottom:10px">${from}${head}<div class="row">
       ${tw ? `<button class="btn sm" data-act="soNoTwin" data-i="${i}">Non è questa</button>` : `<button class="btn sm ${c || l.skip ? '' : 'pri'}" data-act="soPick" data-i="${i}">${c ? 'Cambia carta' : 'Scegli la carta'}</button>${!c && !l.skip && v ? `<button class="btn sm" data-act="soSkip" data-i="${i}">Non è in archivio</button>` : ''}${v ? '' : `<button class="btn sm" data-act="soDel" data-i="${i}">Togli</button>`}`}
-      <span class="spacer"></span>${tw || l.skip ? `<span>${l.q} × ${money(num4(l.unit))}</span>` : `<label class="small mut">Copie <input type="text" inputmode="numeric" data-sol="${i}" data-k="q" value="${esc(l.q)}" style="width:52px"></label><label class="small mut">€ cad. <input type="text" inputmode="decimal" data-sol="${i}" data-k="unit" value="${esc(inTxt(l.unit))}" style="width:76px"></label>`}</div></div>`; }).join('');
+      <span class="spacer"></span>${tw || l.skip ? `<span>${l.tot == null ? `${l.q} × ${money(num4(l.unit))}` : money(num4(l.tot))}</span>` : `<label class="small mut">Copie <input type="text" inputmode="numeric" data-sol="${i}" data-k="q" value="${esc(l.q)}" style="width:52px"></label><label class="small mut">${l.tot == null ? '€ cad.' : '€ in tutto'} <input type="text" inputmode="decimal" data-sol="${i}" data-k="${l.tot == null ? 'unit' : 'tot'}" value="${esc(inTxt(l.tot ?? l.unit))}" style="width:76px"></label>`}</div></div>`; }).join('');
   soSum(w);
 }
 /* null se tutto è a posto, altrimenti cosa manca */
@@ -3555,15 +3580,16 @@ function soCheck(lines){
   for(const l of lines){
     if(l.twin || l.skip) continue;
     const c = soCard(l); if(!c) return 'Scegli la carta per ogni riga.';
-    const q = /^\d+$/.test(String(l.q).trim()) ? +l.q : 0; if(q < 1) return `Scrivi quante copie di ${c.name}.`;
-    if(num4(l.unit) == null) return `Scrivi il prezzo di ${c.name}.`;
-    n.set(c.id, (n.get(c.id) || 0) + q); if(n.get(c.id) > c.qty) return `Di ${c.name} ne hai solo ${c.qty}.`;
+    const q = soQ(l); if(!q) return `Scrivi quante copie di ${c.name} hai venduto${l.tot == null ? '' : ': l\'email non lo dice'}.`;
+    if(soUnit(l) == null) return `Scrivi il prezzo di ${c.name}.`;
+    let need = q; const from = soFrom(l); for(const y of from){ const k = Math.min(need, y.qty - (n.get(y.id) || 0)); n.set(y.id, (n.get(y.id) || 0) + k); need -= k; }
+    if(need) return `Di ${c.name} ne hai solo ${from.reduce((t, y) => t + y.qty, 0)}.`;
   }
   return lines.some(l => !l.skip) ? null : 'Nessuna carta da registrare: se non ti serve, scarta la vendita.';
 }
 function soSum(w){
-  const {x, lines} = w._so, err = soCheck(lines), tot = r2(lines.reduce((t, l) => t + (num4(l.unit) || 0) * (+l.q || 0), 0)), site = soTot(x.dati);
-  $('#so_sum', w).innerHTML = err ? `<span style="color:var(--warn)">${esc(err)}</span>` : `Totale carte ${money(tot)}${Math.abs(tot - site) > .009 ? ` <span style="color:var(--warn)">(il sito dice ${money(site)})</span>` : ''}`;
+  const {x, lines} = w._so, err = soCheck(lines), tot = r2(lines.reduce((t, l) => t + (l.tot == null ? (num4(l.unit) || 0) * (+l.q || 0) : num4(l.tot) || 0), 0)), each = lines.length === 1 && lines[0].tot != null && soQ(lines[0]) > 1 ? ` · ${money(soUnit(lines[0]))} a copia` : '', site = soTot(x.dati);
+  $('#so_sum', w).innerHTML = err ? `<span style="color:var(--warn)">${esc(err)}</span>` : `Totale carte ${money(tot)}${each}${Math.abs(tot - site) > .009 ? ` <span style="color:var(--warn)">(il sito dice ${money(site)})</span>` : ''}`;
   $('#so_ok', w).disabled = !!err;
 }
 async function soOk(w){
@@ -3571,7 +3597,7 @@ async function soOk(w){
   const shipEl = $('#so_ship', w), fee = num($('#so_fee', w).value || '0'), ship = shipEl ? num(shipEl.value || '0') : 0;
   if(fee == null || ship == null){ toast('Commissione e spedizione devono essere numeri, es. 1,50', 'bad'); return; }
   if(db.orders.some(o => o.ext === x.ext)){ closeModal(w); toast('Questa vendita è già nell\'archivio.', 'warn'); soLoad(); return; }
-  const date = vDate($('#so_date', w).value) || x.data, buyer = str($('#so_buyer', w).value, 120), vs = d.voci || [], skipped = lines.filter(l => l.skip && vs[l.vi]).map(l => `${vs[l.vi].nome} ×${l.q}`);
+  const date = vDate($('#so_date', w).value) || x.data, buyer = str($('#so_buyer', w).value, 120), vs = d.voci || [], skipped = lines.filter(l => l.skip && vs[l.vi]).map(l => `${vs[l.vi].nome}${l.q ? ' ×' + l.q : ''}`);
   // una vendita scritta a mano poteva avere già il suo ordine: uso quello
   const twins = lines.map(l => l.twin && db.sales.find(s => s.id === l.twin)).filter(Boolean);
   let order = twins.map(s => orderById(s.order)).find(Boolean);
@@ -3581,16 +3607,34 @@ async function soOk(w){
   let first = true, n = 0;
   twins.forEach(s => { s.order = order.id; if(first && !s.fee && !s.shipIn){ s.fee = fee; s.shipIn = ship; } first = false; n += s.qty; });
   for(const l of lines){
-    const c = l.twin || l.skip ? null : soCard(l); if(!c) continue;
-    const q = +l.q;
-    db.sales.push(normSale({cardId:c.id, date, qty:q, unit:num4(l.unit), platform:x.sito, fee: first ? fee : 0, shipIn: first ? ship : 0, shipOut:0, cost: c.lot ? null : c.buy, lot:c.lot, order:order.id, snap:snapOf(c)}));
-    first = false; n += q;
-    if(q >= c.qty){ c.status = 'sold'; c.loc = {s:null, p:null, sl:null}; c.ctp = null; } else c.qty -= q;
-    c.updated = Date.now();
+    if(l.twin || l.skip) continue;
+    const Q = soQ(l), amt = k => r2(num4(l.tot) * k / Q);   // totale diviso al centesimo fra le voci: la somma resta quella del sito
+    let need = Q;
+    for(const c of soFrom(l)){
+      if(!need || !placeable(c)) continue;
+      const q = Math.min(need, c.qty), unit = l.tot == null ? num4(l.unit) : (amt(Q - need + q) - amt(Q - need)) / q; need -= q; n += q;
+      db.sales.push(normSale({cardId:c.id, date, qty:q, unit, platform:x.sito, fee: first ? fee : 0, shipIn: first ? ship : 0, shipOut:0, cost: c.lot ? null : c.buy, lot:c.lot, order:order.id, snap:snapOf(c)}));
+      first = false;
+      if(q >= c.qty){ c.status = 'sold'; c.loc = {s:null, p:null, sl:null}; c.ctp = null; } else c.qty -= q;
+      c.updated = Date.now();
+    }
   }
   save(); const un = UNDO.n; SO.rows = SO.rows.filter(y => y.id !== x.id); closeModal(w); render();
   const sent = soSet(x.id, 'confermata').catch(() => {});   // se non arriva, la prossima lettura la riconosce dall'ordine
   toast(`Vendita registrata: ${plural(n, 'carta', 'carte')}`, 'ok', 7000, {label:'Annulla', fn: async () => { if(!undoLast(un)) return; await sent; try{ await soSet(x.id, 'attesa'); }catch(e){ toast('Vendita tolta dall\'archivio, ma non riesco a rimetterla in sosta.', 'warn', 6000); } soLoad(); }});
+}
+/* programma da incollare in Google Apps Script: contiene la chiave dell'archivio, quindi si legge solo con l'accesso e non si salva qui */
+async function soMail(nuova){
+  const tok = await sbToken(); if(!tok){ sbLoginForm(); return; }
+  let r; try{ r = await fetchJson(`${SB_URL}/functions/v1/email-vendite`, {method:'POST', headers:{apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json'}, body:JSON.stringify({action:'programma', nuova: !!nuova})}, 30000); }catch(e){ toast('Non riesco a preparare il programma: controlla la connessione.', 'bad', 5000); return; }
+  if(!r.ok || !r.data || !r.data.programma){ toast(r.data && r.data.error || 'Errore (HTTP ' + r.status + ')', 'bad', 6000); return; }
+  if(nuova) closeModal();
+  const w = openModal(`<div class="mh"><h2>Collega Gmail</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div><div class="mb stack">
+    <ol style="margin:0;padding-left:20px;line-height:1.6"><li>Copia il programma qui sotto.</li><li>Con la casella Gmail delle vendite, apri <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">Google Apps Script ↗</a>.</li><li>Cancella quello che c'è, incolla il programma e salva.</li><li>In alto scegli <b>installa</b> e premi <b>Esegui</b>.</li><li>Google chiede il permesso. Avvisa che l'app non è verificata, perché il programma è tuo: apri <b>Avanzate</b> e continua.</li></ol>
+    <textarea id="so_prog" readonly rows="8" style="width:100%;font-family:monospace;font-size:12px" aria-label="Programma per Gmail"></textarea>
+    <div class="small mut">Contiene la chiave del tuo archivio: non mandarlo a nessuno. Controlla la posta ogni 10 minuti e spedisce qui solo le email di Vinted e Cardmarket arrivate dopo il collegamento.</div></div>
+  <div class="mf"><button class="btn" data-act="soMailNew">Cambia chiave</button><span class="spacer"></span><button class="btn pri" data-act="soMailCopy">Copia il programma</button></div>`, {wide:true});
+  $('#so_prog', w).value = r.data.programma;
 }
 async function soDrop(w){
   const {x} = w._so;
@@ -3910,7 +3954,7 @@ function cardHits(list, text, limit){
   for(const c of list){ if(ws.length){ const h = nz([c.name, c.set, c.code, c.rarity].join(' ')); if(!ws.every(x => h.includes(x))) continue; } if(out.length < limit) out.push(c); else more++; }
   return {xs:out, more};
 }
-function sellPicker(orderId, date, onPick){
+function sellPicker(orderId, date, onPick, q0){
   // prima quelle vendute da poco di cui hai ancora copie, poi tutte dalla A alla Z
   const rank = new Map(); db.sales.slice().sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created).slice(0, 80).forEach(x => { const k = grpKey(x.snap); if(!rank.has(k)) rank.set(k, rank.size); });
   const all = db.cards.filter(placeable).sort(SORTS.name_asc.fn), rec = [], seen = new Set();
@@ -3918,6 +3962,7 @@ function sellPicker(orderId, date, onPick){
   const w = openModal(`<div class="mh"><h2>Quale carta hai venduto?</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
   <div class="mb">${all.length ? `<input type="search" id="unq" placeholder="Nome, espansione o numero" autocomplete="off" style="margin-bottom:8px">${orderId || onPick ? '' : `<button class="linkrow" data-act="mcOpen">${ic('cart')} <span>Più carte alla stessa persona? <b>Fai un conto unico</b></span></button>`}<div class="list" id="unlist" style="max-height:60vh;overflow:auto"></div>` : '<div class="mut">Non hai ancora carte da vendere.</div>'}</div>`, {wide:true});
   w._pickOrder = orderId || ''; w._onPick = onPick || null; w._pickDate = date || ''; w._rec = rec; w._cands = all;
+  if(q0 && $('#unq')) $('#unq').value = q0;
   sellPickList(w);
   focusLater(() => { const q = $('#unq'); if(q) q.focus(); });
 }
@@ -5270,6 +5315,7 @@ function viewData(){
       <div class="small mut">Le vendite fatte su CardTrader arrivano da sole in <b>Vendite → Da confermare</b> e restano lì finché non le confermi. Collegare le inserzioni non è obbligatorio: serve per scegliere la copia giusta quando ne hai più voci uguali. Prima di collegare ti mostro l'anteprima.</div>
       <div class="small">${db.cards.filter(c => c.ctp).length} carte collegate a un'inserzione</div>
       <div class="row"><button class="btn" data-act="ctRun" data-a="collega" ${sbSession ? '' : 'disabled'}>${ic('link')} Collega le inserzioni</button><button class="btn" data-act="goSosta">${ic('euro')} Vendite da confermare</button></div></div>
+    ${ctsOn() ? `<div class="panel stack"><h2>Email di vendita</h2><div class="small mut">Le email "ha comprato" di Vinted diventano vendite in <b>Vendite → Da confermare</b>. Serve un piccolo programma nella casella Gmail dove ti arrivano: lo prepari da qui. Le email di Cardmarket si aggiungeranno.</div><div class="row"><button class="btn" data-act="soMail">${ic('link')} Collega Gmail</button></div></div>` : ''}
     <div class="panel stack"><h2>Dal vecchio DSR Archive</h2>
       <div class="small mut">Scarica un backup completo del vecchio archivio (Supabase: carte, copie, ordini, lotti, spese) e lo converte in questo. Serve l'accesso con lo stesso account. Prima di caricare ti mostro il controllo dei conti.</div>
       <div class="row"><button class="btn pri" data-act="oldFetch">${ic('down')} Scarica backup e importa</button></div>
@@ -5987,10 +6033,13 @@ document.addEventListener('click', async e => {
     case 'vReqDel': if(await confirmBox('Eliminare questa richiesta?', 'Elimina', true)){ const r = await sbRest('vetrina_requests?id=eq.' + encodeURIComponent(id), {method:'DELETE'}); if(r.ok){ V.reqs = (V.reqs || []).filter(y => y.id !== id); V.newCount = V.reqs.filter(y => y.status === 'nuova').length; render(); } else toast('Errore (HTTP ' + r.status + ')', 'bad'); } break;
     case 'goSosta': ui.reg.page = 'so'; go('sales'); break;
     case 'soPull': soPull(true); break;
+    case 'soMail': soMail(); break;
+    case 'soMailNew': if(await confirmBox('Cambiare la chiave? Il programma già incollato in Gmail smette di funzionare finché non incolli quello nuovo.', 'Cambia', true)) soMail(true); break;
+    case 'soMailCopy': { const t = $('#so_prog'); try{ await navigator.clipboard.writeText(t.value); toast('Programma copiato', 'ok'); }catch(e){ t.focus(); t.select(); toast('Testo selezionato: copialo a mano.', 'warn', 4000); } break; }
     case 'soReload': SO.loaded = false; render(); break;
     case 'soOpen': soOpen(id); break;
     case 'soAdd': { const w = topModal(); sellPicker('', '', cid => { const c = db.cards.find(y => y.id === cid); w._so.lines.push({vi:-1, id:cid, q:1, unit: c && c.sell != null ? c.sell : ''}); soDraw(w); }); break; }
-    case 'soPick': { const w = topModal(), l = w._so.lines[+el.dataset.i]; sellPicker('', '', cid => { l.id = cid; l.skip = false; soDraw(w); }); break; }
+    case 'soPick': { const w = topModal(), l = w._so.lines[+el.dataset.i]; const v = (w._so.x.dati.voci || [])[l.vi]; sellPicker('', '', cid => { l.id = cid; l.skip = l.guess = false; soDraw(w); }, v && !l.id ? (v.titolo ? soGuess(v.nome).name : db.cards.some(c => placeable(c) && normTxt(c.name) === normTxt(v.nome)) ? v.nome : '') : ''); break; }
     case 'soSkip': topModal()._so.lines[+el.dataset.i].skip = true; soDraw(topModal()); break;
     case 'soNoTwin': { const l = topModal()._so.lines[+el.dataset.i]; l.twin = null; soDraw(topModal()); break; }
     case 'soDel': topModal()._so.lines.splice(+el.dataset.i, 1); soDraw(topModal()); break;

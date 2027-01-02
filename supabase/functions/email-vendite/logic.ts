@@ -10,8 +10,32 @@ export function sitoDi(da: string): string {
   const is = (d: string) => dom === d || dom.endsWith("." + d);
   return ["vinted.it", "vinted.com", "vinted.fr"].some(is) ? "Vinted" : is("cardmarket.com") ? "Cardmarket" : "";
 }
+const romeDate = (iso: string) => { const d = new Date(iso); return (isNaN(d.getTime()) ? new Date() : d).toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }); };
+/** “2.00 €”, “€2,00”, “1.234,50 €”: il numero; null se la riga non è un prezzo */
+export function prezzo(r: string): number | null {
+  const m = r.replace(/\u00a0/g, " ").trim().match(/^(?:€\s*)?(\d[\d.,]*)(?:\s*(?:€|EUR))?$/); if (!m || !/€|EUR/.test(r)) return null;
+  const n = Number(m[1].replace(/[.,](?=\d{3}(?:\D|$))/g, "").replace(",", ".")); return isFinite(n) ? n : null;
+}
+/** numero della conversazione Vinted, nascosto nel collegamento dell'email */
+function conversazione(testo: string): string {
+  for (const m of testo.matchAll(/links\.vinted\.[a-z]+\/[a-z]+\/([\w-]+)/g)) {
+    try { const u = atob(m[1].slice(0, m[1].length - m[1].length % 4).replace(/-/g, "+").replace(/_/g, "/")).match(/\/inbox\/([\w-]{6,60})/); if (u) return u[1]; } catch { /* non è questo */ }
+  }
+  return testo.match(/vinted\.[a-z.]+\/inbox\/([\w-]{6,60})/)?.[1] ?? "";
+}
+/** Vinted, oggetto “Hai venduto un articolo su Vinted”: “<utente> ha comprato / titolo (a volte ripetuto) / prezzo”.
+ *  L'email non dice quante copie sono: il prezzo è il totale e il titolo ripetuto non conta. Carta e copie si controllano nell'app */
+const vinted: Lettore = (e) => {
+  if (!/^\s*((fwd?|i|r|re)\s*:\s*)*hai venduto\b/i.test(e.oggetto)) return null;
+  const righe = e.testo.replace(/\u00a0/g, " ").split(/\r?\n/).map((r) => r.replace(/^[>*\s]+|[*\s]+$/g, "")).filter((r) => r && !/^\[image:.*\]$/i.test(r));
+  const i = righe.findIndex((r) => /^\S{1,60} ha comprato:?$/i.test(r)); if (i < 0) return null;
+  const resto = righe.slice(i + 1, i + 40), j = resto.findIndex((r) => prezzo(r) !== null); if (j < 1) return null;   // senza titolo o prezzo: formato diverso, non indovino
+  const titoli = [...new Set(resto.slice(0, j))], data = romeDate(e.data), conv = conversazione(e.testo);
+  return { ext: conv ? `vt:${conv}:${data}` : `vt:m:${e.id}`, data, dati: { codice: "", acquirente: righe[i].replace(/ ha comprato:?$/i, ""), stato: "da_spedire", tracking: "", spedito: "", spedizione: 0, commissione: 0,
+    voci: [{ nome: titoli.join(" + ").slice(0, 300), titolo: true, qta: 1, prezzo: prezzo(resto[j])! }] } };
+};
 /** i formati si aggiungono da email vere: un sito senza lettore non mette niente in sosta */
-export const LETTORI: Record<string, Lettore> = {};
+export const LETTORI: Record<string, Lettore> = { Vinted: vinted };
 
 /** null = non è una vendita riconosciuta: si ignora e non si conserva niente */
 export function leggi(e: Email, lettori = LETTORI): Sosta | null {
