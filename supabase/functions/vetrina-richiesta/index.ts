@@ -11,13 +11,15 @@ const CORS = {
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 const html = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const MAX_PER_HOUR = 10, MAX_ITEMS = 50;
+const MAX_PER_HOUR = 10, MAX_ITEMS = 50, TG_MAX = 3800;   // Telegram rifiuta i messaggi oltre 4096 caratteri
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Metodo non consentito." }, 405);
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Richiesta non valida." }, 400); }
+  // "null", un numero o una lista sono JSON validi ma non una richiesta: prima finivano in un errore 500
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Richiesta non valida." }, 400);
 
   const token = String(body.token ?? "");
   const name = clean(body.name, 60), contact = clean(body.contact, 80), note = clean(body.note, 300);
@@ -56,14 +58,22 @@ Deno.serve(async (req) => {
   let notified = false;
   const bot = Deno.env.get("TELEGRAM_BOT_TOKEN"), chat = Deno.env.get("TELEGRAM_CHAT_ID");
   if (bot && chat) {
-    const text = [
+    const head = [
       `🛒 <b>Nuova richiesta dalla vetrina</b>${link.title ? " “" + html(link.title) + "”" : ""}`,
       `👤 ${html(name)}`, `📞 ${html(contact)}`, "",
-      ...lines.map((l) => `• <b>${l.qty}×</b> ${html(l.name)}${l.expansion || l.rarity ? " — " + html([l.expansion, l.rarity].filter(Boolean).join(" · ")) : ""}`),
+    ];
+    const tail = [
       "", `Totale: ${lines.length} ${lines.length === 1 ? "carta" : "carte"}, ${total} ${total === 1 ? "copia" : "copie"}`,
       ...(note ? [`📝 ${html(note)}`] : []),
       ...(site ? ["", `<a href="${html(site)}">Apri l'archivio (Vendite → Vetrina)</a>`] : []),
-    ].join("\n");
+    ];
+    // con molte carte dai nomi lunghi il messaggio supererebbe il limite di Telegram e non arriverebbe:
+    // le carte in più si riassumono in una riga (la richiesta salvata le contiene tutte)
+    const rows = lines.map((l) => `• <b>${l.qty}×</b> ${html(l.name)}${l.expansion || l.rarity ? " — " + html([l.expansion, l.rarity].filter(Boolean).join(" · ")) : ""}`);
+    let room = TG_MAX - [...head, ...tail].join("\n").length - 60, shown = 0;
+    while (shown < rows.length && room - rows[shown].length - 1 >= 0) { room -= rows[shown].length + 1; shown++; }
+    const more = rows.length - shown;
+    const text = [...head, ...rows.slice(0, shown), ...(more ? [`… e ${more === 1 ? "un'altra carta" : `altre ${more} carte`}: le trovi nell'archivio`] : []), ...tail].join("\n");
     try {
       const r = await fetch(`https://api.telegram.org/bot${bot}/sendMessage`, {
         method: "POST", headers: { "Content-Type": "application/json" },

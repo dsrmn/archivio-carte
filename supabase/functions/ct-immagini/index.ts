@@ -21,21 +21,29 @@ const imgOf = (b: Record<string, any>) => { const u = b.image?.show?.url || b.im
 
 async function ct(path: string, token: string) {
   for (let i = 0; i < 3; i++) {
-    const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+    const r = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
     if (r.status === 429) { await new Promise((s) => setTimeout(s, 1500)); continue; }
     if (!r.ok) throw new Error(`CardTrader ${path}: ${r.status}`);
     return await r.json();
   }
   throw new Error(`CardTrader ${path}: troppe richieste`);
 }
+// Una risposta senza elenco (messaggio di errore, pagina strana) è un errore, non "nessuna carta":
+// altrimenti l'elenco vuoto resterebbe in memoria per ore e la carta sembrerebbe senza immagini.
+const listOf = (j: any, path: string): any[] => {
+  const l = Array.isArray(j) ? j : j?.array;
+  if (!Array.isArray(l)) throw new Error(`CardTrader ${path}: risposta inattesa (nessun elenco)`);
+  return l;
+};
 let cat: { at: number; games: Record<string, number>; exps: { id: number; game_id: number; name: string; code?: string }[] } | null = null;
 async function catalog(token: string) {
   if (cat && Date.now() - cat.at < 60 * 60_000) return cat;
-  const g0 = await ct("/games", token), list = Array.isArray(g0) ? g0 : g0.array ?? [];
+  const list = listOf(await ct("/games", token), "/games");
   const games: Record<string, number> = {};
   for (const [name, re] of Object.entries(GAMES)) { const x = list.find((y: Record<string, string>) => re.test(y.name) || re.test(y.display_name)); if (x) games[name] = x.id; }
-  const ex = await ct("/expansions", token);
-  cat = { at: Date.now(), games, exps: (Array.isArray(ex) ? ex : ex.array ?? []).filter((e: { game_id: number }) => Object.values(games).includes(e.game_id)) };
+  if (!Object.keys(games).length) throw new Error("CardTrader /games: nessuno dei giochi dell'archivio nell'elenco");
+  const ex = listOf(await ct("/expansions", token), "/expansions");
+  cat = { at: Date.now(), games, exps: ex.filter((e: { game_id: number }) => Object.values(games).includes(e.game_id)) };
   return cat;
 }
 const bpCache = new Map<number, { at: number; cards: unknown[] }>();
@@ -61,9 +69,10 @@ Deno.serve(async (req) => {
     if (!exps.length) return json({ expansion: null, cards: [] });
     const e = exps[0];
     let hit = bpCache.get(e.id);
-    if (!hit || Date.now() - hit.at > 6 * 60 * 60_000) {
-      const r = await ct(`/blueprints/export?expansion_id=${e.id}`, token);
-      const cards = (Array.isArray(r) ? r : r.array ?? []).map((b: Record<string, any>) => ({ n: b.name, v: b.version || null, r: findProp(b.fixed_properties ?? b, /rarity/i) || null, c: findProp(b.fixed_properties ?? b, /collector/i) || null, i: imgOf(b) || null, m: (b.card_market_ids || []).slice(0, 4) }))
+    // un'espansione appena uscita può non avere ancora carte: quella lista vuota si ricontrolla dopo 10 minuti, non dopo 6 ore
+    if (!hit || Date.now() - hit.at > (hit.cards.length ? 6 * 60 * 60_000 : 10 * 60_000)) {
+      const path = `/blueprints/export?expansion_id=${e.id}`;
+      const cards = listOf(await ct(path, token), "/blueprints/export").map((b: Record<string, any>) => ({ n: b.name, v: b.version || null, r: findProp(b.fixed_properties ?? b, /rarity/i) || null, c: findProp(b.fixed_properties ?? b, /collector/i) || null, i: imgOf(b) || null, m: (b.card_market_ids || []).slice(0, 4) }))
         .filter((x: { i: string | null; c: string | null }) => x.i || x.c);
       hit = { at: Date.now(), cards }; bpCache.set(e.id, hit);
       if (bpCache.size > 200) bpCache.delete(bpCache.keys().next().value!);

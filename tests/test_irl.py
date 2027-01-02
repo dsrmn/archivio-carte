@@ -30,6 +30,10 @@ with sync_playwright() as p:
         g.click('[data-more=tables] > summary') if not ev("$('[data-more=tables]').open") else None; t=g.inner_text('#view'); check('Di persona' in t,f'{tag}: nella tabella restano “Di persona”'); check(ev("document.documentElement.scrollWidth-innerWidth")<=0,f'{tag}: non sborda'); g.screenshot(path=f'{SHOTS}/irl_{tag}.png')
         ev("sellForm(null,'s1')"); eq(ev("$('#x_plat').value"),'Di persona',f'{tag}: aprendo una vendita vecchia resta “Di persona”'); g.fill('#x_unit','11'); g.click('[data-act=sellSave]'); g.wait_for_timeout(100); x=ev("db.sales.find(x=>x.id==='s1')"); eq([x['platform'],x['unit'],ev("modals.length")],['Di persona',11,0],f'{tag}: correggo il prezzo e salva senza chiedere altro')
         ev("sellForm(null,'s4')"); g.select_option('#x_plat','IRL contanti'); g.click('[data-act=sellSave]'); g.wait_for_timeout(100); eq(ev("db.sales.find(x=>x.id==='s4').platform"),'IRL contanti',f'{tag}: volendo si cambia a mano dalla singola vendita'); t=g.inner_text('#view'); check('IRL in tutto: 6 vendite' in t,f'{tag}: totale di tutte le vendite di persona')
-        ev("ui.reg.page='ord';render()"); check(ev("$$('#view .list .srow').length")==0,f'{tag}: ordini IRL consegnati nascosti'); c.close()
+        ev("ui.reg.page='ord';render()"); check(ev("$$('#view .list .srow').length")==0,f'{tag}: ordini IRL consegnati nascosti')
+        # carta ancora segnata “In vendita su: Di persona”: il modulo propone una voce IRL vera, non quella vecchia da dividere
+        ev("closeAll();db.cards[1].plat='Di persona';db.cards[0].plat='Vinted';sellForm('b')"); eq(ev("[$('#x_plat').value,[...$('#x_plat').options].map(o=>o.text).includes('Di persona')]"),['IRL PayPal',False],f'{tag}: carta “Di persona” → ultima voce IRL usata')
+        ev("closeAll();PREF.plat='Vinted';sellForm('b')"); eq(ev("$('#x_plat').value"),'IRL contanti',f'{tag}: senza una voce IRL usata di recente → la prima')
+        ev("closeAll();sellForm('a')"); eq(ev("$('#x_plat').value"),'Vinted',f'{tag}: le altre piattaforme della carta restano'); ev("closeAll()"); c.close()
     b.close()
 print('errors',errs); print('FAILS',len(fails)+len(errs),fails)

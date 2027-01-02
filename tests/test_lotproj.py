@@ -30,7 +30,8 @@ with sync_playwright() as p:
         check('senza prezzo' in t, f'{tag}: unpriced warning on lot page')
         ev("db.cards.find(c=>c.name==='Ash').sell=12; save(); render()"); pg.wait_for_timeout(100)
         t = pg.inner_text('.lotcalc').replace('\u00a0', ' ')
-        check('+31,00 €' in t and '+9,00 €' in t and 'senza prezzo' not in t, f'{tag}: updates when a price is set')
+        # Ash non ha piattaforma: vale quella predefinita (Cardmarket, 5%) -> 12 - 0,60 = 11,40; 19 + 11,40 = 30,40; 30,40 + 8 - 30 = 8,40
+        check('+30,40 €' in t and '+8,40 €' in t and 'senza prezzo' not in t, f'{tag}: updates when a price is set')
         # no prices at all: no misleading number, quick editor instead
         ev("db.cards.forEach(c=>c.sell=null); save(); ui.lotId=null; render()"); pg.wait_for_timeout(100)
         t = pg.inner_text('.lotcard')

@@ -8,11 +8,12 @@ def check(c,m): print(('ok  : ' if c else 'FAIL: ')+m); c or fails.append(m)
 DATI='''(()=>{const C=(id,n,o)=>normCard({id,game:'ygo',name:n,set:'Crimson Crisis',rarity:'Rare',qty:3,buy:1,status:'coll',lang:'IT',cond:'NM',...o});
  db.cards=[C('a','Gigaplant'),C('b','Copy Plant',{qty:1}),C('c','Lonefire Blossom',{game:'pkm',lang:'JP',added:Date.now()+9})];
  db.sales=[normSale({id:'s1',cardId:'a',date:addDays(-1),unit:7,qty:2,cost:1,platform:'IRL contanti',snap:snapOf(db.cards[0])})];save();go('home')})()'''
+# orologio della pagina fisso a metà mattina: un giro partito poco prima di mezzanotte faceva diventare "Ieri" "2 giorni fa" a metà test
 GIORNO="window.addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};0"
 with sync_playwright() as p:
     b=p.chromium.launch()
     for tag,vp in (('pc',{'width':1280,'height':850}),('tel',{'width':390,'height':844}),('mini',{'width':320,'height':568})):
-        tel=tag!='pc'; c=b.new_context(viewport=vp,service_workers='block',is_mobile=tel,has_touch=tel); c.route('http**',lambda r:r.abort()); g=c.new_page(); g.set_default_timeout(6000); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(APP); ev=g.evaluate; ev(GIORNO); ev(DATI)
+        tel=tag!='pc'; c=b.new_context(viewport=vp,service_workers='block',is_mobile=tel,has_touch=tel,timezone_id='Europe/Rome'); c.clock.install(time='2026-12-15T10:00:00+01:00'); c.route('http**',lambda r:r.abort()); g=c.new_page(); g.set_default_timeout(6000); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(APP); ev=g.evaluate; ev(GIORNO); ev(DATI)
         txt=lambda q='#view': g.inner_text(q).replace('\xa0',' ')
         fuori=lambda: ev("document.documentElement.scrollWidth-innerWidth")
         # Home: la giornata in una frase

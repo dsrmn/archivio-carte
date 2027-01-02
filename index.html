@@ -1077,7 +1077,10 @@ function prefSave(){ try{ localStorage.setItem('dsrArchive.pref', JSON.stringify
 const more = (k, title, sum, html, open) => `<details class="dmore" data-more="${k}" ${open || PREF.more[k] ? 'open' : ''}><summary><b>${title}</b><span class="msum" data-msum="${k}">${sum || ''}</span></summary><div class="mbody">${html}</div></details>`;
 const showField = q => { const e = $(q), d = e && e.closest('details'); if(d) d.open = true; };
 /* piattaforma proposta: quella della carta, poi l'ultima che hai usato, poi la predefinita */
-const curPlat = c => (c && c.plat) || (PREF.plat && platByName(PREF.plat) ? PREF.plat : SS().def);
+const curPlat = c => { const lp = PREF.plat && platByName(PREF.plat) ? PREF.plat : SS().def; if(!c || !c.plat) return lp;
+  // carta segnata ancora “Di persona” ma la voce è stata divisa in contanti e PayPal: proponi una delle due, se no la vendita nasce da dividere
+  if(isHandGen(c.plat) && !platByName(c.plat)){ const ks = SS().platforms.map(p => p.name).filter(n => isHand(n) && !isHandGen(n)); if(ks.length) return ks.includes(PREF.plat) ? PREF.plat : ks[0]; }
+  return c.plat; };
 function platUsed(p){ if(p && p !== PREF.plat && platByName(p)){ PREF.plat = p; prefSave(); } }
 /* scelta della piattaforma a pulsanti; il menu resta sotto, nascosto, ed è lui a tenere il valore */
 const platPick = (id, cur) => `<div class="pchips" data-pc="${id}"></div><select id="${id}" class="vh" tabindex="-1" aria-hidden="true">${platOpts(cur)}</select>`;
@@ -1272,7 +1275,8 @@ async function ctsBuysLoad(){
 async function ctsCat(ids){
   const need = [...new Set(ids)].filter(b => b && !CTS.cat.has(b)); if(!need.length) return; need.forEach(b => CTS.cat.set(b, null));
   try{
-    for(let n = 0; n < need.length; n += 150){ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${need.slice(n, n + 150).join(',')})`); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => CTS.cat.set(+x.ct_blueprint, catRow(x))); }
+    for(let n = 0; n < need.length; n += 150){ const r = await sbRest(`catalog?select=ct_blueprint,expansion,expansion_code,name,version,rarity,number,image_url,cm_ids&ct_blueprint=in.(${need.slice(n, n + 150).join(',')})`); if(!r.ok || !Array.isArray(r.data)) throw new Error('catalogo');   // errore del server: si riprova alla prossima apertura, non “senza immagine” per tutta la sessione
+      r.data.forEach(x => CTS.cat.set(+x.ct_blueprint, catRow(x))); }
     ctsPaint();
   }catch(e){ need.forEach(b => { if(!CTS.cat.get(b)) CTS.cat.delete(b); }); }
 }
@@ -1320,7 +1324,8 @@ async function edImgs(names){
   try{
     for(let i = 0; i < need.length; i += 30){
       const part = need.slice(i, i + 30), r = await sbRest(`catalog?select=name,image_url&game=eq.${encodeURIComponent('Yu-Gi-Oh!')}&image_url=not.is.null&name=in.(${encodeURIComponent(part.map(n => `"${n.replace(/["\\]/g, '\\$&')}"`).join(','))})&order=ct_blueprint.asc&limit=1000`);
-      part.forEach(n => { ED.img[edKey(n)] = ''; }); if(r.ok && Array.isArray(r.data)) r.data.forEach(x => { const k = edKey(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
+      if(!r.ok || !Array.isArray(r.data)) break;   // server in difficoltà: non segno “senza immagine” (resterebbe salvato per sempre), riprovo alla prossima apertura
+      part.forEach(n => { ED.img[edKey(n)] = ''; }); r.data.forEach(x => { const k = edKey(x.name); if(!ED.img[k]) ED.img[k] = safeUrl(x.image_url) || ''; });
     }
     edStore(); ctsPaint();
   }catch(e){} finally{ ED.imb = false; }
@@ -1366,7 +1371,7 @@ function saleValue(){
   const r = {gross:0, net:0, gain:0, gainQ:0, qty:0, priced:0, games:new Map()};
   db.cards.forEach(c => {
     if(c.status !== 'sale') return; r.qty += c.qty; if(!(c.sell > 0)) return;
-    const g = c.sell * c.qty, n = (c.sell - feeFor(c.plat, 1, c.sell)) * c.qty; r.priced += c.qty; r.gross += g; r.net += n; r.games.set(c.game, (r.games.get(c.game) || 0) + g);
+    const g = c.sell * c.qty, n = (c.sell - cardFee(c, c.sell)) * c.qty; r.priced += c.qty; r.gross += g; r.net += n; r.games.set(c.game, (r.games.get(c.game) || 0) + g);
     if(!c.lot && c.buy != null){ r.gain += n - c.buy * c.qty; r.gainQ += c.qty; }
   });
   r.gross = r2(r.gross); r.net = r2(r.net); r.gain = r2(r.gain); r.miss = r.qty - r.priced; return r;
@@ -1377,7 +1382,7 @@ function homeValue(){
   const head = `<div class="row nowrap" style="margin-bottom:12px"><h2 style="margin:0">Valore in vendita</h2><span class="spacer"></span><button class="btn sm" data-act="goArch" data-k="status" data-val="sale">Vedi le carte</button></div>`;
   return `<section class="panel">${head}<div class="figs">${f('Al prezzo richiesto', money(v.gross), `${plural(v.priced, 'copia', 'copie')} con prezzo`, 'main')}${f('Tolte commissioni', money(v.net), 'se le vendi tutte')}${f('Guadagno previsto', v.gainQ ? `<span class="${cls(v.gain)}">${moneyS(v.gain)}</span>` : '—', v.gainQ === v.priced ? 'tolto il costo' : `su ${plural(v.gainQ, 'copia', 'copie')} con costo`)}</div>
   ${v.games.size > 1 ? `<div class="small mut" style="margin-top:12px">${GAME_ORDER.filter(g => v.games.has(g)).map(g => `<span style="color:${GAMES[g].color}">${GAMES[g].name}</span> ${money(r2(v.games.get(g)))}`).join(' · ')}</div>` : ''}
-  <div class="small dim" style="margin-top:10px">${v.miss ? `${plural(v.miss, 'copia in vendita è senza prezzo', 'copie in vendita sono senza prezzo')} e non ${v.miss === 1 ? 'è contata' : 'sono contate'}. ` : ''}Conta solo le carte in vendita: ${v.qty} copie su ${all} possedute.</div></section>`;
+  <div class="small dim" style="margin-top:10px">${v.miss ? `${plural(v.miss, 'copia in vendita è senza prezzo', 'copie in vendita sono senza prezzo')} e non ${v.miss === 1 ? 'è contata' : 'sono contate'}. ` : ''}Conta solo le carte in vendita: ${plural(v.qty, 'copia', 'copie')} su ${all} possedute.</div></section>`;
 }
 const qbtn = (act, icon, label, c='') => `<button class="btn ${c}" data-act="${act}">${ic(icon)} <span>${label}</span></button>`;
 /* la giornata in una frase: quanto hai venduto oggi (o l'ultima volta) e come ti hanno pagato */
@@ -1543,7 +1548,7 @@ function lrow(c){
 }
 /* tabella: ogni voce una riga, prezzo richiesto da scrivere direttamente (Invio passa alla riga dopo) */
 function trow(c){
-  const fee = c.sell != null ? feeFor(c.plat || '', 1, c.sell) : 0, gain = c.sell == null || c.lot || c.buy == null ? null : r2(c.sell - fee - c.buy), sel = ui.sel.has(c.id);
+  const fee = c.sell != null ? cardFee(c, c.sell) : 0, gain = c.sell == null || c.lot || c.buy == null ? null : r2(c.sell - fee - c.buy), sel = ui.sel.has(c.id);
   return `<tr class="click ${sel ? 'sel' : ''}" data-act="card" data-id="${esc(c.id)}" style="--g:${GAMES[c.game].color}"><td><span class="tn">${ui.selMode ? (sel ? '☑ ' : '☐ ') : ''}${esc(c.name)}</span></td><td class="l">${esc(c.set)}</td><td class="mono">${esc(c.code)}</td><td class="l">${esc(c.rarity)}</td><td>${langTag(c.lang)}</td><td><span class="chip cond c-${c.cond}">${c.cond}</span></td><td><b>${c.qty}</b></td><td>${c.lot ? '<span class="dim">lotto</span>' : c.buy == null ? '<span class="dim">—</span>' : money(c.buy)}</td><td class="pin">${placeable(c) ? `<input type="text" inputmode="decimal" data-psell="${esc(c.id)}" value="${priceTxt(c.sell)}" placeholder="–" aria-label="Prezzo richiesto per ${esc(c.name)}">` : c.sell == null ? '' : money(c.sell)}</td><td data-gain="${esc(c.id)}" class="${cls(gain)}">${gain == null ? '' : moneyS(gain)}</td><td class="l dim">${esc(locLabel(c))}</td></tr>`;
 }
 const THEAD = [['Carta', 'name_asc', 'name_desc'], ['Espansione', 'set'], ['Numero'], ['Rarità', 'rarity'], ['Lingua'], ['Cond.', 'cond'], ['Copie', 'qty_desc'], ['Pagata', 'buy_desc', 'buy_asc'], ['Richiesto', 'sell_desc', 'sell_asc'], ['Guadagno'], ['Posto', 'loc']];
@@ -1554,7 +1559,7 @@ function priceCell(t){
   if(v == null && t.value.trim() !== ''){ t.classList.add('err'); toast('Scrivi un numero, es. 1,50', 'bad'); return; }
   t.classList.remove('err'); if(v === c.sell) return;
   c.sell = v; c.updated = Date.now(); save(); t.value = priceTxt(v);
-  const g = $(`[data-gain="${CSS.escape(c.id)}"]`), gain = v == null || c.lot || c.buy == null ? null : r2(v - feeFor(c.plat || '', 1, v) - c.buy); if(g){ g.textContent = gain == null ? '' : moneyS(gain); g.className = cls(gain); }
+  const g = $(`[data-gain="${CSS.escape(c.id)}"]`), gain = v == null || c.lot || c.buy == null ? null : r2(v - cardFee(c, v) - c.buy); if(g){ g.textContent = gain == null ? '' : moneyS(gain); g.className = cls(gain); }
 }
 /* RES: risultati mostrati adesso; “altre” aggiunge in fondo senza ridisegnare quelle già a schermo */
 const RES = {items:[], shown:0, html:null, box:null, ids:[]};
@@ -1739,7 +1744,7 @@ function cardNav(id){ const i = ui.view === 'arch' && !ui.selMode && (ui.archPag
 function showCard(id){
   const c = db.cards.find(x => x.id === id); if(!c) return;
   const g = GAMES[c.game], l = c.lot ? lotById(c.lot) : null, key = grpKey(c), h = cardHistory(key);
-  const fee1 = c.sell != null ? feeFor(c.plat || '', 1, c.sell) : 0;
+  const fee1 = c.sell != null ? cardFee(c, c.sell) : 0;
   const gain = c.sell == null ? null : l ? null : c.buy == null ? null : r2(c.sell - fee1 - c.buy);
   const tile = (lab, val, sub, act) => `<div class="cd-tile ${act ? 'click' : ''}" ${act || ''}><div class="l">${lab}</div><div class="v">${val}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
   const bare = placeable(c) && c.sell == null;   // senza prezzo richiesto: al suo posto quello che si sa dalle vendite
@@ -2982,6 +2987,8 @@ function mergeGroup(g){
 const SS = () => db.settings.sale || (db.settings.sale = defaultSaleSettings());
 const platByName = n => SS().platforms.find(p => p.name.toLowerCase() === String(n || '').toLowerCase()) || null;
 function feeFor(plat, qty, unit){ const p = platByName(plat); return p ? r2(qty * unit * p.pct / 100 + p.fix) : 0; }
+/* commissione di una copia di una carta in vendita: senza piattaforma (“—”) vale quella predefinita, come quando la vendi */
+function cardFee(c, unit){ return feeFor(c.plat || SS().def, 1, unit); }
 const saleRev = x => r2(x.unit * x.qty + x.shipIn);
 const saleNet = x => r2(x.unit * x.qty + x.shipIn - x.fee - x.shipOut - (x.lot ? 0 : (x.cost ?? 0)) * x.qty);
 function snapOf(c){ return {name:c.name, game:c.game, set:c.set, code:c.code, rarity:c.rarity, lang:c.lang, cond:c.cond, edition:c.edition, foil:c.foil, img:c.img}; }
@@ -2998,7 +3005,7 @@ function lotStats(l){
   const left = cards.filter(placeable).reduce((t, c) => t + c.qty, 0);
   // guadagno previsto: le copie rimaste vendute ai prezzi impostati, meno le commissioni della piattaforma (una vendita per copia)
   let pot = 0, priced = 0;
-  cards.filter(placeable).forEach(c => { if(c.sell > 0){ pot += c.qty * (c.sell - feeFor(c.plat, 1, c.sell)); priced += c.qty; } });
+  cards.filter(placeable).forEach(c => { if(c.sell > 0){ pot += c.qty * (c.sell - cardFee(c, c.sell)); priced += c.qty; } });
   pot = r2(pot);
   return {cards, sales, copies, sold, left, net, rev, bal: r2(net - l.total), pct: l.total > 0 ? Math.round(net / l.total * 100) : null,
     pot, priced, unpriced: left - priced, proj: r2(net + pot - l.total)};
@@ -3102,6 +3109,8 @@ function orderSum(o){ const xs = orderSales(o); return {xs, copies: xs.reduce((t
 function handDone(o){ if(isHand(o.platform) && (o.status === 'da_spedire' || o.status === 'spedito')) o.status = 'consegnato'; }
 function ostatBadge(st){ const m = OSTAT[st]; return m ? `<span class="chip" style="color:${m[1]};border-color:${m[1]}">${m[0]}</span>` : ''; }
 function openOrders(){ return db.orders.filter(o => o.status === 'da_pagare' || o.status === 'da_spedire').sort((a, b) => b.date.localeCompare(a.date)); }
+/* ordini proposti nel modulo di vendita: quello a cui si sta aggiungendo la carta c'è sempre, anche se spedito, consegnato, IRL o oltre i primi 30 */
+function ordChoices(po){ const l = openOrders().slice(0, 30); if(po && !l.includes(po)) l.unshift(po); return l; }
 function newOrderFor(platform, date, buyer, status){ const o = normOrder({platform, date, buyer, status: status || (isHand(platform) ? 'consegnato' : 'da_spedire')}); db.orders.push(o); return o; }
 function viewOrders(){
   const R = ui.reg; const f = R.ost || '';
@@ -3142,7 +3151,7 @@ function orderSave(id){
   const st = $('#o_status').value;
   Object.assign(o, {platform: $('#o_plat').value, date: $('#o_date').value, buyer: str($('#o_buyer').value, 120), status: normOStat(st) || o.status, tracking: str($('#o_trk').value, 120), shipDate: vDate($('#o_shd').value), notes: str($('#o_notes').value, 1000)});
   handDone(o); if((o.status === 'spedito' || o.status === 'consegnato') && !o.shipDate && !isHand(o.platform)) o.shipDate = today();
-  orderSales(o).forEach(x => { x.platform = o.platform; });
+  orderSales(o).forEach(x => { x.platform = o.platform; if(isHand(o.platform)){ x.shipIn = 0; x.shipOut = 0; } });   // di persona non c'è spedizione, come quando si modifica una vendita
   save(); closeModal(); render(); toast('Ordine salvato', 'ok');
 }
 function shipForm(id){
@@ -3650,7 +3659,7 @@ const dms = d => new Date(d + 'T00:00:00').getTime();
 const cardBuyDate = c => c ? (c.buyDate || (c.lot && lotById(c.lot) ? lotById(c.lot).date : '') || isoOf(c.added)) : '';
 const saleIncome = x => r2(x.unit * x.qty + x.shipIn - x.fee - x.shipOut);
 const daysTxt = d => d == null ? '—' : d < 1 ? 'meno di 1 giorno' : Math.round(d) + (Math.round(d) === 1 ? ' giorno' : ' giorni');
-const ageTxt = d => d >= 365 ? `${Math.floor(d / 365)} ${Math.floor(d / 365) === 1 ? 'anno' : 'anni'}${d % 365 >= 30 ? ' e ' + Math.floor(d % 365 / 30) + ' mesi' : ''}` : d >= 60 ? `${Math.floor(d / 30)} mesi` : `${d} giorni`;
+const ageTxt = d => d >= 365 ? `${Math.floor(d / 365)} ${Math.floor(d / 365) === 1 ? 'anno' : 'anni'}${d % 365 >= 30 ? ' e ' + plural(Math.floor(d % 365 / 30), 'mese', 'mesi') : ''}` : d >= 60 ? `${Math.floor(d / 30)} mesi` : plural(d, 'giorno', 'giorni');
 const pctTxt = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + Math.round(v) + '%';
 const median = a => { if(!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const hbar = (v, max) => `<div class="mbar"><i style="width:${max > 0 && v > 0 ? Math.max(2, v / max * 100) : 0}%"></i></div>`;
@@ -3724,7 +3733,7 @@ function viewStale(){
     <div class="stat" style="--c:var(--ac2)"><b>${money(capital)}</b><span>Capitale fermo (quanto le hai pagate, singole)</span></div>
     <div class="stat" style="--c:var(--ok)"><b>${est ? '≈ ' + money(est) : '—'}</b><span>Valore stimato (prezzo richiesto o tuo prezzo medio di vendita)</span></div></div>
   ${list.length ? `<div class="list">${list.slice(0, 300).map(({c, bd, days, est: e, cost}) => `<div class="srow" style="--g:${GAMES[c.game].color};grid-template-columns:34px minmax(0,1fr) auto" data-act="card" data-id="${esc(c.id)}">${art(c)}<div style="min-width:0"><div class="nm">${c.qty > 1 ? c.qty + '× ' : ''}${esc(c.name)}</div><div class="st">${esc([c.set, c.rarity].filter(Boolean).join(' · '))} · ${c.cond} · ${langTag(c.lang)} · dal ${fmtD(bd)}</div></div>
-      <div class="amt"><span class="age" style="background:${days >= 365 ? 'rgba(255,84,104,.18);color:var(--bad)' : days >= 180 ? 'rgba(255,197,61,.18);color:var(--warn)' : 'var(--panel2);color:var(--mut)'}">${ageTxt(days)}</span><div class="small">${c.lot ? 'lotto' + lotBalTag(c.lot) : cost != null ? money(cost) : '—'}${e != null ? ' · ≈ ' + money(e) : ''}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${c.sell != null ? `<span class="small dim">in vendita a ${money(c.sell)}</span>` : ''}<button class="btn sm" data-act="sell" data-id="${esc(c.id)}">${ic('euro')} Vendi</button></div></div></div>`).join('')}</div>${list.length > 300 ? '<div class="small dim" style="margin-top:8px">Mostrate le prime 300.</div>' : ''}` : `<div class="empty">Nessuna carta ferma da più di ${months} mesi.</div>`}
+      <div class="amt"><span class="age" style="background:${days >= 365 ? 'rgba(229,124,107,.18);color:var(--bad)' : days >= 180 ? 'rgba(235,154,75,.18);color:var(--warn)' : 'var(--panel2);color:var(--mut)'}">${ageTxt(days)}</span><div class="small">${c.lot ? 'lotto' + lotBalTag(c.lot) : cost != null ? money(cost) : '—'}${e != null ? ' · ≈ ' + money(e) : ''}</div><div class="row" style="justify-content:flex-end;gap:4px;margin-top:4px">${c.sell != null ? `<span class="small dim">in vendita a ${money(c.sell)}</span>` : ''}<button class="btn sm" data-act="sell" data-id="${esc(c.id)}">${ic('euro')} Vendi</button></div></div></div>`).join('')}</div>${list.length > 300 ? '<div class="small dim" style="margin-top:8px">Mostrate le prime 300.</div>' : ''}` : `<div class="empty">Nessuna carta ferma da più di ${months} mesi.</div>`}
   ${noDate ? `<div class="small dim" style="margin-top:10px">${plural(noDate, 'copia non ha', 'copie non hanno')} data d'acquisto: per loro conta la data in cui le hai inserite.</div>` : ''}`;
 }
 
@@ -3927,7 +3936,7 @@ function lotBulkSave(){
 async function lotDelete(id){
   const l = lotById(id); if(!l) return;
   const n = db.cards.filter(c => c.lot === id).length;
-  if(!(await confirmBox(`Eliminare il lotto <b>${esc(l.desc)}</b>?${n ? ` Le sue ${n} carte restano nell'archivio, ma senza costo d'acquisto.` : ''}`, 'Elimina', true))) return;
+  if(!(await confirmBox(`Eliminare il lotto <b>${esc(l.desc)}</b>?${n ? (n === 1 ? ' La sua carta resta nell\'archivio, ma senza costo d\'acquisto.' : ` Le sue ${n} carte restano nell'archivio, ma senza costo d'acquisto.`) : ''}`, 'Elimina', true))) return;
   db.lots = db.lots.filter(x => x.id !== id);
   db.cards.forEach(c => { if(c.lot === id) c.lot = ''; });
   db.sales.forEach(x => { if(x.lot === id) x.lot = ''; });
@@ -3975,12 +3984,12 @@ function sellPickList(w){
 
 /* ============ VENDITA DI PIÙ CARTE INSIEME (un solo ordine, prezzo di gruppo) ============ */
 /* il conto resta in memoria se chiudi la finestra: lo ritrovi finché non registri la vendita o lo svuoti */
-const MC = {rows:[], total:'', split:'mar', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''};
+const MC = {rows:[], total:'', split:'mar', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', dateSet:false, status:''};
 const mcCard = id => { const c = db.cards.find(x => x.id === id); return c && placeable(c) ? c : null; };
 const inTxt = v => v == null ? '' : String(v).replace('.', ',');
 function mcClean(){ MC.rows = MC.rows.filter(r => { const c = mcCard(r.id); if(c) r.q = Math.max(1, Math.min(c.qty, r.q)); return c; }); }
 function mcCount(){ return MC.rows.reduce((t, r) => t + (mcCard(r.id) ? r.q : 0), 0); }
-function mcReset(){ Object.assign(MC, {rows:[], total:'', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', status:''}); }
+function mcReset(){ Object.assign(MC, {rows:[], total:'', plat:'', fee:null, shipIn:'', shipOut:null, buyer:'', date:'', dateSet:false, status:''}); }
 function mcAdd(id, q=1){
   const c = mcCard(id); if(!c) return false;
   const r = MC.rows.find(x => x.id === id);
@@ -4013,7 +4022,7 @@ function mcCalc(){
 }
 function mcBuyers(){ const m = new Map(); db.orders.forEach(o => { const k = kfold(o.buyer); if(!k) return; const a = m.get(k) || {name:o.buyer, n:0, rev:0}; a.n++; a.rev += orderSum(o).rev; m.set(k, a); }); return m; }
 function mcOpen(){
-  mcClean(); if(!MC.date) MC.date = today(); if(!MC.plat) MC.plat = curPlat();
+  mcClean(); if(!MC.dateSet || !MC.date) MC.date = today();   // la data scelta a mano resta; quella proposta segue il giorno di oggi if(!MC.plat) MC.plat = curPlat();
   const w = openModal(`<div class="mh"><h2>${ic('cart')} Vendi più carte insieme</h2><button class="x" data-act="close" aria-label="Chiudi">×</button></div>
   <div class="mb"><div class="mcgrid"><div>
       <input type="search" id="mc_q" placeholder="Cerca e tocca le carte da aggiungere…" autocomplete="off">
@@ -4041,7 +4050,7 @@ function mcOpen(){
     if(t.dataset.mcu){ const r = MC.rows.find(x => x.id === t.dataset.mcu); if(r) r.unit = v; }
     else if(t.id === 'mc_total') MC.total = v; else if(t.id === 'mc_buyer') MC.buyer = v; else if(t.id === 'mc_shipIn') MC.shipIn = v;
     else if(t.id === 'mc_shipOut') MC.shipOut = v.trim() === '' ? null : v; else if(t.id === 'mc_fee') MC.fee = v.trim() === '' ? null : v;
-    else if(t.id === 'mc_date') MC.date = v; else if(t.id === 'mc_split') MC.split = v; else if(t.id === 'mc_status') MC.status = v;
+    else if(t.id === 'mc_date'){ MC.date = v; MC.dateSet = true; } else if(t.id === 'mc_split') MC.split = v; else if(t.id === 'mc_status') MC.status = v;
     else if(t.id === 'mc_plat'){ MC.plat = v; MC.fee = null; MC.shipOut = null; } else return;
     mcSums(t.id);
   });
@@ -4186,7 +4195,7 @@ function sellForm(cardId, saleId, preOrder, date){
       <div class="f m3"><label>Commissioni (€)</label><div class="row" style="flex-wrap:nowrap">${inp('x_fee', d.fee)}<button type="button" class="btn sm icon" data-act="feeAuto" title="Ricalcola dalle impostazioni" aria-label="Ricalcola">↻</button></div></div>
       <div class="f m3 x_ship"><label>Spedizione dal cliente (€)</label>${inp('x_shipIn', d.shipIn)}</div>
       <div class="f m3 x_ship"><label>Spedizione pagata da te (€)</label>${inp('x_shipOut', d.shipOut)}</div>
-      ${sale ? '' : `<div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${openOrders().slice(0, 30).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
+      ${sale ? '' : `<div class="f" id="x_ordbox"><label>Ordine</label><select id="x_order"><option value="">Nuovo ordine</option>${ordChoices(po).map(o => `<option value="${esc(o.id)}" ${o.id === preOrder ? 'selected' : ''}>${fmtD(o.date)} · ${esc(o.platform)}${o.buyer ? ' · ' + esc(o.buyer) : ''} · ${OSTAT[o.status][0]} (${orderSum(o).copies})</option>`).join('')}</select></div>
       <div class="f m3" id="x_stbox"><label>A che punto è</label><select id="x_status">${OSTAT_ORDER.filter(k => k !== 'reso' && k !== 'perso').map(k => `<option value="${k}" ${k === (isHand(plat) ? 'consegnato' : 'da_spedire') ? 'selected' : ''}>${OSTAT[k][0]}</option>`).join('')}</select></div>
       <div class="f m3" id="x_buybox"><label id="x_buylbl">Acquirente</label><input type="text" id="x_buyer" maxlength="120"></div>`}
       <div class="f m3"><label>Quanto l'avevi pagata (€)</label>${lot ? `<input type="text" id="x_cost" value="" disabled placeholder="nel prezzo del lotto">` : inp('x_cost', d.cost, 'placeholder="non lo so"')}</div>
@@ -4519,8 +4528,10 @@ function changedCount(a, b){ let n = 0; COLLS.forEach(k => { const x = byId(a[k]
 async function mergeRemote(base, remote, v, raw){
   const mine = JSON.stringify({...cloudPayload(), undo:db.undo});
   const B = normDb(JSON.parse(base.s)), L = normDb(JSON.parse(mine)), here = changedCount(B, L), there = changedCount(B, remote);
-  if(!here && same(B.settings.sale, L.settings.sale) && !!B.settings.chkDone === !!L.settings.chkDone){ adoptRemote(remote, v, raw); return; }   // qui non c'era niente di nuovo
-  if(!there && same(B.settings.sale, remote.settings.sale)){ sync.version = v; baseSet(v, raw); syncSaveMeta(); await syncPush(); return; }   // il cloud ha solo quello che avevo già inviato
+  // impostazioni che contano: piattaforme e commissioni, spedizioni CardTrader confermate o scartate, “ho finito di inserire le carte” (cambiano anche senza toccare le carte)
+  const sKey = s => JSON.stringify([s.sale, s.ctIn || [], s.ctPart || {}, s.ctSkip || [], !!s.chkDone]);
+  if(!here && sKey(B.settings) === sKey(L.settings)){ adoptRemote(remote, v, raw); return; }   // qui non c'era niente di nuovo
+  if(!there && sKey(B.settings) === sKey(remote.settings)){ sync.version = v; baseSet(v, raw); syncSaveMeta(); await syncPush(); return; }   // il cloud ha solo quello che avevo già inviato
   const m = mergeDb(B, L, remote);
   snapTake('Prima di unire: questo dispositivo', mine).then(() => snapTake('Prima di unire: cloud', raw));
   fixEditionMix(m.db); applyDb(m.db); if(!db.settings.sale) db.settings.sale = defaultSaleSettings();
@@ -5249,7 +5260,7 @@ function cmDraw(){
   const st = sell ? cmAlloc(C.ok) : C.ok.map(x => ({x}));
   $('#cm_tbl').innerHTML = `<tr><th>Carta</th><th>Espansione</th><th>Rarità</th><th>Q.tà</th><th>Cond.</th><th>Lingua</th><th>Prezzo</th>${sell ? '<th>In archivio</th>' : ''}</tr>` + st.map(({x, missing}) => `<tr><td>${esc(x.p.name)}</td><td>${esc(x.p.set)}</td><td>${esc(x.p.rarity)}</td><td>${x.qty}</td><td>${x.cond}</td><td>${langTag(x.lang)}${x.foil ? ' · foil' : ''}</td><td>${money(x.unit)}</td>${sell ? `<td>${missing ? `<span class="neg">${missing === x.qty ? 'non trovata' : 'mancano ' + missing}</span>` : '<span class="pos">ok</span>'}</td>` : ''}</tr>`).join('');
   const miss = sell ? st.reduce((t, r) => t + r.missing, 0) : 0;
-  $('#cm_sum').innerHTML = sell ? `Verrà creato un ordine Cardmarket con ${C.ok.reduce((t, x) => t + x.qty, 0) - miss} carte prese dal tuo archivio.${miss ? ` <span class="neg">${miss} carte non sono nell'archivio e verranno saltate.</span>` : ''}` : `Verranno aggiunte ${C.ok.reduce((t, x) => t + x.qty, 0)} carte all'archivio${C.tag ? ` (con nota “${esc(C.tag)}”)` : ''}. Prima ti mostro il controllo dei conti.`;
+  $('#cm_sum').innerHTML = sell ? `Verrà creato un ordine Cardmarket con ${plural(C.ok.reduce((t, x) => t + x.qty, 0) - miss, 'carta presa', 'carte prese')} dal tuo archivio.${miss ? ` <span class="neg">${miss === 1 ? '1 carta non è nell\'archivio e verrà saltata' : `${miss} carte non sono nell'archivio e verranno saltate`}.</span>` : ''}` : `Verranno aggiunte ${C.ok.reduce((t, x) => t + x.qty, 0)} carte all'archivio${C.tag ? ` (con nota “${esc(C.tag)}”)` : ''}. Prima ti mostro il controllo dei conti.`;
   $('#cm_go').textContent = sell ? 'Registra la vendita' : 'Continua →';
 }
 function cmGo(){
@@ -5924,7 +5935,7 @@ document.addEventListener('click', async e => {
     case 'autoPlace': { const c = db.cards.find(x => x.id === id); if(!c) break; let r = null;
       const twin = sameCardLoc(c, c.id); if(twin) r = placeCard(c, twin);
       if(!r || r.full) for(const s of storesFor(c.game, true)){ const i = firstFree(s, c.id); if(i >= 0){ r = placeCard(c, indexToLoc(s, i)); if(!r.full) break; } }
-      if(r && !r.full){ save(); reopenCard(id); render(); toast('Posto assegnato: ' + locText(c.loc) + (r.rest ? ` (${r.placed} copie; le altre ${r.rest.qty} restano da sistemare)` : ''), 'ok', 5500); } else toast('Tutti i contenitori sono pieni.', 'bad');
+      if(r && !r.full){ save(); reopenCard(id); render(); toast('Posto assegnato: ' + locText(c.loc) + (r.rest ? ` (${plural(r.placed, 'copia', 'copie')}; ${r.rest.qty === 1 ? 'l\'altra resta' : `le altre ${r.rest.qty} restano`} da sistemare)` : ''), 'ok', 5500); } else toast('Tutti i contenitori sono pieni.', 'bad');
       break; }
     /* filtri */
     case 'setF': ui.f[el.dataset.k] = el.dataset.val; if(el.dataset.k === 'game'){ ui.f.set = ''; ui.f.rarity = ''; } ui.limit = 60; rerenderArch(); break;
@@ -5985,7 +5996,7 @@ document.addEventListener('click', async e => {
     case 'addAt': { const s = storeById(ui.store.id); if(!s) break; const l = indexToLoc(s, +el.dataset.i); closeModal(); formCard(null, {loc:l}); break; }
     case 'placeHere': { const s = storeById(ui.store.id); const c = db.cards.find(x => x.id === id); if(!s || !c) break; const r = placeCard(c, indexToLoc(s, +el.dataset.i));
       if(r.full){ toast(`Questa tasca ha già ${POCKET_MAX} copie, il massimo.`, 'bad'); break; }
-      closeModal(); save(); render(); toast(r.rest ? `${r.placed} copie di “${c.name}” → ${locText(c.loc)}. Le altre ${r.rest.qty} restano da sistemare.` : `“${c.name}” → ${locText(c.loc)}`, 'ok', r.rest ? 5500 : 3000); break; }
+      closeModal(); save(); render(); toast(r.rest ? `${plural(r.placed, 'copia', 'copie')} di “${c.name}” → ${locText(c.loc)}. ${r.rest.qty === 1 ? 'L\'altra resta' : `Le altre ${r.rest.qty} restano`} da sistemare.` : `“${c.name}” → ${locText(c.loc)}`, 'ok', r.rest ? 5500 : 3000); break; }
     /* riordino */
     case 'plan': ui.done.clear(); ui.plan = computePlan(el.dataset.m); save(true); render(); setTimeout(() => { const p = $('#planBox') || $('#planErr'); if(p) p.scrollIntoView({behavior:'smooth', block:'start'}); }, 30); break;
     case 'planClose': ui.plan = null; render(); break;

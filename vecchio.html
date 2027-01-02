@@ -1161,7 +1161,7 @@ function ctExpImages(game, expansion){
   if (!sb || !S.user || !IMG_GAMES.includes(game) || !clean(expansion)) return Promise.resolve(null);
   const k = game + '\u0001' + fold(expansion);
   if (!CTIMG.has(k)) CTIMG.set(k, sb.functions.invoke('ct-immagini', {body: {game, expansion: clean(expansion)}})
-    .then(({data, error}) => { if (error || data?.error) return null; (data?.cards || []).forEach(c => (c.m || []).forEach(id => CTX.set(Number(id), c))); return data; }).catch(() => null));
+    .then(({data, error}) => { if (error || data?.error) { CTIMG.delete(k); return null; } (data?.cards || []).forEach(c => (c.m || []).forEach(id => CTX.set(Number(id), c))); return data; }).catch(() => { CTIMG.delete(k); return null; }));   // dopo un errore si riprova alla carta dopo
   return CTIMG.get(k);
 }
 /** catalogo CardTrader salvato su Supabase (tabella catalog): tutte le stampe con immagine, rarità e numero */
